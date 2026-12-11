@@ -242,7 +242,8 @@ class TestBuildBibtex:
             "must not invent a venue for a paper that has none"
         )
         assert "@misc{no_venue_paper" in bibtex
-        assert "Venue metadata unavailable" in bibtex
+        # Phase 1e owner rule: the bibliography never prints a placeholder.
+        assert "Venue metadata unavailable" not in bibtex
 
     def test_real_venue_is_preserved(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)

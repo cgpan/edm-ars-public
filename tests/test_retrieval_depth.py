@@ -248,25 +248,41 @@ class TestYearWindow:
         """``year_filter: 0`` must not send ``year=2026-2026``."""
         assert ProblemFormulator._build_year_range(0, 1900, 2026) == "1900-2026"
 
-    def test_shipped_config_has_no_recency_floor(self, tmp_path: Path) -> None:
-        """Pins the config default: pre-2016 work must be REACHABLE.
+    def test_shipped_config_covers_every_age_window_and_keeps_old_work_reachable(
+        self, tmp_path: Path
+    ) -> None:
+        """PHASE1I section 5.4 (I32): retrieval covers the four age windows.
 
-        With ``year_filter: 10`` the request was ``year=2016-2026`` and
-        Tatsuoka (1983), Junker & Sijtsma (2001) and de la Torre (2011) were
-        unretrievable no matter what any ranker did downstream.
+        Pre-1i every topical request was unwindowed and returned 64-100% work
+        from the last two years, so the composer had nothing for the middle
+        bins. The shipped config sends one request per window (0-2, 3-5, 6-10,
+        11-20 years relative to the paper year); pre-1983 work stays reachable
+        through the seminal request, which deliberately carries no year filter.
         """
         agent = _make_agent(tmp_path)
-        router = _Router(topical=[])
+        # A non-degenerate pool: the seminal request is skipped when the
+        # topical pool is unusable (never compound 429 exposure).
+        router = _Router(
+            topical=[_s2_item(f"p{i}", 2025) for i in range(3)],
+            seminal=[_s2_item("old1", 1983)],
+        )
         with patch("requests.get", side_effect=router), patch("time.sleep"):
             agent._search_semantic_scholar("test query")
 
-        year_param = router.topical_params[0].get("year")
-        assert year_param is not None, "topical query lost its year param entirely"
-        lower = _year_lower_bound(year_param)
-        assert lower <= 1983, (
-            f"topical query still floors retrieval at {lower}; "
-            "foundational work remains unreachable"
-        )
+        topical_years = [params.get("year") for params in router.topical_params]
+        assert topical_years, "topical queries lost their year params entirely"
+        # The default agent has one generated query; one request per window.
+        assert len(topical_years) == 4, topical_years
+        paper_year = datetime.utcnow().year
+        assert {_year_lower_bound(value) for value in topical_years} == {
+            paper_year - 2,
+            paper_year - 5,
+            paper_year - 10,
+            paper_year - 20,
+        }
+        # Foundational work remains reachable through the seminal request.
+        assert router.seminal_params, "the seminal request is the reachability path"
+        assert "year" not in router.seminal_params[0]
 
     def test_seminal_query_sends_no_year_param_at_all(self, tmp_path: Path) -> None:
         agent = _make_agent(tmp_path, queries=["q1"])
@@ -283,9 +299,14 @@ class TestYearWindow:
     def test_rolling_window_config_still_reaches_the_request(
         self, tmp_path: Path
     ) -> None:
-        """A legacy snapshot pinning ``year_filter: 10`` keeps its behaviour."""
+        """A legacy snapshot pinning year_filter: 10 keeps its behaviour.
+
+        The shipped config uses the I32 age windows; age_windows: false is the
+        documented replay fallback that restores the single-window request.
+        """
         agent = _make_agent(tmp_path)
         agent.config["semantic_scholar"]["year_filter"] = 10
+        agent.config["semantic_scholar"]["age_windows"] = False
         router = _Router(topical=[])
         with patch("requests.get", side_effect=router), patch("time.sleep"):
             agent._search_semantic_scholar("test query")
@@ -312,7 +333,10 @@ class TestSeminalQuery:
         with patch("requests.get", side_effect=router) as mock_get, patch("time.sleep"):
             agent._search_semantic_scholar("test query")
 
-        assert mock_get.call_count == 4, "3 topical + 1 seminal"
+        # PHASE1I I32: 3 queries x 4 age windows + 1 seminal request.
+        assert mock_get.call_count == 13, (
+            "12 topical (3 queries x 4 windows) + 1 seminal"
+        )
         assert len(router.seminal_params) == 1
         sem_cfg = agent.config["semantic_scholar"]["seminal_query"]
         # min_citations is deliberately NOT pinned to a literal — it is an
@@ -401,7 +425,8 @@ class TestSeminalQuery:
         with patch("requests.get", side_effect=router) as mock_get, patch("time.sleep"):
             agent._search_semantic_scholar("test query")
 
-        assert mock_get.call_count == 3
+        # 3 queries x 4 age windows; no seminal request.
+        assert mock_get.call_count == 12
         assert router.seminal_params == []
 
     def test_seminal_query_defaults_on_for_legacy_config_snapshots(
@@ -416,7 +441,7 @@ class TestSeminalQuery:
         with patch("requests.get", side_effect=router) as mock_get, patch("time.sleep"):
             result = agent._search_semantic_scholar("test query")
 
-        assert mock_get.call_count == 4
+        assert mock_get.call_count == 13
         assert "old1" in {p["paperId"] for p in result["papers"]}
 
     def test_seminal_query_skipped_when_topical_pool_is_degenerate(
@@ -428,7 +453,9 @@ class TestSeminalQuery:
         with patch("requests.get", side_effect=router) as mock_get, patch("time.sleep"):
             agent._search_semantic_scholar("test query")
 
-        assert mock_get.call_count == 3
+        # 3 queries x 4 age windows; the merged pool is degenerate so the
+        # seminal request is skipped rather than compounding 429 exposure.
+        assert mock_get.call_count == 12
         assert router.seminal_params == []
 
     def test_seminal_query_skipped_when_s2_is_down(self, tmp_path: Path) -> None:
@@ -438,9 +465,10 @@ class TestSeminalQuery:
             result = agent._search_semantic_scholar("test query")
 
         assert result["papers"] == []
-        # 3 queries x (1 + max_retries) attempts, and no seminal request.
+        # 3 queries x 4 age windows x (1 + max_retries) attempts, and no
+        # seminal request (the pool is empty).
         max_retries = agent.config["semantic_scholar"]["max_retries"]
-        assert mock_get.call_count == 3 * (max_retries + 1)
+        assert mock_get.call_count == 3 * 4 * (max_retries + 1)
 
 
 # ---------------------------------------------------------------------------

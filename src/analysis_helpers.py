@@ -10,6 +10,8 @@ or Docker container where only stdlib + scientific Python packages are available
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import Mapping
 from typing import Callable
 
 import matplotlib
@@ -20,6 +22,29 @@ import warnings
 import numpy as np
 import pandas as pd
 import shap
+
+
+# ---------------------------------------------------------------------------
+# dtype predicates (version-agnostic)
+# ---------------------------------------------------------------------------
+
+
+def is_categorical_column(col: "pd.Series") -> bool:
+    """True for a label column, however this pandas version spells it.
+
+    pandas 3 gave strings a real "str" dtype, so "col.dtype == object" is
+    False for a CSV-loaded label column there -- which silently routed
+    categorical covariates down the numeric branch. pd.api.types answers
+    the question rather than the spelling.
+    """
+    from pandas.api.types import is_object_dtype, is_string_dtype
+
+    dtype = col.dtype
+    return bool(
+        is_object_dtype(dtype)
+        or is_string_dtype(dtype)
+        or isinstance(dtype, pd.CategoricalDtype)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -198,44 +223,102 @@ def model_quality_gate(
 # ---------------------------------------------------------------------------
 
 
+def _normalise_shap_output(vals: object) -> np.ndarray:
+    """Normalise any SHAP return type to the positive class's (n, p) matrix.
+
+    SHAP's return type for a binary classifier changed across versions and
+    explainer families, and every form below has been observed in this
+    project's sandbox (shap 0.46.0, scikit-learn 1.5.2):
+
+    * a list of per-class arrays [class0_vals, class1_vals] -- TreeExplainer
+      on a scikit-learn forest in older shap;
+    * a numpy array of shape (n, p, 2) -- TreeExplainer on a binary
+      scikit-learn forest in shap >= 0.45 (verified in the pinned image:
+      shap 0.46.0 returns (60, 5, 2) for a 60-row forest);
+    * a numpy array of shape (2, n, p) -- some legacy/multi-output explainers;
+    * a shap.Explanation with a .values attribute (which may itself be the
+      (n, p, 2) array or a list).
+
+    Only the positive class carries the attribution a binary prediction
+    paper writes about, so every branch selects class index 1. Returning the
+    raw 3-D array is not an option: downstream code does
+    np.abs(vals).mean(axis=0) -> (p, 2), np.argsort -> (p, 2), and then
+    indexes a feature-name list with a 2-D array, which raises
+    TypeError: only integer scalar arrays can be converted to a scalar index
+    (F23; the recorded run error is byte-identical).
+    """
+    if isinstance(vals, tuple):
+        vals = list(vals)
+    if isinstance(vals, list):
+        if not vals:
+            raise ValueError("SHAP returned an empty list of per-class values")
+        vals = vals[1] if len(vals) > 1 else vals[0]
+    if hasattr(vals, "values"):
+        vals = vals.values
+    # Explanation.values can itself be a list for multi-output explainers.
+    if isinstance(vals, list):
+        if not vals:
+            raise ValueError("SHAP Explanation carried an empty list of values")
+        vals = vals[1] if len(vals) > 1 else vals[0]
+
+    arr = np.asarray(vals, dtype=float)
+    if arr.ndim == 3:
+        if arr.shape[-1] == 2:
+            # Standard shap >= 0.45 binary output: (n, p, 2).
+            arr = arr[:, :, 1]
+        elif arr.shape[0] == 2:
+            # Legacy (2, n, p) orientation.
+            arr = arr[1, :, :]
+        else:
+            raise ValueError(
+                "SHAP returned a 3-D array with neither a length-2 class axis "
+                f"nor a leading class axis of 2 (shape {arr.shape}). Binary "
+                "classification is the only supported case; a multiclass model "
+                "must select its class explicitly."
+            )
+    if arr.ndim == 1:
+        arr = arr.reshape(1, -1)
+    if arr.ndim != 2:
+        raise ValueError(
+            "SHAP values must reduce to a 2-D (n_samples, n_features) array; "
+            f"got shape {arr.shape}"
+        )
+    return arr
+
+
 def safe_shap_values(explainer: object, X: pd.DataFrame) -> np.ndarray:
-    """Call explainer.shap_values(X) and normalise to a single 2D numpy array.
+    """Call explainer.shap_values(X) and normalise to a single 2D array.
 
-    TreeExplainer for sklearn binary classifiers (e.g. RandomForestClassifier)
-    returns a *list* of two arrays ``[class0_vals, class1_vals]``.  Calling
-    ``if shap_values:`` or ``np.abs(shap_values).mean(axis=0)`` directly on that
-    list raises ``ValueError: The truth value of an array with more than one
-    element is ambiguous``.
+    Certified SHAP entry point. Generated Analyst code must call THIS helper,
+    never explainer.shap_values(...) directly: the raw return type for a
+    binary scikit-learn forest depends on the shap version (list in older
+    shap, (n, p, 2) in shap >= 0.45), and a bare call has already taken the
+    whole interpretability analysis down in a released run (F23). The failure
+    there was then written into two Limitations sections as the study's "most
+    consequential limitation" -- a software bug presented as a property of
+    the data.
 
-    This function always returns a single 2D numpy array of shape
-    ``(n_samples, n_features)``.
+    Handles, in order:
+
+    * shap.Explanation objects (.values attribute);
+    * lists/tuples of per-class arrays (positive class, index 1);
+    * (n, p, 2) arrays (positive class, last axis 1);
+    * legacy (2, n, p) arrays (index 1);
+    * 1-D arrays (one row -> 2-D).
 
     Args:
         explainer: A fitted SHAP explainer (TreeExplainer, LinearExplainer, etc.).
         X: The sample matrix to explain (same columns as training data).
 
     Returns:
-        2D numpy array of SHAP values, shape ``(n_samples, n_features)``.
+        2D numpy array of SHAP values, shape (n_samples, n_features).
     """
     # Convert to numpy before calling shap_values to avoid SHAP 0.47 + NumPy 1.26
     # "Multi-dimensional indexing (obj[:, None]) is no longer supported" error
     X_input = X.values if hasattr(X, "values") else np.asarray(X)
 
     vals = explainer.shap_values(X_input)
-
-    # TreeExplainer for sklearn binary classifiers returns list [class0, class1]
-    if isinstance(vals, list):
-        # Use positive-class (index 1) SHAP values for binary classification
-        vals = vals[1]
-
-    # shap.Explanation objects (newer SHAP API) expose .values
-    if hasattr(vals, "values"):
-        vals = vals.values
-
-    arr = np.asarray(vals, dtype=float)
-    if arr.ndim == 1:
-        arr = arr.reshape(1, -1)
-    return arr
+    return _normalise_shap_output(vals)
 
 
 def save_shap_plots(
@@ -425,25 +508,45 @@ def run_subgroup_analysis(
     subgroup_attrs: list[str],
     is_classification: bool,
     warnings_list: list[str] | None = None,
+    cluster_ids: np.ndarray | None = None,
+    n_boot: int = 1000,
+    random_state: int = 42,
+    min_positive: int = 10,
 ) -> dict:
     """Compute the primary metric per group level for each protected attribute.
 
     Loads subgroup labels from *test_protected_path* (written by DataEngineer
     before one-hot encoding) rather than trying to reconstruct them from the
-    one-hot encoded ``test_X``.
+    one-hot encoded test_X.
+
+    Each cell keeps its historical metric and n keys and adds n_positive, an
+    estimable flag and a 95% bootstrap interval (cluster-aware when
+    cluster_ids is given). A classification cell with n_positive <
+    min_positive is marked estimable=False and carries no interval: AUC
+    precision is governed by the number of positives, not by n (F19). The
+    gap warning is computed over estimable cells only, so a cell with one
+    positive cannot manufacture a disparity.
 
     Args:
         model: A fitted sklearn-compatible model.
         test_X: One-hot encoded test feature matrix.
         test_y: True labels / outcomes for the test set (1D numpy array).
-        test_protected_path: Path to ``test_protected.csv`` (pre-encoding labels).
+        test_protected_path: Path to test_protected.csv (pre-encoding labels).
         subgroup_attrs: List of protected attribute column names (e.g. ["X1SEX"]).
         is_classification: True for AUC; False for RMSE.
         warnings_list: Optional list to append warning strings to.
+        cluster_ids: Optional cluster membership for the test rows. When
+            given, each subgroup's interval is a cluster bootstrap.
+        n_boot: Bootstrap iterations for the per-cell 95% CI (default 1000).
+        random_state: Seed for the bootstrap.
+        min_positive: Minimum positive cases for a classification cell to be
+            estimable (default 10).
 
     Returns:
-        Nested dict: ``{attr: {group_label: {"auc"|"rmse": float, "n": int}}}``.
-        If *test_protected_path* does not exist, returns ``{}``.
+        Nested dict: {attr: {group_label: {...}}} where each cell contains
+        auc or rmse, n, n_positive, estimable, <metric>_ci_lower,
+        <metric>_ci_upper and ci_method. If *test_protected_path* does not
+        exist, returns {}.
     """
     from sklearn.metrics import mean_squared_error, roc_auc_score  # local import
 
@@ -515,6 +618,7 @@ def run_subgroup_analysis(
             )
 
         too_small: list[str] = []
+        non_estimable: list[str] = []
         for group_val, group_idx_labels in grouping.groupby(grouping).groups.items():
             # group_idx_labels are index labels in protected (0-based after reset_index)
             pos_idx = np.asarray(group_idx_labels, dtype=int)
@@ -528,24 +632,60 @@ def run_subgroup_analysis(
 
             gy_true = test_y_arr[pos_idx]
             gy_pred = y_pred_all[pos_idx]
-
+            metric_key = "auc" if is_classification else "rmse"
+            n_positive = int(np.sum(gy_true == 1)) if is_classification else None
+            estimable = n >= 10 and (
+                n_positive is None or n_positive >= int(min_positive)
+            )
+            entry: dict = {
+                "n": n,
+                "n_positive": n_positive,
+                "estimable": bool(estimable),
+            }
             try:
                 if is_classification:
                     metric_val = float(roc_auc_score(gy_true, gy_pred))
-                    results[attr][str(group_val)] = {
-                        "auc": round(metric_val, 4),
-                        "n": n,
-                    }
                 else:
                     metric_val = float(np.sqrt(mean_squared_error(gy_true, gy_pred)))
-                    results[attr][str(group_val)] = {
-                        "rmse": round(metric_val, 4),
-                        "n": n,
-                    }
+                entry[metric_key] = round(metric_val, 4)
             except Exception as exc:  # noqa: BLE001
                 warnings_list.append(
-                    f"Subgroup {attr}={group_val}: metric computation failed — {exc}"
+                    f"Subgroup {attr}={group_val}: metric computation failed - {exc}"
                 )
+                continue
+
+            if estimable:
+                if is_classification:
+                    metric_fn = roc_auc_score
+                else:
+                    def metric_fn(yt, yp):
+                        return float(np.sqrt(mean_squared_error(yt, yp)))
+
+                sub_clusters = None
+                if cluster_ids is not None:
+                    c_arr = np.asarray(cluster_ids).ravel()
+                    if len(c_arr) == len(test_y_arr):
+                        sub_clusters = c_arr[pos_idx]
+                if sub_clusters is not None:
+                    ci = clustered_bootstrap_ci(
+                        gy_true, gy_pred, sub_clusters, metric_fn,
+                        n_bootstrap=n_boot, random_state=random_state,
+                    )
+                    entry["ci_method"] = "cluster_bootstrap"
+                else:
+                    ci = bootstrap_ci(
+                        gy_true, gy_pred, metric_fn,
+                        n_iter=n_boot, random_state=random_state,
+                    )
+                    entry["ci_method"] = "bootstrap"
+                entry[f"{metric_key}_ci_lower"] = round(float(ci[0]), 4)
+                entry[f"{metric_key}_ci_upper"] = round(float(ci[1]), 4)
+            else:
+                entry[f"{metric_key}_ci_lower"] = None
+                entry[f"{metric_key}_ci_upper"] = None
+                entry["ci_method"] = None
+                non_estimable.append(f"{group_val} (n_positive={n_positive}, n={n})")
+            results[attr][str(group_val)] = entry
 
         if too_small:
             shown = ", ".join(too_small[:5])
@@ -554,21 +694,40 @@ def run_subgroup_analysis(
                 f"Subgroup {attr}: {len(too_small)} level(s) had fewer than 10 "
                 f"samples and were skipped: {shown}{more}."
             )
+        if non_estimable:
+            shown = ", ".join(non_estimable[:5])
+            more = (
+                f" (+{len(non_estimable) - 5} more)"
+                if len(non_estimable) > 5
+                else ""
+            )
+            warnings_list.append(
+                f"Subgroup {attr}: {len(non_estimable)} cell(s) are NOT "
+                f"ESTIMABLE (fewer than {int(min_positive)} positive cases) "
+                f"and carry no interval; no comparison or prose may rest on "
+                f"them: {shown}{more}."
+            )
 
-        # Flag gaps > 5 %
+        # Flag gaps > 5 % over ESTIMABLE cells only. A gap driven by a cell
+        # with one positive case is a precision artifact, not a disparity
+        # (F19: the n=22 cell with AUC .918).
         if results.get(attr):
             metric_key = "auc" if is_classification else "rmse"
-            vals = [v[metric_key] for v in results[attr].values() if metric_key in v]
+            vals = [
+                v[metric_key]
+                for v in results[attr].values()
+                if v.get("estimable", True) and metric_key in v
+            ]
             if len(vals) >= 2:
                 gap = max(vals) - min(vals)
                 if gap > 0.05:
                     warnings_list.append(
-                        f"Subgroup performance gap > 5% detected for {attr}: "
+                        f"Subgroup performance gap > 5% detected for {attr} "
+                        "(estimable cells only): "
                         f"range = [{min(vals):.4f}, {max(vals):.4f}], gap = {gap:.4f}"
                     )
 
     return results
-
 
 # ---------------------------------------------------------------------------
 # Bootstrap confidence interval
@@ -859,12 +1018,17 @@ _DEFAULT_FINGERPRINT_VARS: list[str] = [
 ]
 
 
+_UNSET_EXPECTED_SCHOOLS = object()
+_GENERATED_DATASET_RE = re.compile(r"^gen_[a-z0-9_]{1,60}$")
+
+
 def reconstruct_school_ids(
     df: pd.DataFrame,
     fingerprint_vars: list[str] | None = None,
     validate: bool = True,
-    expected_n_schools: int = 944,
+    expected_n_schools: int | None = _UNSET_EXPECTED_SCHOOLS,  # type: ignore[assignment]
     tolerance: float = 0.15,
+    dataset_name: str | None = None,
 ) -> tuple[pd.Series, dict]:
     """Reconstruct pseudo-school-IDs by grouping students with identical school-level variables.
 
@@ -875,16 +1039,28 @@ def reconstruct_school_ids(
     Args:
         df: Student-level DataFrame containing school-level columns.
         fingerprint_vars: Columns to use as the school fingerprint.  If None, uses the
-            default list of 7 HSLS:09 school-level variables.
+            default list of 7 HSLS:09 school-level variables (or an empty list for a
+            generated dataset ``gen_...``).
         validate: If True, run validation checks on reconstructed clusters.
-        expected_n_schools: Expected number of schools in HSLS:09 (944).
+        expected_n_schools: Expected number of schools (defaults to 944 for HSLS:09,
+            or None for a generated dataset ``gen_...``).
         tolerance: Acceptable deviation from expected_n_schools (default 15%).
+        dataset_name: Optional dataset name; generated names (``gen_...``) suppress
+            HSLS-specific defaults and wording.
 
     Returns:
         Tuple of (school_ids Series, metadata dict).
     """
+    is_gen = isinstance(dataset_name, str) and bool(
+        _GENERATED_DATASET_RE.fullmatch(dataset_name)
+    )
+    if expected_n_schools is _UNSET_EXPECTED_SCHOOLS:
+        resolved_expected: int | None = None if is_gen else 944
+    else:
+        resolved_expected = expected_n_schools
+
     if fingerprint_vars is None:
-        fingerprint_vars = list(_DEFAULT_FINGERPRINT_VARS)
+        fingerprint_vars = [] if is_gen else list(_DEFAULT_FINGERPRINT_VARS)
 
     # Determine which vars are actually present
     vars_used: list[str] = [v for v in fingerprint_vars if v in df.columns]
@@ -902,7 +1078,7 @@ def reconstruct_school_ids(
         school_ids = pd.Series(-1, index=df.index, dtype=int)
         return school_ids, {
             "n_clusters": 0,
-            "expected_n_schools": expected_n_schools,
+            "expected_n_schools": resolved_expected,
             "cluster_size_mean": 0.0,
             "cluster_size_median": 0.0,
             "cluster_size_min": 0,
@@ -945,9 +1121,25 @@ def reconstruct_school_ids(
         sizes = assigned_ids.value_counts()
         n_clusters = len(sizes)
 
+    validation_note = (
+        (
+            "Clusters were reconstructed from fingerprint variables and cannot "
+            "be verified against ground-truth cluster membership. Claims of "
+            "generalisation to unseen clusters are provisional on the "
+            "reconstruction approximating true clustering."
+        )
+        if is_gen
+        else (
+            "School identifiers are suppressed in the public-use file, so "
+            "this reconstruction cannot be verified against true school "
+            "membership. Claims of generalisation to unseen schools are "
+            "provisional on the reconstruction approximating it."
+        )
+    )
+
     meta: dict = {
         "n_clusters": n_clusters,
-        "expected_n_schools": expected_n_schools,
+        "expected_n_schools": resolved_expected,
         "cluster_size_mean": round(float(sizes.mean()), 1) if len(sizes) > 0 else 0.0,
         "cluster_size_median": round(float(sizes.median()), 1) if len(sizes) > 0 else 0.0,
         "cluster_size_min": int(sizes.min()) if len(sizes) > 0 else 0,
@@ -964,19 +1156,15 @@ def reconstruct_school_ids(
             if len(sizes) > 0 else 0.0
         ),
         "n_clusters_vs_expected_ratio": (
-            round(n_clusters / expected_n_schools, 2)
-            if expected_n_schools else None
+            round(n_clusters / resolved_expected, 2)
+            if resolved_expected is not None and resolved_expected > 0
+            else None
         ),
         # Stated once, in the artifact, so a Writer cannot omit it by
         # accident: SCH_ID is suppressed, so there is nothing to check
         # the reconstruction against.
         "validated_against_ground_truth": False,
-        "validation_note": (
-            "School identifiers are suppressed in the public-use file, so "
-            "this reconstruction cannot be verified against true school "
-            "membership. Claims of generalisation to unseen schools are "
-            "provisional on the reconstruction approximating it."
-        ),
+        "validation_note": validation_note,
         "fingerprint_vars_used": vars_used,
         "fingerprint_vars_missing": vars_missing,
         "validation_passed": True,
@@ -985,13 +1173,14 @@ def reconstruct_school_ids(
 
     if validate and n_clusters > 0:
         # (a) n_clusters within tolerance of expected
-        deviation = abs(n_clusters - expected_n_schools) / expected_n_schools
-        if deviation >= tolerance:
-            meta["validation_warnings"].append(
-                f"Reconstructed {n_clusters} clusters vs {expected_n_schools} expected "
-                f"(deviation={deviation:.1%}, tolerance={tolerance:.0%})."
-            )
-            meta["validation_passed"] = False
+        if resolved_expected is not None and resolved_expected > 0:
+            deviation = abs(n_clusters - resolved_expected) / resolved_expected
+            if deviation >= tolerance:
+                meta["validation_warnings"].append(
+                    f"Reconstructed {n_clusters} clusters vs {resolved_expected} expected "
+                    f"(deviation={deviation:.1%}, tolerance={tolerance:.0%})."
+                )
+                meta["validation_passed"] = False
 
         # (b) No single cluster > 5% of total
         total_n = len(df)
@@ -1309,6 +1498,37 @@ def compute_icc(
     }
 
 
+def _resolve_vector(df, spec, parameter_name):
+    """Resolve a column name OR an aligned array to a 1-D numpy array.
+
+    The ITR helpers originally took column NAMES (treatment_col, outcome_col)
+    and indexed df with them. Generated code reasonably read the parameter
+    names as vector slots and passed arrays: the helper then ran df[array],
+    raised None of [Index([...])] are in the [columns], and -- in the released
+    ITR run -- both M6 and M7 crashed while a default "no meaningful targeting
+    rule" object was recorded as if a tree had been learned. A parameter that
+    is called treatment_col must accept the column, but refusing an aligned
+    vector buys nothing: the array is unambiguous as long as its length
+    matches df. Accept both, validate loudly, and never fall through to a
+    pandas column lookup with arbitrary values.
+    """
+    import numpy as np
+
+    if isinstance(spec, str):
+        if spec not in df.columns:
+            raise KeyError(
+                f"{parameter_name}={spec!r} is not a column of df. Pass the "
+                "column name or an aligned 1-D array."
+            )
+        return np.asarray(df[spec]).ravel()
+    arr = np.asarray(spec).ravel()
+    if len(arr) != len(df):
+        raise ValueError(
+            f"{parameter_name} has length {len(arr)} but df has {len(df)} rows"
+        )
+    return arr
+
+
 # ---------------------------------------------------------------------------
 # V3.1 Arc R (R3-followup) - deterministic ITR helpers (M6 + M7)
 # ---------------------------------------------------------------------------
@@ -1327,8 +1547,8 @@ def itr_dr_pseudo_outcomes(df, treatment_col, outcome_col, adjustment_cols,
     from sklearn.model_selection import GroupKFold, KFold
 
     X = df[adjustment_cols].astype(float).to_numpy()
-    t = df[treatment_col].astype(float).to_numpy()
-    y = df[outcome_col].astype(float).to_numpy()
+    t = _resolve_vector(df, treatment_col, "treatment_col").astype(float)
+    y = _resolve_vector(df, outcome_col, "outcome_col").astype(float)
     gamma = np.zeros(len(df))
     if groups is not None:
         splits = GroupKFold(n_splits=n_folds).split(X, t, groups=np.asarray(groups))
@@ -1351,14 +1571,26 @@ def itr_dr_pseudo_outcomes(df, treatment_col, outcome_col, adjustment_cols,
 
 def itr_learn_policy_tree(df, gamma, rule_covariate_cols,
                           max_depth=2, min_samples_leaf=200, random_state=42):
-    """M6: shallow policy tree on RULE covariates; returns
-    (tree, rule_text, share_treated). Raises ValueError on a
-    degenerate rule (share outside [0.02, 0.98]) so callers must
-    report the no-meaningful-rule case honestly
-    (F-R3-M6-SCALE-DEGENERATE-RULE guard)."""
+    """M6: shallow policy tree on RULE covariates.
+
+    Returns (tree, rule_text, share_treated, rule_covariates_used). Raises
+    ValueError on a degenerate rule (share outside [0.02, 0.98]) so callers
+    must report the no-meaningful-rule case honestly
+    (F-R3-M6-SCALE-DEGENERATE-RULE guard).
+
+    Phase 1i section 3 (K8): the returned rule_covariates_used is the list of
+    covariates the fitted tree ACTUALLY splits on, read from the tree's own
+    feature array (sklearn stores -1 for a leaf). The recorded ITR cell walked
+    tree.tree_ itself, tested node.feature >= 0 on numpy arrays and crashed
+    with 'truth value ... ambiguous'; it then reported the offered covariates
+    instead of the used ones. The helper now supplies both facts, so generated
+    code never has to inspect the tree's internals (and the M6 skill and the
+    ITR Critic ask for what this function returns).
+    """
     import numpy as np
     from sklearn.tree import DecisionTreeClassifier, export_text
 
+    rule_covariate_cols = [str(column) for column in (rule_covariate_cols or [])]
     feats = df[rule_covariate_cols].astype(float).to_numpy()
     tree = DecisionTreeClassifier(max_depth=max_depth,
                                   min_samples_leaf=min_samples_leaf,
@@ -1366,12 +1598,594 @@ def itr_learn_policy_tree(df, gamma, rule_covariate_cols,
     tree.fit(feats, (gamma > 0).astype(int), sample_weight=np.abs(gamma))
     share = float(tree.predict(feats).mean())
     rule_text = export_text(tree, feature_names=list(rule_covariate_cols))
+    rule_covariates_used: list = []
+    for feature_index in np.asarray(tree.tree_.feature).ravel():
+        index = int(feature_index)
+        if index >= 0 and rule_covariate_cols[index] not in rule_covariates_used:
+            rule_covariates_used.append(rule_covariate_cols[index])
     if not (0.02 <= share <= 0.98):
         raise ValueError(
             "degenerate policy rule: share_treated={:.3f}; report "
             "'no meaningful targeting rule' per the M6 skill instead of "
             "shipping a treat-all/none rule".format(share))
-    return tree, rule_text, share
+    return tree, rule_text, share, rule_covariates_used
+
+
+# ---------------------------------------------------------------------------
+# The fix trial (2026-11-11): the subgroup rows of the policy-value evaluation
+# ---------------------------------------------------------------------------
+# estimates.M7.subgroup_value_parity had no helper: generated code wrote it by
+# its own recipe. Of the eight recorded 1j treatment-rule runs two left it
+# empty (round 94: both papers blocked on the missing subgroup table), and
+# three printed "subgroup policy values" of .03 to .20 beside an overall
+# policy value of .79 to .97 (two of the three on the test split's rows
+# alone). The policy-value helper below now computes the rows itself, from the
+# cross-fitted scores its policy value is the mean of, and keeps them in a
+# record beside the run's analysis frame. The host's contract
+# (src.itr_contract) puts them into the result when the recorded M7 is this
+# helper's fit. The helper's return value is unchanged, and so is every number
+# in it.
+#
+# An attribute gets rows only when the frame says without doubt which level a
+# row has. Anything else is skipped with its reason, never guessed.
+
+#: The helper's record of its policy-value calls, written in the run folder.
+ITR_POLICY_VALUE_RECORD = "itr_policy_value_record.json"
+#: The run's frame record: its presence is what marks a folder as a run folder.
+ITR_FRAME_RECORD = "analysis_frame.json"
+#: The pipeline's protected-attribute file; its header names the attributes.
+ITR_PROTECTED_FILE = "test_protected.csv"
+#: An attribute with more distinct values than this is not a set of levels.
+ITR_SUBGROUP_MAX_LEVELS = 12
+#: A level with fewer rows than this gets no row (a doubly-robust mean of a
+#: handful of rows is not bounded and can leave the 0-1 range).
+ITR_SUBGROUP_MIN_ROWS = 30
+#: A level whose rows come from fewer clusters than this gets no interval (a
+#: cluster bootstrap of one or two clusters has no spread to show).
+ITR_SUBGROUP_MIN_CLUSTERS = 10
+#: An attribute is skipped when more than this share of rows has no level.
+ITR_SUBGROUP_MAX_UNLABELLED_SHARE = 0.10
+#: A column is an indicator when at least this share of its values is 0 or 1.
+ITR_INDICATOR_MIN_EXACT_SHARE = 0.90
+#: The record keeps this many calls, newest last.
+ITR_POLICY_VALUE_RECORD_CALLS = 50
+#: The key of the frame record under which the host lists the dataset's
+#: protected attributes (src.causal_frame, from the dataset adapter's
+#: get_protected_attributes). Those names are candidates in every run. The
+#: protected-attribute file, which each cycle of the data-preparation code
+#: writes anew, can add a name and cannot remove one (in round 95 its last
+#: cycle named two scores and neither sex nor race).
+ITR_FRAME_ATTRIBUTES_KEY = "protected_attributes"
+#: The data report. The host writes value_labels into it: for each variable
+#: of the spec, the values of the extract's column with their counts, the
+#: most common ITR_VALUE_LABELS_KEPT of them.
+ITR_DATA_REPORT = "data_report.json"
+ITR_VALUE_LABELS_KEPT = 10
+ITR_VALUE_LABELS_MISSING = "<NA>"
+#: The fix trial (2026-11-13). A level whose name is a code for "no value" is
+#: not a subgroup: a row that carries it has no recorded level, like a row with
+#: no indicator set. In dev round 97 the frame of x1mtheff_itr coded missing
+#: race as a level named MISSING and the paper's table printed a race row with
+#: that name for 696 students, while ho_itr_apmath_college, whose frame left
+#: the same students without a level, said they are in no row. Compared after
+#: stripping spaces and lowering the case. The names are the DIF helper's
+#: (DIF_MISSING_GROUP_LABELS) without "none", and the data report's own code
+#: (ITR_VALUE_LABELS_MISSING): "None" can be a real level's name (no
+#: disability, no programme), and taking it for no value would remove that
+#: level, or the whole attribute when it is common.
+ITR_NO_LEVEL_NAMES = ("missing", "nan", "<na>", "")
+#: The two sources of an attribute's level names, as a refusal names them.
+ITR_FILE_SOURCE = "the protected file"
+ITR_HOST_SOURCE = "the data report"
+
+
+def _itr_run_dir():
+    """The run folder: where the frame record is, beside this module or in the
+    working directory. None anywhere else, so nothing is written outside a run."""
+    for folder in (os.path.dirname(os.path.abspath(__file__)), os.getcwd()):
+        if os.path.isfile(os.path.join(folder, ITR_FRAME_RECORD)):
+            return folder
+    return None
+
+
+def _itr_listed_attributes(run_dir):
+    """The dataset's protected attributes, as the host lists them in the frame record."""
+    import json
+
+    try:
+        with open(os.path.join(run_dir, ITR_FRAME_RECORD), encoding="utf-8") as handle:
+            record = json.load(handle)
+    except (OSError, ValueError):
+        return []
+    listed = record.get(ITR_FRAME_ATTRIBUTES_KEY) if isinstance(record, dict) else None
+    if not isinstance(listed, list):
+        return []
+    return [name for name in listed if isinstance(name, str) and name.strip()]
+
+
+def _itr_subgroup_attributes(run_dir, excluded=(), columns=None):
+    """The attribute names the subgroup rows are formed for.
+
+    First the dataset's protected attributes, as the host lists them in the
+    frame record, that the frame holds: a column of that name, or a column
+    named <attribute>_<level>. columns is the frame's column names; without
+    it, or without the list, none of them is a candidate. Then the names in
+    the header of the run's protected-attribute file that are not among them
+    and are not one of their columns. A file that cannot be read adds none.
+
+    A name in excluded (the treatment and the outcome) is never an attribute.
+    """
+    import csv
+
+    names = []
+    held = [column for column in (columns if columns is not None else ()) if isinstance(column, str)]
+    for name in _itr_listed_attributes(run_dir):
+        if name in excluded or name in names:
+            continue
+        prefix = name + "_"
+        if name in held or any(column.startswith(prefix) and len(column) > len(prefix) for column in held):
+            names.append(name)
+    from_the_list = list(names)
+    path = os.path.join(run_dir, ITR_PROTECTED_FILE)
+    if not os.path.isfile(path):
+        return names
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as handle:
+            header = next(csv.reader(handle), [])
+    except (OSError, ValueError, csv.Error):
+        return names   # a file that cannot be read adds no name and takes none away
+    for name in header:
+        name = str(name).strip()
+        if not name or name.startswith("Unnamed:") or name in excluded or name in names:
+            continue
+        if any(name.startswith(listed + "_") for listed in from_the_list):
+            continue   # a listed attribute's own column (X1SEX_Female), not an attribute
+        names.append(name)
+    return names
+
+
+def _itr_protected_levels(run_dir, attributes):
+    """attribute -> the level names its column of the protected file holds.
+
+    The file lists the protected attributes of the test split's rows by label.
+    An attribute with no value, or with more distinct values than a set of
+    levels can have, is left out (nothing is known about its levels).
+    """
+    import csv
+
+    path = os.path.join(run_dir, ITR_PROTECTED_FILE)
+    if not os.path.isfile(path):
+        return {}
+    levels = {}
+    found = {}
+    try:
+        with open(path, newline="", encoding="utf-8-sig") as handle:
+            reader = csv.reader(handle)
+            header = [str(name).strip() for name in next(reader, [])]
+            positions = {name: header.index(name) for name in attributes if name in header}
+            found = {name: set() for name in positions}
+            for row in reader:
+                for name, position in positions.items():
+                    if found[name] is None or position >= len(row):
+                        continue
+                    value = str(row[position]).strip()
+                    if value:
+                        found[name].add(value)
+                        if len(found[name]) > ITR_SUBGROUP_MAX_LEVELS:
+                            found[name] = None
+    except (OSError, ValueError, csv.Error):
+        return {}   # a file that cannot be read to its end names no level
+    for name, values in found.items():
+        if values:
+            levels[name] = values
+    return levels
+
+
+def _itr_host_levels(run_dir, attributes):
+    """attribute -> the level names the host recorded for it in the data report.
+
+    data_report.json, value_labels.<attribute>.observed: the values of the
+    extract's column with their counts. The host keeps the most common
+    ITR_VALUE_LABELS_KEPT, so a record of that length may be cut short and is
+    not used. The marker of a missing value is not a level.
+    """
+    import json
+
+    path = os.path.join(run_dir, ITR_DATA_REPORT)
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as handle:
+            report = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    labels = report.get("value_labels") if isinstance(report, dict) else None
+    if not isinstance(labels, dict):
+        return {}
+    levels = {}
+    for name in attributes:
+        entry = labels.get(name)
+        observed = entry.get("observed") if isinstance(entry, dict) else None
+        if not isinstance(observed, dict) or len(observed) >= ITR_VALUE_LABELS_KEPT:
+            continue
+        values = {
+            str(value).strip() for value in observed
+            if str(value).strip() and str(value).strip() != ITR_VALUE_LABELS_MISSING
+        }
+        if values:
+            levels[name] = values
+    return levels
+
+
+def _itr_level_sources(known_levels):
+    """known_levels as (source, level names) pairs, one per source that names any.
+
+    A mapping is source -> names (the protected file first, then the data
+    report). Any other collection of names is the protected file's.
+    """
+    if not known_levels:
+        return []
+    if isinstance(known_levels, dict):
+        return [(str(source), set(names)) for source, names in known_levels.items() if names]
+    return [(ITR_FILE_SOURCE, set(known_levels))]
+
+
+def _itr_indicator_family(df, attribute, attributes=()):
+    """The 0/1 columns named attribute_<level>, as (level, values) pairs.
+
+    A column that belongs to a longer attribute of the list (X1RACE_ETH_... when
+    X1RACE_ETH is listed too) is that attribute's, not this one's. A column is
+    an indicator when it holds numbers between 0 and 1 and nearly all of them
+    are 0 or 1 exactly (an imputed row may hold a fraction; a scaled covariate
+    that shares the prefix is not an indicator).
+    """
+    prefix = attribute + "_"
+    longer = [other for other in attributes if other != attribute and other.startswith(prefix)]
+    family = []
+    for column in df.columns:
+        if not isinstance(column, str) or not column.startswith(prefix) or len(column) == len(prefix):
+            continue
+        if any(column == other or column.startswith(other + "_") for other in longer):
+            continue
+        series = df[column]
+        if getattr(series, "ndim", 1) != 1:
+            continue
+        values = pd.to_numeric(series, errors="coerce").to_numpy(dtype=float)
+        if len(values) == 0 or np.isnan(values).any() or (values < 0).any() or (values > 1).any():
+            continue
+        if np.isin(values, (0.0, 1.0)).mean() < ITR_INDICATOR_MIN_EXACT_SHARE:
+            continue
+        family.append((column[len(prefix):], values))
+    return family
+
+
+def _itr_subgroup_labels(df, attribute, attributes=(), known_levels=None):
+    """One label per row of df for an attribute, or the reason there is none.
+
+    Returns (labels, None), labels an object array with None for a row without
+    a level, or (None, reason).
+
+    From indicator columns (two or more). A row with several indicators set
+    means the columns are not levels (an interaction among them): skipped. A
+    row with none set is either a row of a level that has no column (a
+    reference level left out) or a row with no recorded level. It is taken
+    for the second only when a source of level names (known_levels: the
+    protected file's names, or a mapping source -> names with the protected
+    file and the host's data report) names levels that all have their
+    indicator column, and the host's record, where it names the columns'
+    levels at all, names no level without one; otherwise the
+    attribute is skipped, because a whole level could be missing from the
+    rows. A row that holds a fraction is an imputed row and has no level.
+
+    From a column of the attribute's own name: text, or whole numbers, with at
+    most ITR_SUBGROUP_MAX_LEVELS distinct values.
+
+    Either way the attribute is skipped when more than
+    ITR_SUBGROUP_MAX_UNLABELLED_SHARE of the rows has no level.
+    """
+    family = _itr_indicator_family(df, attribute, attributes)
+    labels = np.full(len(df), None, dtype=object)
+    if len(family) >= 2:
+        matrix = np.column_stack([values for _level, values in family])
+        binary = np.isin(matrix, (0.0, 1.0)).all(axis=1)
+        set_count = matrix.sum(axis=1)
+        none_set = int((binary & (set_count == 0)).sum())
+        several = int((binary & (set_count > 1)).sum())
+        names = [level for level, _values in family]
+        sources = _itr_level_sources(known_levels)
+        named = set(names)
+        every_level_has_a_column = any(not (levels - named) for _source, levels in sources)
+        first_source = sources[0][0] if sources else ITR_FILE_SOURCE
+        without_column = sorted(sources[0][1] - named) if sources else []
+        for source, levels in sources:
+            # The host's record of the whole extract overrules the file of the
+            # test split's rows: when it names the columns' levels (it shares
+            # a name with them) and one more, that level's column is missing.
+            if source == ITR_HOST_SOURCE and (levels & named) and (levels - named):
+                every_level_has_a_column = False
+                first_source, without_column = source, sorted(levels - named)
+        if several or (none_set and not every_level_has_a_column):
+            reason = (
+                "the indicator columns of " + attribute + " do not divide the rows into levels: "
+                + str(none_set) + " rows have none set and " + str(several) + " have more than one"
+            )
+            if none_set and not several:
+                reason += (
+                    "; a level of " + first_source + " has no column (" + ", ".join(without_column) + ")"
+                    if without_column else "; the protected file does not name its levels"
+                )
+            return None, reason
+        position = matrix.argmax(axis=1)
+        for row in np.flatnonzero(binary & (set_count == 1)):
+            labels[row] = names[position[row]]
+    elif len(family) == 1:
+        return None, "only one indicator column of " + attribute + " is in the frame"
+    elif attribute in df.columns:
+        column = df[attribute]
+        if getattr(column, "ndim", 1) != 1:
+            return None, "the frame has more than one column named " + attribute
+        present = column.notna().to_numpy()
+        distinct = pd.unique(column[present])
+        if len(distinct) == 0:
+            return None, "the column " + attribute + " has no value"
+        if len(distinct) > ITR_SUBGROUP_MAX_LEVELS:
+            return None, (
+                "the column " + attribute + " has " + str(len(distinct))
+                + " distinct values, more than " + str(ITR_SUBGROUP_MAX_LEVELS)
+            )
+        whole_numbers = False
+        if pd.api.types.is_bool_dtype(column):
+            pass
+        elif pd.api.types.is_numeric_dtype(column):
+            numbers = column[present].to_numpy(dtype=float)
+            if not np.all(numbers == np.round(numbers)):
+                return None, "the column " + attribute + " holds numbers that are not whole: not a coded category"
+            whole_numbers = True
+        as_objects = column.astype(object).to_numpy()
+        for row in np.flatnonzero(present):
+            value = as_objects[row]
+            labels[row] = str(int(value)) if whole_numbers else str(value).strip()
+    else:
+        return None, "the frame has neither indicator columns nor a column for " + attribute
+    for row in range(len(labels)):
+        if labels[row] is not None and str(labels[row]).strip().lower() in ITR_NO_LEVEL_NAMES:
+            labels[row] = None
+    without = int(sum(1 for label in labels if label is None))
+    if without > ITR_SUBGROUP_MAX_UNLABELLED_SHARE * len(df):
+        return None, str(without) + " of " + str(len(df)) + " rows have no single level of " + attribute
+    return labels, None
+
+
+def _itr_subgroup_masks(df, attributes, known_levels=None):
+    """(attribute, level) -> row mask, plus what was skipped and left unlabelled."""
+    masks = {}
+    skipped = {}
+    unlabelled = {}
+    known_levels = known_levels or {}
+    for attribute in attributes:
+        labels, reason = _itr_subgroup_labels(df, attribute, attributes, known_levels.get(attribute))
+        if labels is None:
+            skipped[attribute] = reason
+            continue
+        unlabelled[attribute] = int(sum(1 for label in labels if label is None))
+        for level in sorted({label for label in labels if label is not None}):
+            masks[(attribute, level)] = np.fromiter((label == level for label in labels), dtype=bool, count=len(labels))
+    return masks, skipped, unlabelled
+
+
+def _itr_not_a_category(reason):
+    """Whether a refusal says the column is a score, not a set of levels."""
+    reason = str(reason or "")
+    return " distinct values, more than " in reason or " holds numbers that are not whole" in reason
+
+
+def _itr_subgroup_note(n, unlabelled, small, no_interval, skipped, truncated=None, out_of_range=None):
+    """One plain note on what the rows leave out, or None when they leave out nothing."""
+    parts = []
+    for attribute, count in unlabelled.items():
+        if count:
+            parts.append(
+                "{:,} of the {:,} students have no single recorded level of {} and are in no row.".format(
+                    count, n, attribute)
+            )
+    if small:
+        listed = "; ".join(
+            attribute + ": " + ", ".join("{} (n = {:,})".format(level, count) for level, count in levels.items())
+            for attribute, levels in small.items()
+        )
+        parts.append("Levels with fewer than {} students are not reported ({}).".format(ITR_SUBGROUP_MIN_ROWS, listed))
+    if no_interval:
+        listed = "; ".join(attribute + ": " + ", ".join(levels) for attribute, levels in no_interval.items())
+        parts.append(
+            "No interval is given for a level whose students come from fewer than {} clusters ({}).".format(
+                ITR_SUBGROUP_MIN_CLUSTERS, listed)
+        )
+    # Level names hold commas ("Hispanic, race specified"): levels are set
+    # apart by semicolons and attributes by a bar.
+    if out_of_range:
+        listed = " | ".join(
+            attribute + ": " + "; ".join("{} (n = {:,})".format(level, count) for level, count in levels.items())
+            for attribute, levels in out_of_range.items()
+        )
+        parts.append("A level whose value falls outside the range of a probability is not reported ({}).".format(listed))
+    if truncated:
+        listed = " | ".join(attribute + ": " + "; ".join(levels) for attribute, levels in truncated.items())
+        parts.append("An interval end outside the range of a probability is given as 0 or 1 ({}).".format(listed))
+    if skipped:
+        parts.append("Not reported, because the analysis frame does not record its levels: " + ", ".join(skipped) + ".")
+    return " ".join(parts) if parts else None
+
+
+def _itr_json_default(value):
+    """numpy scalars as plain numbers; anything else as its text."""
+    if isinstance(value, np.generic):
+        return value.item()
+    return str(value)
+
+
+def _itr_write_policy_value_record(run_dir, call):
+    """Append one call to the run's record, keeping the newest few."""
+    import json
+
+    path = os.path.join(run_dir, ITR_POLICY_VALUE_RECORD)
+    calls = []
+    if os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8") as handle:
+                existing = json.load(handle)
+            if isinstance(existing, dict) and isinstance(existing.get("calls"), list):
+                calls = [item for item in existing["calls"] if isinstance(item, dict)]
+        except (OSError, ValueError):
+            calls = []
+    calls.append(call)
+    record = {
+        "schema": "itr_policy_value_record/1",
+        "helper": "analysis_helpers.itr_crossfit_policy_value",
+        "calls": calls[-ITR_POLICY_VALUE_RECORD_CALLS:],
+    }
+    temporary = path + ".tmp"
+    try:
+        with open(temporary, "w", encoding="utf-8") as handle:
+            json.dump(record, handle, indent=1, default=_itr_json_default)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+
+
+#: The helper's record of its ATT calls (2026-11-17), written in the run folder
+#: by regression_adjustment_att. The host computes the E-value of a
+#: treatment-rule run's comparator estimate from it
+#: (src.itr_contract.ensure_comparator_e_value): the E-value of a risk
+#: difference needs the treated group's outcome rate on the rows the estimate
+#: was computed on, and no record of a run held it (dev round 103: the paper
+#: of ho_itr_apmath_college printed an E-value of 1.00 beside an ATT of 0.073
+#: whose interval excludes zero).
+ATT_RECORD = "regression_adjustment_att_record.json"
+ATT_RECORD_SCHEMA = "regression_adjustment_att_record/1"
+#: The record keeps this many calls, newest last. A call is eleven small
+#: values; analysis code that estimates an ATT for each of many subgroups or
+#: adjustment sets must not push the comparator's own call out.
+ATT_RECORD_CALLS = 200
+
+
+def _att_write_record(call):
+    """Append one ATT call to the run's record, keeping the newest few.
+
+    Written only in a run folder (_itr_run_dir), and never a reason for the
+    estimate to fail: without the record the host has no baseline and reports
+    no E-value of its own.
+    """
+    import json
+
+    try:
+        run_dir = _itr_run_dir()
+        if run_dir is None:
+            return
+        path = os.path.join(run_dir, ATT_RECORD)
+        calls = []
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    existing = json.load(handle)
+                if isinstance(existing, dict) and isinstance(existing.get("calls"), list):
+                    calls = [item for item in existing["calls"] if isinstance(item, dict)]
+            except (OSError, ValueError):
+                calls = []
+        calls.append(call)
+        record = {
+            "schema": ATT_RECORD_SCHEMA,
+            "helper": "analysis_helpers.regression_adjustment_att",
+            "calls": calls[-ATT_RECORD_CALLS:],
+        }
+        temporary = path + ".tmp"
+        try:
+            with open(temporary, "w", encoding="utf-8") as handle:
+                json.dump(record, handle, indent=1, default=_itr_json_default)
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
+    except Exception:  # noqa: BLE001 - the record never blocks the estimate
+        return
+
+
+#: The gain's key in the result, and the two other names the analysis code
+#: has read it under: 19 reads of "value_gain" and 2 of "gain" in the 30
+#: recorded analysis cycles of the ten 1j treatment-rule runs (the display
+#: contract itself said "value_gain" until 2026-11-11).
+ITR_GAIN_KEY = "value_gain_vs_best_constant"
+ITR_GAIN_ALIASES = ("value_gain", "gain")
+#: The name under which the result hands over this call's subgroup rows.
+ITR_SUBGROUP_ROWS_KEY = "subgroup_value_parity"
+
+
+class ItrPolicyValues(dict):
+    """What itr_crossfit_policy_value returns: the dict of its eight values,
+    which also answers two more names without holding them as items.
+
+    result["value_gain"] and result["gain"] give value_gain_vs_best_constant.
+    In round 95 the analysis code read "value_gain", the KeyError was caught
+    after the three values had been stored, and the run lost its interval.
+
+    result["subgroup_value_parity"] gives the subgroup rows of this call's own
+    scores, variable -> level -> {policy_value, n, n_positive, ci_lower,
+    ci_upper}, a copy each time and {} when the call formed none. The analysis
+    code cannot compute these rows itself: the scores stay inside the helper.
+
+    Neither name is an item. keys(), items(), len(), equality with a dict and
+    the JSON text are those of the eight values, so code that walks the result
+    sees what it saw before. get(), "in", pop() and setdefault() answer the
+    same names (and store or remove nothing for them), and copy() keeps them.
+    A plain copy does not: dict(result), {**result} and other.update(result)
+    hold the eight values only.
+    """
+
+    def __init__(self, values=(), subgroup_rows=None):
+        super().__init__(values)
+        self._subgroup_rows = subgroup_rows if isinstance(subgroup_rows, dict) else {}
+
+    def _other_name(self, key):
+        if isinstance(key, str):
+            if key in ITR_GAIN_ALIASES and dict.__contains__(self, ITR_GAIN_KEY):
+                return True, dict.__getitem__(self, ITR_GAIN_KEY)
+            if key == ITR_SUBGROUP_ROWS_KEY:
+                import copy
+
+                return True, copy.deepcopy(self._subgroup_rows)
+        return False, None
+
+    def __missing__(self, key):
+        found, value = self._other_name(key)
+        if not found:
+            raise KeyError(key)
+        return value
+
+    def get(self, key, default=None):
+        if dict.__contains__(self, key):
+            return dict.__getitem__(self, key)
+        found, value = self._other_name(key)
+        return value if found else default
+
+    def __contains__(self, key):
+        return dict.__contains__(self, key) or self._other_name(key)[0]
+
+    def pop(self, key, *default):
+        if not dict.__contains__(self, key):
+            found, value = self._other_name(key)
+            if found:
+                return value
+        return dict.pop(self, key, *default)
+
+    def setdefault(self, key, default=None):
+        if not dict.__contains__(self, key):
+            found, value = self._other_name(key)
+            if found:
+                return value
+        return dict.setdefault(self, key, default)
+
+    def copy(self):
+        return ItrPolicyValues(self, self._subgroup_rows)
 
 
 def itr_crossfit_policy_value(df, treatment_col, outcome_col, adjustment_cols,
@@ -1379,7 +2193,13 @@ def itr_crossfit_policy_value(df, treatment_col, outcome_col, adjustment_cols,
                               n_boot=1000, random_state=42):
     """M7: cross-fitted policy value + gain over best constant, with a
     cluster-bootstrap CI computed on the SAME gain statistic
-    (F-R3-M7-CI-INCONSISTENT guard)."""
+    (F-R3-M7-CI-INCONSISTENT guard).
+
+    In a run folder it also records the subgroup rows of the same scores in
+    itr_policy_value_record.json (see the block above). The eight values it
+    returns do not change with that, and a failure of the record never fails
+    the call. The result is an ItrPolicyValues: it also answers "value_gain"
+    and "gain" with the gain, and "subgroup_value_parity" with the rows."""
     import numpy as np
     from sklearn.ensemble import GradientBoostingRegressor
     from sklearn.linear_model import LogisticRegression
@@ -1388,8 +2208,8 @@ def itr_crossfit_policy_value(df, treatment_col, outcome_col, adjustment_cols,
 
     X = df[adjustment_cols].astype(float).to_numpy()
     R = df[rule_covariate_cols].astype(float).to_numpy()
-    t = df[treatment_col].astype(float).to_numpy()
-    y = df[outcome_col].astype(float).to_numpy()
+    t = _resolve_vector(df, treatment_col, "treatment_col").astype(float)
+    y = _resolve_vector(df, outcome_col, "outcome_col").astype(float)
     n = len(df)
     gamma = itr_dr_pseudo_outcomes(df, treatment_col, outcome_col,
                                    adjustment_cols, groups, n_folds,
@@ -1421,6 +2241,41 @@ def itr_crossfit_policy_value(df, treatment_col, outcome_col, adjustment_cols,
     v_all = float(scores_all.mean())
     v_none = float(scores_none.mean())
     gain = v_rule - max(v_all, v_none)
+    # The subgroup rows (the fix trial): masks are prepared before the
+    # bootstrap and the level means are taken from the bootstrap's own draws,
+    # so the random stream, and with it the gain's interval, is what it was.
+    run_dir = None
+    subgroup_masks, subgroup_skipped, subgroup_unlabelled = {}, {}, {}
+    subgroup_small = {}
+    subgroup_listed = set()
+    subgroup_error = None
+    try:
+        run_dir = _itr_run_dir()
+        if run_dir is not None:
+            subgroup_listed = set(_itr_listed_attributes(run_dir))
+            never = [name for name in (treatment_col, outcome_col) if isinstance(name, str)]
+            attributes = _itr_subgroup_attributes(run_dir, excluded=never, columns=list(df.columns))
+            file_levels = _itr_protected_levels(run_dir, attributes)
+            host_levels = _itr_host_levels(run_dir, attributes)
+            known_levels = {}
+            for attribute in attributes:
+                sources = {}
+                if file_levels.get(attribute):
+                    sources[ITR_FILE_SOURCE] = file_levels[attribute]
+                if host_levels.get(attribute):
+                    sources[ITR_HOST_SOURCE] = host_levels[attribute]
+                if sources:
+                    known_levels[attribute] = sources
+            subgroup_masks, subgroup_skipped, subgroup_unlabelled = _itr_subgroup_masks(
+                df, attributes, known_levels)
+            for key in [key for key, mask in subgroup_masks.items() if int(mask.sum()) < ITR_SUBGROUP_MIN_ROWS]:
+                subgroup_small.setdefault(key[0], {})[key[1]] = int(subgroup_masks.pop(key).sum())
+    except Exception as exc:  # noqa: BLE001 - the record never fails the helper
+        subgroup_masks, subgroup_small = {}, {}
+        subgroup_error = type(exc).__name__ + ": " + str(exc)
+    level_weights = {key: mask.astype(float) for key, mask in subgroup_masks.items()}
+    level_scores = {key: scores_rule * weight for key, weight in level_weights.items()}
+    level_boots = {key: [] for key in level_weights}
     rng = np.random.default_rng(random_state)
     cluster_ids = np.asarray(groups) if groups is not None else np.arange(n)
     uniq = np.unique(cluster_ids)
@@ -1431,14 +2286,94 @@ def itr_crossfit_policy_value(df, treatment_col, outcome_col, adjustment_cols,
         b_rule = scores_rule[idx].mean()
         b_best = max(scores_all[idx].mean(), scores_none[idx].mean())
         boots.append(b_rule - b_best)
+        for key, weight in level_weights.items():
+            rows_in_draw = weight[idx].sum()
+            if rows_in_draw > 0:
+                level_boots[key].append(level_scores[key][idx].sum() / rows_in_draw)
     lo, hi = np.percentile(boots, [2.5, 97.5])
-    return {
+    values = {
         "policy_value": v_rule, "value_treat_all": v_all,
         "value_treat_none": v_none, "value_gain_vs_best_constant": gain,
         "gain_ci_lower": float(lo), "gain_ci_upper": float(hi),
-        "se_method": "cluster_bootstrap", "n_folds": n_folds,
+        "se_method": "cluster_bootstrap" if groups is not None else "bootstrap", "n_folds": n_folds,
     }
-
+    subgroup_rows = {}
+    if run_dir is not None:
+        try:
+            binary_outcome = bool(np.isin(y, (0.0, 1.0)).all())
+            parity = {}
+            no_interval = {}
+            truncated = {}
+            out_of_range = {}
+            for (attribute, level), mask in subgroup_masks.items():
+                row = {"policy_value": float(scores_rule[mask].mean()), "n": int(mask.sum())}
+                if binary_outcome and not 0.0 <= row["policy_value"] <= 1.0:
+                    # A doubly-robust mean is not bounded. For a 0/1 outcome
+                    # the table calls the value a probability, so a level
+                    # whose value leaves that range gets no row.
+                    out_of_range.setdefault(attribute, {})[level] = row["n"]
+                    continue
+                if binary_outcome:
+                    row["n_positive"] = int(y[mask].sum())
+                draws = level_boots.get((attribute, level)) or []
+                if len(np.unique(cluster_ids[mask])) >= ITR_SUBGROUP_MIN_CLUSTERS and len(draws) >= 2:
+                    level_lo, level_hi = (float(end) for end in np.percentile(draws, [2.5, 97.5]))
+                    if binary_outcome and (level_lo < 0.0 or level_hi > 1.0):
+                        # The value it bounds lies between 0 and 1, so the
+                        # interval loses no coverage when an end is cut there
+                        # (round 95's ho_itr frame gives ends up to 1.03).
+                        level_lo, level_hi = min(max(level_lo, 0.0), 1.0), min(max(level_hi, 0.0), 1.0)
+                        truncated.setdefault(attribute, []).append(level)
+                    row["ci_lower"], row["ci_upper"] = level_lo, level_hi
+                else:
+                    no_interval.setdefault(attribute, []).append(level)
+                parity.setdefault(attribute, {})[level] = row
+            for attribute in subgroup_small:
+                if attribute not in parity:
+                    subgroup_skipped[attribute] = (
+                        "no level of " + attribute + " has " + str(ITR_SUBGROUP_MIN_ROWS) + " rows")
+            for attribute in out_of_range:
+                if attribute not in parity:
+                    subgroup_skipped[attribute] = (
+                        "no level of " + attribute + " has a value inside the range of a probability")
+            reported = {attribute: count for attribute, count in subgroup_unlabelled.items() if attribute in parity}
+            small = {attribute: levels for attribute, levels in subgroup_small.items() if attribute in parity}
+            subgroup_rows = parity
+            _itr_write_policy_value_record(run_dir, {
+                "values": dict(values),
+                "n": int(n),
+                "n_boot": int(n_boot),
+                "random_state": random_state,
+                "clustered": groups is not None,
+                "subgroup_value_parity": parity,
+                "subgroup_note": _itr_subgroup_note(
+                    int(n), reported, small, no_interval,
+                    # A score the host lists as protected is not a group; the
+                    # record keeps why it has no row, the reader's note does not.
+                    {attribute: reason for attribute, reason in subgroup_skipped.items()
+                     if not (attribute in subgroup_listed and _itr_not_a_category(reason))},
+                    truncated={attribute: levels for attribute, levels in truncated.items() if attribute in parity},
+                    out_of_range={attribute: levels for attribute, levels in out_of_range.items() if attribute in parity},
+                ),
+                "subgroup_attributes_skipped": subgroup_skipped,
+                "subgroup_rows_without_a_level": subgroup_unlabelled,
+                "subgroup_levels_not_reported": subgroup_small,
+                "subgroup_levels_without_interval": no_interval,
+                "subgroup_levels_interval_truncated": truncated,
+                "subgroup_levels_out_of_range": out_of_range,
+                "subgroup_error": subgroup_error,
+                "statistic": (
+                    "per level: the mean of the cross-fitted doubly-robust scores "
+                    "under the cross-fitted rule (the scores whose overall mean is "
+                    "policy_value); interval: the 2.5th and 97.5th percentiles of "
+                    "that mean over the "
+                    + ("cluster-bootstrap" if groups is not None else "bootstrap")
+                    + " draws used for the gain"
+                ),
+            })
+        except Exception:  # noqa: BLE001 - the record never fails the helper
+            pass
+    return ItrPolicyValues(values, subgroup_rows)
 
 # ---------------------------------------------------------------------------
 # Phase B - deterministic cross-cohort DiD helpers (M8)
@@ -1985,15 +2920,27 @@ def classification_metrics(y_true, y_pred, positive_label=1):
 
 
 def compute_calibration_metrics(y_true, y_prob, n_bins=10):
-    """Brier score, expected calibration error, and logistic
-    recalibration slope/intercept (Cox calibration)."""
+    """Brier score, ECE, Brier skill score and Cox calibration slope/intercept.
+
+    The Brier skill score against the base-rate predictor is included because
+    a raw Brier score is not interpretable on its own: at a 4.3% base rate the
+    constant predictor already scores about .04, so a model at .17 is roughly
+    four times worse than a constant, not "close to zero" (F21). Keep this
+    function's original keys -- callers depend on brier/ece/slope/intercept --
+    and read the new keys for reporting.
+    """
     import numpy as np
     from sklearn.linear_model import LogisticRegression
     from sklearn.metrics import brier_score_loss
 
     y = np.asarray(y_true).astype(float)
     p = np.clip(np.asarray(y_prob, dtype=float), 1e-12, 1 - 1e-12)
+    if len(y) != len(p):
+        raise ValueError("y_true and y_prob must have the same length")
     brier = float(brier_score_loss(y, p))
+    base_rate = float(np.mean(y))
+    brier_base = float(np.mean((base_rate - y) ** 2))
+    bss = 1.0 - brier / brier_base if brier_base > 0 else float("nan")
     bins = np.linspace(0.0, 1.0, n_bins + 1)
     which = np.digitize(p, bins[1:-1])
     ece = 0.0
@@ -2010,6 +2957,11 @@ def compute_calibration_metrics(y_true, y_prob, n_bins=10):
         "calibration_slope": float(cal.coef_[0][0]),
         "calibration_intercept": float(cal.intercept_[0]),
         "n_bins": int(n_bins),
+        "n": int(len(y)),
+        "base_rate": base_rate,
+        "brier_base_rate": brier_base,
+        "brier_skill_score": float(bss),
+        "beats_base_rate": bool(bss > 0),
     }
 
 
@@ -2034,7 +2986,7 @@ def _did_design_matrix(df, covariate_cols):
     parts = []
     for c in covariate_cols:
         col = df[c]
-        if col.dtype == object or str(col.dtype) == "category":
+        if is_categorical_column(col):
             filled = col.astype(object).where(col.notna(), "Missing")
             parts.append(pd.get_dummies(filled, prefix=c, dtype=float))
         else:
@@ -2174,7 +3126,7 @@ def did_ml_heterogeneity(df, outcome_col, group_col, post_col,
     # subgroup columns are tercile-cut)
     def _levels(colname):
         col = work[colname]
-        if col.dtype == object or str(col.dtype) == "category":
+        if is_categorical_column(col):
             return col.astype(object).where(col.notna(), "Missing")
         v = pd.to_numeric(col, errors="coerce")
         if v.nunique() <= 6:  # binary / small-integer codes: use as-is
@@ -2747,22 +3699,41 @@ def _phi_matrix(factor_cor, factors):
     return phi
 
 
-def psy_cfa(items_df, model, estimator="MLR"):
-    """P3: single-group CFA (lavaan, FIML). Returns fit + std loadings."""
+def psy_cfa(items_df, model, estimator="MLR", ordered=None):
+    """P3: single-group CFA (lavaan, FIML). Returns fit + std loadings.
+
+    Phase 1e (approved spec revision, ordinal CFA with WLSMV primary): pass
+    ordered=ITEM_COLUMNS when the locked spec declares ordinal items
+    (estimator_plan.ordinal_items: true). cfa_fit.R then marks those
+    indicators as ordered, fits WLSMV and reports the estimator it used in
+    the "estimator" result key; estimator is otherwise the ML-family default
+    (MLR) for the labelled numeric sensitivity analysis. The default is None,
+    so existing callers are unchanged.
+    """
     try:
         from src.r_bridge import run_r_script
     except ModuleNotFoundError:  # copied flat into a run output dir
         from r_bridge import run_r_script
 
-    return run_r_script("cfa_fit.R", {
+    payload = {
         "items": _items_payload(items_df),
         "model": model,
         "estimator": estimator,
-    })
+    }
+    if ordered:
+        payload["ordered"] = [str(name) for name in ordered]
+    return run_r_script("cfa_fit.R", payload)
 
 
-def psy_invariance(items_df, group, model):
+def psy_invariance(items_df, group, model, ordered=None):
     """P6: configural->metric->scalar ladder (lavaan, Chen 2007 rules).
+
+    Phase 1e: pass ordered=ITEM_COLUMNS when the locked spec declares ordinal
+    items (estimator_plan.ordinal_items: true). invariance_ladder.R then fits
+    the ladder with WLSMV on thresholds (thresholds instead of intercepts at
+    the scalar step), which is the approved primary analysis; the numeric/MLR
+    ladder is the labelled sensitivity. The default is None, so existing
+    callers are unchanged.
 
     Rows whose grouping value is missing are dropped, and how many were
     dropped is reported as ``n_dropped_missing_group`` alongside the
@@ -2782,6 +3753,16 @@ def psy_invariance(items_df, group, model):
     except ModuleNotFoundError:  # copied flat into a run output dir
         from r_bridge import run_r_script
 
+    # Round-3 defensive contract: a caller that passes the COLUMN NAME instead
+    # of the grouping values would otherwise iterate the letters of the name
+    # and record a meaningless ladder. Name the mistake instead.
+    if isinstance(group, str):
+        raise ValueError(
+            "psy_invariance: group must be the grouping Series or a sequence of "
+            "labels, not the column name " + repr(group) + "; pass " + repr(group)
+            + " column values (e.g. items_df.assign(group=raw[" + repr(group) + "])"
+            "['group'] or raw[" + repr(group) + "])."
+        )
     raw = list(group)
 
     def _missing(g) -> bool:
@@ -2819,11 +3800,14 @@ def psy_invariance(items_df, group, model):
             "n_analyzed": len(labels),
         }
 
-    result = run_r_script("invariance_ladder.R", {
+    payload = {
         "items": _items_payload(kept_df),
         "group": labels,
         "model": model,
-    }, timeout_s=1200)
+    }
+    if ordered:
+        payload["ordered"] = [str(name) for name in ordered]
+    result = run_r_script("invariance_ladder.R", payload, timeout_s=1200)
 
     if isinstance(result, dict):
         result["n_dropped_missing_group"] = n_dropped
@@ -2832,6 +3816,37 @@ def psy_invariance(items_df, group, model):
         # beside these fit statistics is the defect this field exists to
         # make impossible.
         result["n_analyzed"] = len(labels)
+        # Round-3 contract: invariance_ladder.R returns steps as a NAMED list
+        # (a JSON object, i.e. a dict in Python). Generated analysis code has
+        # repeatedly assumed a LIST of step dicts and iterated the dict's keys,
+        # raising "'str' object has no attribute 'get'" (r3 ho_psy_interest:
+        # P6_invariance stayed empty, which then made the required invariance
+        # table unbuildable). Normalise to a LIST of step dicts, each carrying
+        # its step name, and keep the named mapping under steps_by_name for
+        # readers that prefer it. The table builder already accepts both.
+        steps = result.get("steps")
+        if isinstance(steps, dict):
+            normalised: list = []
+            for name, payload in steps.items():
+                if isinstance(payload, dict):
+                    entry = dict(payload)
+                else:
+                    entry = {"value": payload}
+                entry.setdefault("step", str(name))
+                normalised.append(entry)
+            result["steps"] = normalised
+            result["steps_by_name"] = {str(k): v for k, v in steps.items()}
+        elif isinstance(steps, list):
+            normalised = []
+            for entry in steps:
+                if isinstance(entry, dict):
+                    normalised.append(entry)
+                elif isinstance(entry, str):
+                    normalised.append({"step": entry})
+                else:
+                    normalised.append({"value": entry})
+            if any(isinstance(entry, str) for entry in steps):
+                result["steps"] = normalised
     return result
 
 
@@ -2854,8 +3869,44 @@ def psy_grm(items_df, itemtype="graded"):
                         timeout_s=1200)
 
 
-def psy_dif(items_df, group):
-    """P5: ordinal logistic DIF (McFadden-scaled effect bands .02/.05)."""
+_MISSING_DIF_GROUP_STRINGS = frozenset({"", "nan", "none", "<na>", "na"})
+_WHOLE_FLOAT_STR_RE = re.compile(r"^[+-]?\d+\.0+$")
+
+
+def _canon_dif_group_label(value):
+    """Canonicalize group labels for psy_dif (float 1.0 -> '1', missing -> None)."""
+    import math
+
+    if value is None or value is pd.NA:
+        return None
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, (int, np.integer)):
+        return str(int(value))
+    if isinstance(value, (float, np.floating)):
+        number = float(value)
+        if math.isnan(number) or not math.isfinite(number):
+            return None
+        return str(int(number)) if number.is_integer() else str(number)
+    text = str(value).strip()
+    if text.lower() in _MISSING_DIF_GROUP_STRINGS:
+        return None
+    if _WHOLE_FLOAT_STR_RE.fullmatch(text):
+        return str(int(float(text)))
+    return text
+
+
+def psy_dif(items_df, group, levels=None):
+    """P5: ordinal logistic DIF (McFadden-scaled effect bands .02/.05).
+
+    levels: optional grouping levels to restrict the facet to (e.g. the two
+    largest levels). The restriction is applied HERE, before the R model, so
+    the returned n and groups table still describe the students the models
+    actually analysed; a caller that instead pre-filters and then overwrites
+    n with len(sub_items) records the pre-listwise subset size and publishes
+    two n for one facet (round-2 psy_hsls: 7,977 text vs 7,694 note). The
+    recorded block is the helper's own result; do not overwrite its "n".
+    """
     import numpy as np
 
     try:
@@ -2863,15 +3914,38 @@ def psy_dif(items_df, group):
     except ModuleNotFoundError:  # copied flat into a run output dir
         from r_bridge import run_r_script
 
+    canon_levels = None
+    if levels is not None:
+        canon_levels = [_canon_dif_group_label(level) for level in levels]
+        wanted = {level for level in canon_levels if level is not None}
+        labels = [_canon_dif_group_label(g) for g in list(group)]
+        keep = [
+            index
+            for index, label in enumerate(labels)
+            if label is not None and label in wanted
+        ]
+        if not keep:
+            raise ValueError(
+                "psy_dif: no row matches the requested levels "
+                + repr(sorted(wanted))
+            )
+        items_df = items_df.iloc[keep].reset_index(drop=True)
+        group = [labels[index] for index in keep]
+    else:
+        group = [_canon_dif_group_label(g) for g in list(group)]
+
     payload = {}
     for c in items_df.columns:
         v = items_df[c]
         payload[str(c)] = [None if (isinstance(x, float) and np.isnan(x))
                            else int(x) for x in v.tolist()]
-    return run_r_script("dif_ordinal.R", {
+    result = run_r_script("dif_ordinal.R", {
         "items": payload,
         "group": [None if g is None else str(g) for g in list(group)],
     }, timeout_s=1200)
+    if canon_levels is not None and isinstance(result, dict):
+        result["levels_used"] = [lv for lv in canon_levels if lv is not None]
+    return result
 
 
 def psy_cdm(responses_df, q_matrix, attributes, model="DINA"):
@@ -2899,3 +3973,3458 @@ def psy_cdm(responses_df, q_matrix, attributes, model="DINA"):
         "attributes": list(attributes),
         "model": model,
     }, timeout_s=1200)
+
+
+# ---------------------------------------------------------------------------
+# Design-based inference (audit issue 3, estimator side)
+# ---------------------------------------------------------------------------
+#
+# The dataset registry declares what the sampling design can support
+# (survey_design: weights / strata / PSU / replicate weights / cluster), and
+# src/design_conformance.py checks a manuscript's claims against it. These are
+# the estimators those claims would need, so a paper that IS allowed to claim a
+# design-based result has a way to compute one.
+#
+# Everything here is dependency-free (numpy/pandas only) because this module is
+# copied into the sandbox flat, where src.* imports do not exist.
+
+
+def design_effect_factor(icc: float, mean_cluster_size: float) -> float:
+    """Kish design effect 1 + (m - 1) * rho.
+
+    The factor by which a variance computed as if observations were
+    independent understates the true variance when they are clustered. It is
+    the honest fallback when clusters exist but their identifiers do not: the
+    point estimate is unaffected, the interval is not.
+
+    floored at 1.0 -- under this model clustering can only inflate a variance.
+    """
+    if icc < 0:
+        raise ValueError("icc must be non-negative")
+    if mean_cluster_size < 1:
+        raise ValueError("mean_cluster_size must be at least 1")
+    return max(1.0, 1.0 + (float(mean_cluster_size) - 1.0) * float(icc))
+
+
+def design_effect_ci(
+    estimate: float,
+    se_naive: float,
+    icc: float,
+    mean_cluster_size: float,
+    alpha: float = 0.05,
+) -> dict:
+    """An interval inflated by the design effect, with its inputs recorded.
+
+    Every returned field names where it came from, so a manuscript can state
+    the ICC and the cluster size the interval rests on rather than quoting a
+    number whose provenance is lost.
+    """
+    import numpy as np
+    from scipy import stats
+
+    deff = design_effect_factor(icc, mean_cluster_size)
+    se = float(se_naive) * float(np.sqrt(deff))
+    z = float(stats.norm.ppf(1.0 - alpha / 2.0))
+    return {
+        "estimate": float(estimate),
+        "se_naive": float(se_naive),
+        "se_design": se,
+        "design_effect": deff,
+        "ci_lower": float(estimate) - z * se,
+        "ci_upper": float(estimate) + z * se,
+        "alpha": alpha,
+        "icc": float(icc),
+        "mean_cluster_size": float(mean_cluster_size),
+    }
+
+
+def weighted_mean_ci(
+    values,
+    weights,
+    alpha: float = 0.05,
+    cluster_ids=None,
+) -> dict:
+    """Weighted mean with a design-based standard error.
+
+    Uses the weighted variance and, when cluster identifiers are supplied, the
+    design effect from the observed cluster structure. Without weights the
+    result is the ordinary mean and its normal-approximation interval, so a
+    caller that has no weights gets an unweighted answer that says so
+    (weighted=False) rather than a silent one.
+    """
+    import numpy as np
+
+    v = np.asarray(values, dtype=float)
+    raw_w = None if weights is None else np.asarray(weights, dtype=float)
+    # Length is checked BEFORE the NaN mask: masking first turns a caller's
+    # length mistake into an IndexError, which reads like a library bug.
+    if raw_w is not None and raw_w.shape[0] != v.shape[0]:
+        raise ValueError("weights and values must have the same length")
+    mask = ~np.isnan(v)
+    v = v[mask]
+    if v.size == 0:
+        raise ValueError("values is empty after dropping NaN")
+    w = None if raw_w is None else raw_w[mask]
+    if w is not None:
+        if np.any(np.isnan(w)):
+            raise ValueError("weights must not contain NaN")
+        if np.any(w < 0):
+            raise ValueError("weights must be non-negative")
+        if w.sum() <= 0:
+            raise ValueError("weights must sum to a positive number")
+        w_norm = w / w.sum()
+        mean = float(np.sum(w_norm * v))
+        var = float(np.sum(w_norm * (v - mean) ** 2))
+        n_eff = float(1.0 / np.sum(w_norm**2))
+    else:
+        mean = float(v.mean())
+        var = float(v.var(ddof=1)) if v.size > 1 else 0.0
+        n_eff = float(v.size)
+
+    se = float(np.sqrt(var / max(n_eff, 1.0)))
+    out = {
+        "mean": mean,
+        "se": se,
+        "n": int(v.size),
+        "effective_n": n_eff,
+        "weighted": w is not None,
+    }
+
+    if cluster_ids is not None and w is not None:
+        ids = np.asarray(cluster_ids, dtype=object)[mask]
+        n_clusters = int(np.unique(ids).size)
+        if n_clusters > 1:
+            m = v.size / n_clusters
+            icc = compute_icc(v, ids).get("icc", 0.0) or 0.0
+            deff = design_effect_factor(icc, m)
+            out.update(
+                {
+                    "n_clusters": n_clusters,
+                    "mean_cluster_size": m,
+                    "icc": icc,
+                    "design_effect": deff,
+                    "se": se * float(np.sqrt(deff)),
+                    "se_naive": se,
+                }
+            )
+
+    try:
+        from scipy import stats
+
+        z = float(stats.norm.ppf(1.0 - alpha / 2.0))
+        out["ci_lower"] = out["mean"] - z * out["se"]
+        out["ci_upper"] = out["mean"] + z * out["se"]
+        out["alpha"] = alpha
+    except Exception:  # noqa: BLE001 - scipy absent in some sandboxes
+        pass
+    return out
+
+
+def cluster_robust_ols_se(X, y, cluster_ids, add_intercept: bool = True) -> dict:
+    """Cluster-robust (CR1) standard errors for ordinary least squares.
+
+    The point estimates are the usual OLS ones; only the variance changes.
+    This is the estimator a paper needs to say "cluster-robust standard
+    errors" and mean it -- in particular for ELS:2002, whose F1SCH_ID is a real
+    school identifier.
+
+    Args:
+        X: (n, p) predictors (a DataFrame or array).
+        y: (n,) outcome.
+        cluster_ids: (n,) cluster label per row.
+        add_intercept: prepend a column of ones.
+
+    Returns:
+        dict with coefficients, CR1 standard errors, the naive OLS standard
+        errors, the number of clusters, and the ratio between them (a large
+        ratio is the evidence that clustering mattered).
+    """
+    import numpy as np
+
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y, dtype=float)
+    ids = np.asarray(cluster_ids, dtype=object)
+    if X.ndim != 2 or y.ndim != 1 or X.shape[0] != y.shape[0]:
+        raise ValueError("X, y and cluster_ids must share a row count")
+    if ids.shape[0] != y.shape[0]:
+        raise ValueError("cluster_ids must have one entry per row")
+    if add_intercept:
+        X = np.column_stack([np.ones(X.shape[0]), X])
+
+    keep = np.isfinite(y) & np.all(np.isfinite(X), axis=1)
+    X, y, ids = X[keep], y[keep], ids[keep]
+    n, p = X.shape
+    if n <= p:
+        raise ValueError(f"not enough rows ({n}) for {p} parameters")
+
+    xtx_inv = np.linalg.pinv(X.T @ X)
+    beta = xtx_inv @ X.T @ y
+    resid = y - X @ beta
+
+    meat = np.zeros((p, p), dtype=float)
+    clusters = np.unique(ids)
+    for cluster in clusters:
+        rows = ids == cluster
+        score = X[rows].T @ resid[rows]
+        meat += np.outer(score, score)
+    g = len(clusters)
+    if g < 2:
+        raise ValueError("cluster-robust SEs need at least two clusters")
+    correction = (g / (g - 1.0)) * ((n - 1.0) / (n - p))
+    cov_cr = correction * (xtx_inv @ meat @ xtx_inv)
+    sigma2 = float(resid @ resid) / (n - p)
+    cov_naive = sigma2 * xtx_inv
+
+    se_cr = np.sqrt(np.clip(np.diag(cov_cr), 0.0, None))
+    se_naive = np.sqrt(np.clip(np.diag(cov_naive), 0.0, None))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(se_naive > 0, se_cr / se_naive, np.nan)
+    return {
+        "coefficients": beta.tolist(),
+        "se_cluster_robust": se_cr.tolist(),
+        "se_naive": se_naive.tolist(),
+        "se_ratio": ratio.tolist(),
+        "n": int(n),
+        "n_clusters": int(g),
+        "n_parameters": int(p),
+    }
+
+
+# ---------------------------------------------------------------------------
+# M1 regression adjustment (certified helper)
+# ---------------------------------------------------------------------------
+# Phase 1h section 3 (J3): the causal-regression-adjustment skill shows
+# regression_adjustment_ate as implementation guidance, and a 1g cell's
+# generated code called analysis_helpers.regression_adjustment_ate, which did
+# not exist ("module 'analysis_helpers' has no attribute
+# 'regression_adjustment_ate'"). No certification existed for M1's regression
+# adjustment although M1 is a declared method. This is that certified helper:
+# a statsmodels outcome model with cluster-robust inference on the treatment
+# coefficient. Generated code calls it; it does not re-implement M1.
+
+
+def regression_adjustment_ate(
+    df: pd.DataFrame,
+    treatment_col: str,
+    outcome_col: str,
+    covariates,
+    cluster_col=None,
+    family="gaussian",
+    #: DEFAULT_ALPHA is defined below this helper in the module; the value is
+    #: the same 95% level (kept literal so the signature is evaluable here).
+    alpha: float = 0.05,
+):
+    """M1 regression-adjustment average treatment effect (g-computation).
+
+    Phase 1h J3: the generated ITR code calls this helper with
+    (df, treatment_col=..., outcome_col=..., covariates=..., cluster_col=...,
+    family=...). It fits ONE outcome model with the binary treatment plus the
+    adjustment covariates, predicts each row's potential outcome under
+    treatment 0 and treatment 1 on the same analytic sample, and reports the
+    g-computation/regression-adjusted ATE = mean(pred1 - pred0). For the
+    canonical linear (gaussian OLS) and identity-link binomial models the
+    g-computation estimate equals the treatment coefficient; both are reported
+    (ate and ate_coefficient) and a disagreement is a hard error, never a
+    silent fallback.
+
+    Inference: cluster-robust (cov_type='cluster') on the treatment
+    coefficient when cluster_col is given, HC3 otherwise; se is reported with
+    the CI at the alpha level. This is deterministic: no resampling and no
+    random_state is needed or used.
+
+    Fail-closed rules:
+    - a missing treatment/outcome/covariate/cluster column is an error naming
+      the column; a requested cluster_col that does not exist is never
+      silently treated as unclustered;
+    - a non-numeric covariate is a hard error that names the column (never
+      silent coercion);
+    - the treatment must be binary 0/1 with both classes present;
+    - family must be gaussian or binomial;
+    - an identity-link GLM failure propagates; it is not repaired with OLS.
+
+    Returns the shape the causal-regression-adjustment skill's output schema
+    names plus the certified additions:
+    {"ate", "se", "ci_lower", "ci_upper", "cluster_se_method", "family",
+     "ate_coefficient", "n", "n_treated", "n_control", "estimand",
+     "model_diagnostics": {"outcome_model_r2", "residual_normality_p", "n",
+     "n_covariates"}, "model_summary"}.
+    """
+    import numpy as np
+    import statsmodels.api as sm
+    from scipy import stats as _stats
+
+    treatment_col = str(treatment_col)
+    outcome_col = str(outcome_col)
+    covariates = [str(column) for column in (covariates or [])]
+    if not treatment_col or not outcome_col:
+        raise ValueError("regression_adjustment_ate needs a treatment and an outcome column")
+    for column in [treatment_col, outcome_col] + covariates:
+        if column not in df.columns:
+            raise ValueError(f"regression_adjustment_ate: column {column!r} is absent")
+    family_key = str(family or "gaussian").lower()
+    if family_key not in ("gaussian", "binomial"):
+        raise ValueError(
+            "regression_adjustment_ate: family must be 'gaussian' or 'binomial', "
+            f"got {family!r}"
+        )
+    cluster_requested = cluster_col is not None and str(cluster_col) != ""
+    if cluster_requested and str(cluster_col) not in df.columns:
+        raise ValueError(
+            "regression_adjustment_ate: cluster_col "
+            + repr(str(cluster_col)) + " is absent; an unclustered interval is "
+            "not a silent substitute for a requested cluster-robust interval"
+        )
+    select = [outcome_col, treatment_col] + covariates
+    cluster_given = cluster_requested
+    if cluster_given:
+        select.append(str(cluster_col))
+    frame = df[select].dropna().copy()
+    if len(frame) < len(covariates) + 3:
+        raise ValueError(
+            "regression_adjustment_ate: too few complete rows after dropna "
+            f"({len(frame)}) for {len(covariates) + 2} parameters"
+        )
+    try:
+        numeric = frame[[outcome_col, treatment_col] + covariates].apply(
+            pd.to_numeric, errors="raise"
+        )
+    except (ValueError, TypeError) as exc:
+        bad_columns = []
+        for column in [outcome_col, treatment_col] + covariates:
+            try:
+                pd.to_numeric(frame[column], errors="raise")
+            except (ValueError, TypeError):
+                bad_columns.append(column)
+        raise ValueError(
+            "regression_adjustment_ate: non-numeric values reached the model in "
+            + ", ".join(bad_columns or [outcome_col])
+            + f"; encode the covariate first ({exc})"
+        ) from exc
+    bad = list(numeric.columns[numeric.isna().any()])
+    if bad:
+        raise ValueError(
+            "regression_adjustment_ate: non-numeric values reached the model in "
+            + ", ".join(bad)
+        )
+    y = numeric[outcome_col].astype(float).to_numpy()
+    treatment = numeric[treatment_col].astype(float).to_numpy()
+    treatment_values = np.unique(treatment)
+    if not np.array_equal(treatment_values, np.array([0.0, 1.0])):
+        raise ValueError(
+            "regression_adjustment_ate: treatment_col "
+            + repr(treatment_col) + " must be binary 0/1 with both classes "
+            "present for the regression-adjusted ATE; observed values: "
+            + np.array2string(treatment_values)
+        )
+    X = numeric[[treatment_col] + covariates].astype(float)
+    X = sm.add_constant(X, has_constant="add")
+    groups = None
+    if cluster_given:
+        groups = frame[str(cluster_col)].to_numpy()
+        if len(np.unique(groups)) < 2:
+            raise ValueError(
+                "regression_adjustment_ate: cluster_col has fewer than two clusters"
+            )
+    if family_key == "binomial":
+        # Logit link, NOT the identity link the skill's pitfall section names:
+        # an identity-link binomial GLM can predict probabilities outside [0,1]
+        # and on real ELS/HSLS data returns a degenerate zero-SE interval. The
+        # certified risk difference is the g-computation average marginal
+        # effect below, with a delta-method interval on the cluster/HC3
+        # covariance of the logit model.
+        model = sm.GLM(y, X, family=sm.families.Binomial())
+    else:
+        model = sm.OLS(y, X)
+    if groups is not None:
+        fitted = model.fit(cov_type="cluster", cov_kwds={"groups": groups})
+        se_method = "cluster_robust"
+    else:
+        fitted = model.fit(cov_type="HC3")
+        se_method = "hc3"
+    # G-computation on the analytic sample: predict each row's potential
+    # outcome under treatment 0 and treatment 1 with the SAME fitted model.
+    X0 = X.copy()
+    X1 = X.copy()
+    X0[treatment_col] = 0.0
+    X1[treatment_col] = 1.0
+    pred0 = np.asarray(fitted.predict(X0), dtype=float)
+    pred1 = np.asarray(fitted.predict(X1), dtype=float)
+    if not (np.isfinite(pred0).all() and np.isfinite(pred1).all()):
+        raise RuntimeError(
+            "regression_adjustment_ate: potential-outcome predictions are not finite"
+        )
+    ate_gcomp = float(np.mean(pred1 - pred0))
+    se_method = "cluster_robust" if groups is not None else "hc3"
+    if family_key == "binomial":
+        # Delta-method SE for the average marginal risk difference on the
+        # fitted (cluster-robust or HC3) logit covariance.
+        cov = np.asarray(fitted.cov_params(), dtype=float)
+        gradient = np.mean(
+            (pred1 * (1.0 - pred1))[:, None] * X1.to_numpy(dtype=float)
+            - (pred0 * (1.0 - pred0))[:, None] * X0.to_numpy(dtype=float),
+            axis=0,
+        )
+        variance = float(gradient @ cov @ gradient)
+        if not np.isfinite(variance) or variance <= 0:
+            raise RuntimeError(
+                "regression_adjustment_ate: the delta-method variance for the "
+                "risk difference is not positive and finite"
+            )
+        se = float(np.sqrt(variance))
+        z = float(_stats.norm.ppf(1.0 - alpha / 2.0))
+        lower = ate_gcomp - z * se
+        upper = ate_gcomp + z * se
+        link_scale_coefficient = float(fitted.params[treatment_col])
+    else:
+        ate_coefficient = float(fitted.params[treatment_col])
+        if abs(ate_gcomp - ate_coefficient) > 1e-6:
+            raise RuntimeError(
+                "regression_adjustment_ate: g-computation ate "
+                + repr(ate_gcomp) + " disagrees with the treatment coefficient "
+                + repr(ate_coefficient) + "; refusing to report a mixed estimand"
+            )
+        se = float(fitted.bse[treatment_col])
+        if not np.isfinite(se) or se <= 0:
+            raise RuntimeError(
+                "regression_adjustment_ate: the model-based treatment SE is not "
+                "positive and finite"
+            )
+        conf = fitted.conf_int(alpha=alpha)
+        lower, upper = conf.loc[treatment_col]
+    if not (np.isfinite(ate_gcomp) and np.isfinite(se)
+            and np.isfinite(float(lower)) and np.isfinite(float(upper))):
+        raise RuntimeError(
+            "regression_adjustment_ate: the ATE, SE or CI is not finite"
+        )
+    if family_key == "binomial":
+        null_deviance = float(getattr(fitted, "null_deviance", 0.0) or 0.0)
+        deviance = float(getattr(fitted, "deviance", 0.0) or 0.0)
+        r2 = 1.0 - deviance / null_deviance if null_deviance > 0 else float("nan")
+        residual_normality_p = None
+    else:
+        r2 = float(getattr(fitted, "rsquared", float("nan")))
+        resid = np.asarray(getattr(fitted, "resid", []), dtype=float)
+        if resid.size >= 8:
+            try:
+                residual_normality_p = float(_stats.normaltest(resid).pvalue)
+            except Exception:  # noqa: BLE001 - a diagnostic never blocks the estimate
+                residual_normality_p = None
+        else:
+            residual_normality_p = None
+    result = {
+        "ate": ate_gcomp,
+        "se": se,
+        "ci_lower": float(lower),
+        "ci_upper": float(upper),
+        "cluster_se_method": se_method,
+        "family": family_key,
+        "link": "identity" if family_key == "gaussian" else "logit",
+        "estimand": "ATE (g-computation, regression-adjusted)",
+        "n": len(frame),
+        "n_treated": int(np.sum(treatment == 1.0)),
+        "n_control": int(np.sum(treatment == 0.0)),
+        "model_diagnostics": {
+            "outcome_model_r2": r2,
+            "residual_normality_p": residual_normality_p,
+            "n": len(frame),
+            "n_covariates": len(covariates),
+        },
+        "model_summary": str(fitted.summary()),
+    }
+    if family_key == "binomial":
+        result["link_scale_coefficient"] = link_scale_coefficient
+    else:
+        result["ate_coefficient"] = ate_coefficient
+    return result
+
+
+# ---------------------------------------------------------------------------
+# M1 regression adjustment for the ATT (PHASE1I section 4.5, K2)
+# ---------------------------------------------------------------------------
+# K2: x4college's Table 2 printed regression adjustment as ATT .034 with
+# SE .119 -- about 17x too large -- because the generated code hand-rolled a
+# statsmodels OLS with cov_type="cluster" on a rank-deficient design. The
+# certified helper covers the ATE only, so the model rewrote it. This is the
+# shipped ATT estimator: marginal standardization over the TREATED, with
+# cluster-robust (default) or cluster-bootstrap inference. Generated code calls
+# it; it does not re-implement M1.
+
+
+def _reference_code_dummy_groups(
+    frame: "pd.DataFrame", covariates: list[str]
+) -> tuple["pd.DataFrame", list[str], dict[str, str]]:
+    """Round 3 K3: drop one reference level per FULL binary dummy group.
+
+    The certified unpenalised estimators require a full-column-rank design and
+    correctly refuse a pseudo-inverse. A generated analysis can hand them a
+    frame carrying every level of a one-hot group (X1SEX_Female AND X1SEX_Male,
+    all RACE levels, ...), which is rank-deficient because each complete group
+    sums to one and duplicates the intercept. This helper reference-codes such
+    groups deterministically BEFORE the estimator:
+
+    * a group is the covariate-name prefix before the first underscore
+      (X1SEX_Male -> X1SEX);
+    * it is treated as a complete one-hot group only when it has >= 2 columns,
+      every column is binary 0/1, and each row sums to exactly 1;
+    * the reference level is the most frequent level in the frame (ties broken
+      by column name), recorded so Methods can name it;
+    * only covariates are touched; the treatment and outcome are never dropped.
+
+    The fix trial (2026-11-10): when a prefix has no complete 0/1 group, the
+    same test is made once more over its columns whose values all lie in
+    [0, 1]. A generated frame can hold imputed fractions in a one-hot group --
+    round 2's x1mtheff_itr carried the same six fractions in 2,923 of its
+    15,518 rows of X1PAREDU, where the parent-education level was missing.
+    Such a group still sums to one in every row, so it duplicates the
+    intercept exactly as a 0/1 group does; the 0/1 condition alone skipped it
+    and the design was refused (rank 21 of 22). The 0/1 test comes first and
+    is unchanged, so every design it reference-coded before is coded the same
+    way. A group whose rows do not all sum to one (a missing level left at all
+    zeros) is untouched, as before: it is not collinear with the intercept.
+
+    Returns (frame, remaining covariates, reference_levels mapping
+    group-prefix -> dropped column). A frame without complete dummy groups is
+    returned unchanged, so already-coded designs keep their old behaviour.
+    """
+    if not covariates:
+        return frame, list(covariates), {}
+    binary_groups: dict[str, list[str]] = {}
+    unit_groups: dict[str, list[str]] = {}
+    for column in covariates:
+        if column not in frame.columns:
+            continue
+        values = pd.to_numeric(frame[column], errors="coerce").dropna()
+        if values.empty:
+            continue
+        prefix = str(column).split("_", 1)[0]
+        if set(values.unique().tolist()).issubset({0.0, 1.0}):
+            binary_groups.setdefault(prefix, []).append(str(column))
+        if float(values.min()) >= -1e-9 and float(values.max()) <= 1.0 + 1e-9:
+            unit_groups.setdefault(prefix, []).append(str(column))
+
+    def complete(columns: list[str]) -> bool:
+        if len(columns) < 2:
+            return False
+        try:
+            sums = frame[columns].sum(axis=1, skipna=False)
+        except (TypeError, ValueError):
+            return False
+        return bool(((sums >= 1.0 - 1e-9) & (sums <= 1.0 + 1e-9)).all())
+
+    reference_levels: dict[str, str] = {}
+    for prefix, unit_columns in unit_groups.items():
+        # The 0/1 columns first (the rule as it was), then every [0, 1] column.
+        for columns in (binary_groups.get(prefix, []), unit_columns):
+            if not complete(columns):
+                continue
+            counts = frame[columns].mean(numeric_only=True)
+            maximum = counts.max()
+            candidates = sorted(
+                column for column in columns if counts[column] >= maximum - 1e-12
+            )
+            reference_levels[prefix] = candidates[0]
+            break
+    if not reference_levels:
+        return frame, list(covariates), {}
+    remaining = [
+        column for column in covariates if column not in reference_levels.values()
+    ]
+    return frame, remaining, reference_levels
+
+
+def regression_adjustment_att(
+    df: pd.DataFrame,
+    treatment_col: str,
+    outcome_col: str,
+    covariates,
+    cluster_col=None,
+    family="gaussian",
+    alpha: float = 0.05,
+    cluster_bootstrap=None,
+    random_state: int = 42,
+):
+    """M1 regression-adjustment ATT: marginal standardization over the treated.
+
+    Phase 1i section 4.5 (K2). A single outcome model is fitted on the analytic
+    sample, Y ~ T + adjustment covariates, and the ATT is the mean, over the
+    TREATED rows only, of the predicted potential-outcome difference:
+
+        ATT_hat = mean_{i: T_i = 1} ( y_hat(T=1, X_i) - y_hat(T=0, X_i) )
+
+    For the canonical linear (gaussian OLS) model the standardization equals
+    the treatment coefficient; both are reported (att and att_coefficient) and
+    a disagreement is a hard error, never a silent fallback. For a binary
+    outcome the certified path is a logit GLM plus a delta-method interval on
+    its (cluster-robust) covariance; the risk difference is the marginal
+    standardization, not the log-odds coefficient.
+
+    Inference:
+      * cluster-robust on the fitted covariance when cluster_col is given
+        (cov_type="cluster"), HC3 otherwise -- the delta-method SE for the
+        ATT's standardization;
+      * cluster-bootstrap percentile inference when cluster_bootstrap is an
+        integer: that many cluster resamples, random_state fixed, failed
+        replicates skipped and counted. A requested bootstrap that yields too
+        few valid replicates is an error, never a silent fallback to the
+        analytic SE.
+
+    Fail-closed rules (the same discipline as regression_adjustment_ate):
+      * a missing treatment/outcome/covariate/cluster column is an error naming
+        the column; a requested cluster_col that does not exist is never
+        silently treated as unclustered;
+      * a non-numeric covariate is a hard error that names the column;
+      * the treatment must be binary 0/1 with both classes present;
+      * the design matrix the estimator receives must have full column rank.
+        A rank-deficient matrix is a hard error that names the dependent
+        columns (PHASE1I K3: reference-code the categorical covariates first);
+        it is never fitted with a pseudo-inverse and reported as an estimate.
+
+    Returns (the causal-regression-adjustment skill's estimate shape):
+    {"att", "se", "ci_lower", "ci_upper", "cluster_se_method", "family",
+     "link", "att_coefficient", "n", "n_treated", "n_control", "estimand",
+     "model_diagnostics": {"outcome_model_r2", "residual_normality_p", "n",
+     "n_covariates"}, "model_summary"}.
+    """
+    import numpy as np
+    import statsmodels.api as sm
+    from scipy import stats as _stats
+
+    treatment_col = str(treatment_col)
+    outcome_col = str(outcome_col)
+    covariates = [str(column) for column in (covariates or [])]
+    if not treatment_col or not outcome_col:
+        raise ValueError(
+            "regression_adjustment_att needs a treatment and an outcome column"
+        )
+    for column in [treatment_col, outcome_col] + covariates:
+        if column not in df.columns:
+            raise ValueError(
+                f"regression_adjustment_att: column {column!r} is absent"
+            )
+    family_key = str(family or "gaussian").lower()
+    if family_key not in ("gaussian", "binomial"):
+        raise ValueError(
+            "regression_adjustment_att: family must be 'gaussian' or "
+            f"'binomial', got {family!r}"
+        )
+    cluster_requested = cluster_col is not None and str(cluster_col) != ""
+    if cluster_requested and str(cluster_col) not in df.columns:
+        raise ValueError(
+            "regression_adjustment_att: cluster_col "
+            + repr(str(cluster_col))
+            + " is absent; an unclustered interval is not a silent substitute "
+            "for a requested cluster-robust interval"
+        )
+    select = [outcome_col, treatment_col] + covariates
+    if cluster_requested:
+        select.append(str(cluster_col))
+    frame = df[select].dropna().copy()
+    if len(frame) < len(covariates) + 3:
+        raise ValueError(
+            "regression_adjustment_att: too few complete rows after dropna "
+            f"({len(frame)}) for {len(covariates) + 2} parameters"
+        )
+    try:
+        numeric = frame[[outcome_col, treatment_col] + covariates].apply(
+            pd.to_numeric, errors="raise"
+        )
+    except (ValueError, TypeError) as exc:
+        bad_columns = []
+        for column in [outcome_col, treatment_col] + covariates:
+            try:
+                pd.to_numeric(frame[column], errors="raise")
+            except (ValueError, TypeError):
+                bad_columns.append(column)
+        raise ValueError(
+            "regression_adjustment_att: non-numeric values reached the model in "
+            + ", ".join(bad_columns or [outcome_col])
+            + f"; encode the covariate first ({exc})"
+        ) from exc
+    # Round-3 K3 contract: a generated frame may carry full one-hot groups;
+    # reference-code them deterministically before the full-rank check so the
+    # unpenalised estimator sees a rank-sufficient design instead of failing
+    # (the check itself stays fatal for genuine collinearity).
+    numeric, covariates, reference_coded = _reference_code_dummy_groups(
+        numeric, covariates
+    )
+    y = numeric[outcome_col].astype(float).to_numpy()
+    treatment = numeric[treatment_col].astype(float).to_numpy()
+    treatment_values = np.unique(treatment)
+    if not np.array_equal(treatment_values, np.array([0.0, 1.0])):
+        raise ValueError(
+            "regression_adjustment_att: treatment_col "
+            + repr(treatment_col)
+            + " must be binary 0/1 with both classes present; observed "
+            "values: " + np.array2string(treatment_values)
+        )
+    design = numeric[[treatment_col] + covariates].astype(float)
+    design = sm.add_constant(design, has_constant="add")
+    design_values = design.to_numpy(dtype=float)
+    n_parameters = design_values.shape[1]
+    rank = int(np.linalg.matrix_rank(design_values))
+    if rank < n_parameters:
+        dependent: list[str] = []
+        basis: list[int] = []
+        current_rank = 0
+        for index in range(n_parameters):
+            candidate = basis + [index]
+            candidate_rank = int(np.linalg.matrix_rank(design_values[:, candidate]))
+            if candidate_rank > current_rank:
+                basis = candidate
+                current_rank = candidate_rank
+            else:
+                dependent.append(list(design.columns)[index])
+        raise ValueError(
+            "regression_adjustment_att: the design matrix is rank-deficient "
+            f"(rank {rank} of {n_parameters} parameters); these columns add "
+            "nothing: " + ", ".join(dependent[:12])
+            + ". Reference-code the categorical covariates (one reference "
+            "level per dummy group) before fitting; a pseudo-inverse "
+            "coefficient is not an ATT."
+        )
+    groups = None
+    if cluster_requested:
+        groups = frame[str(cluster_col)].to_numpy()
+        if len(np.unique(groups)) < 2:
+            raise ValueError(
+                "regression_adjustment_att: cluster_col has fewer than two "
+                "clusters"
+            )
+    treated_mask = treatment == 1.0
+    n_treated = int(treated_mask.sum())
+    n_control = int((treatment == 0.0).sum())
+
+    def fit_model(rows: np.ndarray | None = None) -> Any:
+        y_fit = y if rows is None else y[rows]
+        X_fit = design_values if rows is None else design_values[rows]
+        X_fit = pd.DataFrame(X_fit, columns=list(design.columns))
+        if family_key == "binomial":
+            model = sm.GLM(y_fit, X_fit, family=sm.families.Binomial())
+        else:
+            model = sm.OLS(y_fit, X_fit)
+        if groups is not None:
+            group_values = groups if rows is None else groups[rows]
+            return model.fit(cov_type="cluster", cov_kwds={"groups": group_values})
+        return model.fit(cov_type="HC3")
+
+    fitted = fit_model()
+    treated_design = design_values[treated_mask]
+    treated_frame = pd.DataFrame(treated_design, columns=list(design.columns))
+    treated_frame[treatment_col] = 0.0
+    pred0 = np.asarray(fitted.predict(treated_frame), dtype=float)
+    treated_frame[treatment_col] = 1.0
+    pred1 = np.asarray(fitted.predict(treated_frame), dtype=float)
+    if not (np.isfinite(pred0).all() and np.isfinite(pred1).all()):
+        raise RuntimeError(
+            "regression_adjustment_att: potential-outcome predictions are not "
+            "finite"
+        )
+    att_gcomp = float(np.mean(pred1 - pred0))
+
+    def att_variance_gradient() -> Any:
+        if family_key == "binomial":
+            # The two counterfactual designs differ only in the treatment
+            # column, so the t-th row's gradient uses X with T=1 for pred1 and
+            # X with T=0 for pred0.
+            treatment_index = list(design.columns).index(treatment_col)
+            x1_rows = treated_design.copy()
+            x1_rows[:, treatment_index] = 1.0
+            x0_rows = treated_design.copy()
+            x0_rows[:, treatment_index] = 0.0
+            gradient = np.mean(
+                (pred1 * (1.0 - pred1))[:, None] * x1_rows
+                - (pred0 * (1.0 - pred0))[:, None] * x0_rows,
+                axis=0,
+            )
+        else:
+            # Identity link: the treatment column's coefficient IS the
+            # standardization, so the delta-method gradient is its unit vector.
+            gradient = np.zeros(n_parameters, dtype=float)
+            gradient[list(design.columns).index(treatment_col)] = 1.0
+        return gradient
+
+    covariance = np.asarray(fitted.cov_params(), dtype=float)
+    gradient = att_variance_gradient()
+    se_method = "cluster_robust" if groups is not None else "hc3"
+    bootstrap_draws: list[float] = []
+    if cluster_bootstrap is not None:
+        if not cluster_requested:
+            raise ValueError(
+                "regression_adjustment_att: cluster_bootstrap needs cluster_col "
+                "(an iid bootstrap is not a cluster-bootstrap)"
+            )
+        n_boot = int(cluster_bootstrap)
+        if n_boot < 20:
+            raise ValueError(
+                "regression_adjustment_att: cluster_bootstrap needs at least "
+                f"20 resamples, got {n_boot}"
+            )
+        rng = np.random.RandomState(random_state)
+        cluster_labels = np.unique(groups)
+        for _ in range(n_boot):
+            take = rng.choice(len(cluster_labels), len(cluster_labels), replace=True)
+            row_indices = np.concatenate(
+                [np.flatnonzero(groups == cluster_labels[index]) for index in take]
+            )
+            try:
+                boot = fit_model(row_indices)
+                boot_frame = pd.DataFrame(
+                    design_values[row_indices], columns=list(design.columns)
+                )
+                boot_treated = treated_mask[row_indices]
+                if not boot_treated.any():
+                    continue
+                subset = boot_frame[boot_treated].copy()
+                subset[treatment_col] = 0.0
+                b0 = np.asarray(boot.predict(subset), dtype=float)
+                subset[treatment_col] = 1.0
+                b1 = np.asarray(boot.predict(subset), dtype=float)
+                if not (np.isfinite(b0).all() and np.isfinite(b1).all()):
+                    continue
+                bootstrap_draws.append(float(np.mean(b1 - b0)))
+            except Exception:  # noqa: BLE001 - a failed replicate is counted, not fatal
+                continue
+        if len(bootstrap_draws) < 20:
+            raise RuntimeError(
+                "regression_adjustment_att: the cluster bootstrap produced "
+                f"{len(bootstrap_draws)} valid replicate(s) of {n_boot}; too few "
+                "for an interval (the analytic cluster-robust SE is not a "
+                "silent substitute)"
+            )
+        draws = np.asarray(bootstrap_draws, dtype=float)
+        se = float(np.std(draws, ddof=1))
+        lower = float(np.percentile(draws, 100.0 * alpha / 2.0))
+        upper = float(np.percentile(draws, 100.0 * (1.0 - alpha / 2.0)))
+        se_method = "cluster_bootstrap"
+    else:
+        variance = float(gradient @ covariance @ gradient)
+        if not np.isfinite(variance) or variance <= 0:
+            raise RuntimeError(
+                "regression_adjustment_att: the delta-method variance for the "
+                "ATT is not positive and finite"
+            )
+        se = float(np.sqrt(variance))
+        z = float(_stats.norm.ppf(1.0 - alpha / 2.0))
+        lower = att_gcomp - z * se
+        upper = att_gcomp + z * se
+    if not (
+        np.isfinite(att_gcomp)
+        and np.isfinite(se)
+        and np.isfinite(float(lower))
+        and np.isfinite(float(upper))
+    ):
+        raise RuntimeError("regression_adjustment_att: the ATT, SE or CI is not finite")
+    result = {
+        "att": att_gcomp,
+        "se": se,
+        "ci_lower": float(lower),
+        "ci_upper": float(upper),
+        "cluster_se_method": se_method,
+        "family": family_key,
+        "link": "identity" if family_key == "gaussian" else "logit",
+        "estimand": "ATT (g-computation, regression-adjusted, standardised over the treated)",
+        "n": len(frame),
+        "n_treated": n_treated,
+        "n_control": n_control,
+        "n_parameters": n_parameters,
+        "reference_coded_covariates": dict(reference_coded),
+        "model_diagnostics": {
+            "outcome_model_r2": float(
+                getattr(fitted, "rsquared", float("nan"))
+            ) if family_key == "gaussian" else (
+                1.0
+                - float(getattr(fitted, "deviance", 0.0) or 0.0)
+                / float(getattr(fitted, "null_deviance", 0.0) or 1.0)
+            ),
+            "residual_normality_p": None,
+            "n": len(frame),
+            "n_covariates": len(covariates),
+            "reference_coded_covariates": dict(reference_coded),
+        },
+        "model_summary": str(fitted.summary()),
+    }
+    if family_key == "binomial":
+        result["link_scale_coefficient"] = float(fitted.params[treatment_col])
+    else:
+        coefficient = float(fitted.params[treatment_col])
+        if abs(att_gcomp - coefficient) > 1e-6:
+            raise RuntimeError(
+                "regression_adjustment_att: g-computation ATT "
+                + repr(att_gcomp)
+                + " disagrees with the treatment coefficient "
+                + repr(coefficient)
+                + "; refusing to report a mixed estimand"
+            )
+        result["att_coefficient"] = coefficient
+        resid = np.asarray(getattr(fitted, "resid", []), dtype=float)
+        if resid.size >= 8:
+            try:
+                result["model_diagnostics"]["residual_normality_p"] = float(
+                    _stats.normaltest(resid).pvalue
+                )
+            except Exception:  # noqa: BLE001 - a diagnostic never blocks the estimate
+                result["model_diagnostics"]["residual_normality_p"] = None
+    # The outcome on the rows of this estimate, for the host's E-value (the
+    # engine keeps the same three of its own estimation sample). Nothing here
+    # may fail the estimate, the three summaries included.
+    try:
+        _att_write_record({
+            "att": att_gcomp,
+            "ci_lower": float(lower),
+            "ci_upper": float(upper),
+            "se": se,
+            "family": family_key,
+            "n": len(frame),
+            "n_treated": n_treated,
+            "n_control": n_control,
+            "outcome_binary": bool(np.isin(y, (0.0, 1.0)).all()),
+            "treated_outcome_mean": float(np.mean(y[treated_mask])),
+            "outcome_sd": float(np.std(y, ddof=1)),
+        })
+    except Exception:  # noqa: BLE001 - the record never blocks the estimate
+        pass
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Phase 1j N2 (decision M): the interacted M1
+# ---------------------------------------------------------------------------
+# The additive M1 above (regression_adjustment_att / regression_adjustment_ate)
+# fits ONE outcome model, Y ~ T + X. Under a constant treatment effect that
+# model is correctly specified; under heterogeneous effects the treatment
+# coefficient is a variance-weighted average of the arm-specific effects (the
+# weight is e(X)(1-e(X)), normalised), which is neither the ATT nor the ATE the
+# spec declared. Decision M (PHASE1J_PLAN.md section 8.3) replaces the headline
+# M1 with an interacted model:
+#
+#     Y ~ 1 + T + Xc + T:Xc        Xc = X - mean(X) over the estimation sample
+#
+# -- arm-specific intercepts and slopes -- and averages the predicted
+# potential-outcome difference mu1(X) - mu0(X) over the plan's estimand
+# population: the treated rows for the ATT, every estimation row for the ATE.
+#
+# Inference is ONE documented method: the delta method on the fully interacted
+# model's HC3 sandwich (no cluster_col) or CR1 cluster-robust sandwich
+# (cluster_col given), with a normal interval at the alpha level. The gradient
+# is exact for both families:
+#   * gaussian: mu1(X)-mu0(X) = beta_T + sum_j beta_Txj * Xc_j, so the
+#     population average is beta_T + sum_j beta_Txj * mean_S(Xc_j);
+#   * binomial: pi_t(X) = logistic(eta_t), and the gradient of the average
+#     marginal risk difference is mean_S[pi1(1-pi1) d eta1 - pi0(1-pi0) d eta0].
+# The estimator is a smooth function of the coefficient vector, so the delta
+# method uses the model covariance the sandwich reports; a cluster-robust
+# covariance is the unit of inference when the frame carries clusters.
+#
+# The old additive estimator is still computed, by analysis_engine's
+# m1_regression_adjustment, as the M1_additive record: a labelled sensitivity
+# ("variance-weighted average effect"), never the headline. Simulation and
+# replay evidence: runs/phase1j_m1_interacted.md and
+# runs/phase1j_engine_replay.md.
+
+
+def _interacted_design(
+    numeric: "pd.DataFrame", treatment_col: str, covariates: list[str]
+) -> tuple["pd.DataFrame", "np.ndarray"]:
+    """The centre-coded fully interacted design: [1, T, Xc, T:Xc]."""
+    import numpy as np
+
+    treatment = numeric[treatment_col].astype(float).to_numpy()
+    values = numeric[covariates].astype(float).to_numpy()
+    centred = values - values.mean(axis=0)
+    design = {"const": np.ones(len(numeric)), "T": treatment}
+    for index, column in enumerate(covariates):
+        design[column] = centred[:, index]
+    for index, column in enumerate(covariates):
+        design["T_x_" + column] = treatment * centred[:, index]
+    frame = pd.DataFrame(design)
+    return frame, centred
+
+
+def regression_adjustment_interacted(
+    df: "pd.DataFrame",
+    treatment_col,
+    outcome_col,
+    covariates,
+    estimand="ATE",
+    cluster_col=None,
+    family="gaussian",
+    alpha: float = 0.05,
+):
+    """M1 regression adjustment with arm-specific outcome models (interacted).
+
+    Fits ONE fully interacted outcome model on the estimation sample,
+    Y ~ 1 + T + Xc + T:Xc with the covariates centred on that sample's means
+    (arm-specific intercepts and slopes), then reports the average predicted
+    potential-outcome difference over the estimand population:
+
+      * estimand="ATT": mean over the TREATED rows of (mu1(X_i) - mu0(X_i));
+      * estimand="ATE": mean over every estimation row.
+
+    Inference (one documented method): the delta method on the model's HC3
+    sandwich (cluster_col absent) or CR1 cluster-robust sandwich
+    (cluster_col given), with a two-sided normal interval at alpha. The
+    returned se_method names the method.
+
+    The point estimate under a constant treatment effect equals the additive
+    treatment coefficient; under heterogeneous effects it is the requested
+    population average, which the additive coefficient does not estimate.
+
+    Fail-closed rules (the same discipline as the two additive helpers):
+      * a missing treatment/outcome/covariate/cluster column is an error naming
+        the column; a requested cluster_col that is absent is never silently
+        treated as unclustered;
+      * a non-numeric covariate is a hard error that names the column;
+      * the treatment must be binary 0/1 with both classes present, and a
+        binomial outcome must be binary;
+      * at least one adjustment covariate is required (an unadjusted difference
+        is not regression adjustment);
+      * the interacted design must have full column rank. A treatment or
+        main-effect column that is exactly aliased is a hard error that names it.
+        An interaction column that is exactly aliased because its dummy group is
+        complete within every arm (X1SEX_Female + X1SEX_Male = 1 inside each
+        arm) is dropped deterministically and recorded in
+        aliased_interaction_terms: it adds no column space, so no fitted value,
+        prediction or estimand changes;
+      * a non-finite estimate, SE or interval is an error, not a report.
+
+    Returns (the causal-regression-adjustment skill's estimate shape plus the
+    interaction diagnostics):
+    {"att"|"ate", "estimate", "se", "ci_lower", "ci_upper", "se_method",
+     "family", "link", "estimand", "estimator", "model_form", "centering",
+     "interaction_terms", "aliased_interaction_terms", "population", "n",
+     "n_population", "n_treated", "n_control", "n_parameters",
+     "interacted_treatment_coefficient", "model_diagnostics", "model_summary"}.
+    """
+    import numpy as np
+    import statsmodels.api as sm
+    from scipy import stats as _stats
+
+    treatment_col = str(treatment_col)
+    outcome_col = str(outcome_col)
+    covariates = [str(column) for column in (covariates or [])]
+    estimand_key = str(estimand or "").upper()
+    if estimand_key not in ("ATT", "ATE"):
+        raise ValueError(
+            "regression_adjustment_interacted: estimand must be 'ATT' or 'ATE', "
+            f"got {estimand!r}"
+        )
+    if not treatment_col or not outcome_col:
+        raise ValueError(
+            "regression_adjustment_interacted needs a treatment and an outcome column"
+        )
+    if not covariates:
+        raise ValueError(
+            "regression_adjustment_interacted: at least one adjustment covariate "
+            "is required; an unadjusted difference is not regression adjustment"
+        )
+    for column in [treatment_col, outcome_col] + covariates:
+        if column not in df.columns:
+            raise ValueError(
+                f"regression_adjustment_interacted: column {column!r} is absent"
+            )
+    family_key = str(family or "gaussian").lower()
+    if family_key not in ("gaussian", "binomial"):
+        raise ValueError(
+            "regression_adjustment_interacted: family must be 'gaussian' or "
+            f"'binomial', got {family!r}"
+        )
+    cluster_requested = cluster_col is not None and str(cluster_col) != ""
+    if cluster_requested and str(cluster_col) not in df.columns:
+        raise ValueError(
+            "regression_adjustment_interacted: cluster_col "
+            + repr(str(cluster_col))
+            + " is absent; an unclustered interval is not a silent substitute "
+            "for a requested cluster-robust interval"
+        )
+    select = [outcome_col, treatment_col] + covariates
+    if cluster_requested:
+        select.append(str(cluster_col))
+    frame = df[select].dropna().copy()
+    n_parameters = 2 + 2 * len(covariates)
+    if len(frame) < n_parameters + 2:
+        raise ValueError(
+            "regression_adjustment_interacted: too few complete rows after dropna "
+            f"({len(frame)}) for {n_parameters} parameters"
+        )
+    try:
+        numeric = frame[[outcome_col, treatment_col] + covariates].apply(
+            pd.to_numeric, errors="raise"
+        )
+    except (ValueError, TypeError) as exc:
+        bad_columns = []
+        for column in [outcome_col, treatment_col] + covariates:
+            try:
+                pd.to_numeric(frame[column], errors="raise")
+            except (ValueError, TypeError):
+                bad_columns.append(column)
+        raise ValueError(
+            "regression_adjustment_interacted: non-numeric values reached the model "
+            "in " + ", ".join(bad_columns or [outcome_col]) + f"; encode the covariate first ({exc})"
+        ) from exc
+    # Round-3 K3 contract, as in the ATT helper: reference-code full dummy groups
+    # deterministically before the full-rank check so the unpenalised estimator
+    # sees a rank-sufficient design (genuine collinearity stays fatal).
+    numeric, covariates, reference_coded = _reference_code_dummy_groups(numeric, covariates)
+    y = numeric[outcome_col].astype(float).to_numpy()
+    treatment = numeric[treatment_col].astype(float).to_numpy()
+    treatment_values = np.unique(treatment)
+    if not np.array_equal(treatment_values, np.array([0.0, 1.0])):
+        raise ValueError(
+            "regression_adjustment_interacted: treatment_col "
+            + repr(treatment_col)
+            + " must be binary 0/1 with both classes present; observed values: "
+            + np.array2string(treatment_values)
+        )
+    if family_key == "binomial":
+        if not set(np.unique(y)) <= {0.0, 1.0}:
+            raise ValueError(
+                "regression_adjustment_interacted: a binomial outcome must be "
+                "binary 0/1; observed values: " + np.array2string(np.unique(y))
+            )
+    design, _centred = _interacted_design(numeric, treatment_col, covariates)
+    design_values = design.to_numpy(dtype=float)
+    columns = list(design.columns)
+    # A full-rank design is required, but one aliasing pattern is expected with
+    # dummy groups and has a deterministic, record-keeping fix: a group that is
+    # complete within every arm (its dummies sum to one inside the treated and
+    # inside the control rows -- the ho_cau r2/r3 and x4college r2 frames carry
+    # X1SEX_Female + X1SEX_Male = 1 for every treated row) makes the two
+    # interaction columns differ only by a multiple of T. The two interaction
+    # columns then span exactly the same space as T plus either one of them, so
+    # dropping one changes no fitted value, no prediction and no estimand: the
+    # fitted column space is identical. The dropped column is recorded in
+    # aliased_interaction_terms. A dependent main effect or treatment column is
+    # still a hard error: dropping it would change the adjustment set.
+    retained: list[int] = []
+    aliased_interactions: list[str] = []
+    dependent_columns: list[str] = []
+    current_rank = 0
+    for index in range(design_values.shape[1]):
+        candidate = retained + [index]
+        candidate_rank = int(np.linalg.matrix_rank(design_values[:, candidate]))
+        if candidate_rank > current_rank:
+            retained.append(index)
+            current_rank = candidate_rank
+        elif columns[index].startswith("T_x_"):
+            aliased_interactions.append(columns[index])
+        else:
+            dependent_columns.append(columns[index])
+    if dependent_columns:
+        raise ValueError(
+            "regression_adjustment_interacted: the interacted design matrix is "
+            f"rank-deficient (rank {current_rank} of {design_values.shape[1]} parameters); "
+            "these non-interaction columns add nothing: " + ", ".join(dependent_columns[:12])
+            + ". Reference-code the categorical covariates before fitting."
+        )
+    aliased_mains = [
+        column for column in covariates if "T_x_" + column in set(aliased_interactions)
+    ]
+    design_values = design_values[:, retained]
+    columns = [columns[index] for index in retained]
+    groups = None
+    if cluster_requested:
+        groups = frame[str(cluster_col)].to_numpy()
+        if len(np.unique(groups)) < 2:
+            raise ValueError(
+                "regression_adjustment_interacted: cluster_col has fewer than two clusters"
+            )
+    if family_key == "binomial":
+        model = sm.GLM(y, design_values, family=sm.families.Binomial())
+    else:
+        model = sm.OLS(y, design_values)
+    if groups is not None:
+        fitted = model.fit(cov_type="cluster", cov_kwds={"groups": groups})
+        se_method = "delta_method_cluster_robust_interacted"
+    else:
+        fitted = model.fit(cov_type="HC3")
+        se_method = "delta_method_hc3_interacted"
+    beta = np.asarray(fitted.params, dtype=float)
+    position = {column: index for index, column in enumerate(columns)}
+    population = treatment == 1.0 if estimand_key == "ATT" else np.ones(len(treatment), dtype=bool)
+    n_population = int(population.sum())
+    if n_population == 0:
+        raise RuntimeError(
+            "regression_adjustment_interacted: the estimand population is empty"
+        )
+    interval = float(_stats.norm.ppf(1.0 - alpha / 2.0))
+    if family_key == "gaussian":
+        estimate = float(beta[position["T"]])
+        gradient = np.zeros(len(columns), dtype=float)
+        gradient[position["T"]] = 1.0
+        population_means: dict[str, float] = {}
+        for column in covariates:
+            key = "T_x_" + column
+            if key not in position:
+                continue
+            mean = float(numeric.loc[population, column].mean() - numeric[column].mean())
+            population_means[column] = mean
+            estimate += float(beta[position[key]]) * mean
+            gradient[position[key]] = mean
+        coefficient = float(beta[position["T"]])
+        r2 = float(getattr(fitted, "rsquared", float("nan")))
+        residual_normality_p = None
+        residual = np.asarray(getattr(fitted, "resid", []), dtype=float)
+        if residual.size >= 8:
+            try:
+                residual_normality_p = float(_stats.normaltest(residual).pvalue)
+            except Exception:  # noqa: BLE001 - a diagnostic never blocks the estimate
+                residual_normality_p = None
+    else:
+        eta1 = np.array(design_values, copy=True)
+        eta0 = np.array(design_values, copy=True)
+        eta1[:, position["T"]] = 1.0
+        eta0[:, position["T"]] = 0.0
+        # The interaction columns are T * Xc in the fitted design; the
+        # potential-outcome designs need T=1 with Xc and T=0 with zeros.
+        for column in covariates:
+            key = "T_x_" + column
+            if key not in position:
+                continue
+            eta1[:, position[key]] = design_values[:, position[column]]
+            eta0[:, position[key]] = 0.0
+        linear1 = eta1 @ beta
+        linear0 = eta0 @ beta
+        p1 = 1.0 / (1.0 + np.exp(-np.clip(linear1, -30.0, 30.0)))
+        p0 = 1.0 / (1.0 + np.exp(-np.clip(linear0, -30.0, 30.0)))
+        estimate = float(np.mean((p1 - p0)[population]))
+        weight1 = p1 * (1.0 - p1)
+        weight0 = p0 * (1.0 - p0)
+        gradient = np.zeros(len(columns), dtype=float)
+        for index in range(len(columns)):
+            gradient[index] = float(
+                np.mean((weight1 * eta1[:, index] - weight0 * eta0[:, index])[population])
+            )
+        coefficient = None
+        r2 = float("nan")
+        residual_normality_p = None
+    covariance = np.asarray(fitted.cov_params(), dtype=float)
+    variance = float(gradient @ covariance @ gradient)
+    if not np.isfinite(variance) or variance <= 0:
+        raise RuntimeError(
+            "regression_adjustment_interacted: the delta-method variance for the "
+            "averaged effect is not positive and finite"
+        )
+    se = float(np.sqrt(variance))
+    lower = estimate - interval * se
+    upper = estimate + interval * se
+    if not all(np.isfinite(value) for value in (estimate, se, lower, upper)):
+        raise RuntimeError(
+            "regression_adjustment_interacted: the estimate, SE or CI is not finite"
+        )
+    result = {
+        "estimate": estimate,
+        estimand_key.lower(): estimate,
+        "se": se,
+        "ci_lower": float(lower),
+        "ci_upper": float(upper),
+        "se_method": se_method,
+        "family": family_key,
+        "link": "identity" if family_key == "gaussian" else "logit",
+        "estimand": estimand_key,
+        "estimator": "regression_adjustment_interacted",
+        "model_form": "Y ~ 1 + T + Xc + T:Xc (arm-specific outcome models)",
+        "centering": "covariates centred on the estimation-sample mean",
+        "interaction_terms": [
+            "T_x_" + column for column in covariates if "T_x_" + column in position
+        ],
+        "aliased_interaction_terms": aliased_interactions,
+        "aliased_main_effects": aliased_mains,
+        "population": "treated rows (ATT)" if estimand_key == "ATT" else "estimation sample (ATE)",
+        "n": int(len(frame)),
+        "n_population": n_population,
+        "n_treated": int(np.sum(treatment == 1.0)),
+        "n_control": int(np.sum(treatment == 0.0)),
+        "n_parameters": int(design_values.shape[1]),
+        "reference_coded_covariates": dict(reference_coded),
+        "model_diagnostics": {
+            "outcome_model_r2": r2,
+            "residual_normality_p": residual_normality_p,
+            "n": len(frame),
+            "n_covariates": len(covariates),
+        },
+        "model_summary": str(fitted.summary()),
+    }
+    if family_key == "gaussian":
+        result["interacted_treatment_coefficient"] = coefficient
+        result["population_mean_covariates"] = population_means
+    else:
+        result["link_scale_coefficient"] = float(beta[position["T"]])
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Phase 1d section 4: subgroup uncertainty (F19), calibration (F21),
+# certified SHAP (F23, above), train-only preprocessing, imbalance parity,
+# and replicate-weight inference (F22)
+# ---------------------------------------------------------------------------
+# Everything below is imported into the sandbox flat, so it must stay
+# dependency-light: numpy/pandas at call time, scikit-learn only inside the
+# function that needs it, no src.* imports.
+
+#: A classification subgroup cell with fewer than this many positive cases is
+#: not estimable. AUC precision depends on the number of positives, not on n:
+#: at a 4.3% base rate a cell of 22 rows holds about one positive, and no
+#: interval can rescue that (F19).
+SUBGROUP_MIN_POSITIVE = 10
+
+#: A subgroup cell with fewer rows than this is not estimable for any metric.
+SUBGROUP_MIN_N = 10
+
+#: Required confidence level for every interval reported from this module.
+DEFAULT_ALPHA = 0.05
+
+
+def _metric_value(y, score, is_classification, metric_fn) -> float:
+    """One scalar metric on one aligned pair of vectors."""
+    if metric_fn is not None:
+        return float(metric_fn(y, score))
+    if is_classification:
+        from sklearn.metrics import roc_auc_score
+
+        return float(roc_auc_score(y, score))
+    from sklearn.metrics import mean_squared_error
+
+    return float(np.sqrt(mean_squared_error(y, score)))
+
+
+def _metric_label(is_classification, metric_fn) -> str:
+    if metric_fn is not None:
+        return str(getattr(metric_fn, "__name__", "metric"))
+    return "auc" if is_classification else "rmse"
+
+
+def _resample_metric_draws(
+    y,
+    score,
+    is_classification,
+    metric_fn,
+    *,
+    n_boot,
+    random_state,
+    alpha,
+    unit_rows=None,
+):
+    """Percentile bootstrap draws of a metric, row- or cluster-resampled.
+
+    Returns (lower, upper, n_valid, method). Non-estimable replicates (a
+    single class after resampling, undefined metric) are skipped rather than
+    coerced -- the same convention as bootstrap_ci.
+    """
+    import numpy as np
+
+    rng = np.random.RandomState(random_state)
+    method = "cluster_bootstrap" if unit_rows is not None else "bootstrap"
+    draws = []
+    if unit_rows is None:
+        n = len(y)
+        for _ in range(int(n_boot)):
+            idx = rng.randint(0, n, n)
+            try:
+                draws.append(
+                    _metric_value(y[idx], score[idx], is_classification, metric_fn)
+                )
+            except Exception:  # noqa: BLE001
+                continue
+    else:
+        labels = list(unit_rows)
+        if len(labels) < 2:
+            return None, None, 0, method
+        for _ in range(int(n_boot)):
+            take = rng.choice(len(labels), len(labels), replace=True)
+            idx = np.concatenate([unit_rows[labels[t]] for t in take])
+            try:
+                draws.append(
+                    _metric_value(y[idx], score[idx], is_classification, metric_fn)
+                )
+            except Exception:  # noqa: BLE001
+                continue
+    if not draws:
+        return None, None, 0, method
+    arr = np.asarray(draws, dtype=float)
+    return (
+        float(np.percentile(arr, 100.0 * alpha / 2.0)),
+        float(np.percentile(arr, 100.0 * (1.0 - alpha / 2.0))),
+        int(arr.size),
+        method,
+    )
+
+
+def subgroup_metrics(
+    y_true,
+    y_pred,
+    groups,
+    *,
+    is_classification=True,
+    cluster_ids=None,
+    metric_fn=None,
+    n_boot=1000,
+    random_state=42,
+    min_positive=SUBGROUP_MIN_POSITIVE,
+    min_n=SUBGROUP_MIN_N,
+    alpha=DEFAULT_ALPHA,
+):
+    """Per-subgroup metric with n, n_positive and a bootstrap 95% CI (F19).
+
+    This is the certified replacement for a bare per-group metric. A subgroup
+    table a reader can act on carries, for every cell:
+
+    * n -- rows in the cell;
+    * n_positive -- positive cases in the cell (classification);
+    * the metric with a 95% bootstrap interval, cluster-aware when school
+      (or other cluster) ids are supplied;
+    * estimable -- False when n_positive < min_positive (or n < min_n). The
+      cell may still be listed for completeness, with metric/CI set to None,
+      but no comparison or prose may rest on it.
+
+    The direction of a subgroup difference is not a finding until the
+    difference has an interval: use subgroup_difference_ci.
+
+    Args:
+        y_true: True labels/outcomes (1-D).
+        y_pred: Predicted probabilities (classification) or values (regression).
+        groups: Pre-encoding subgroup label per row (1-D or pandas Series),
+            aligned to y_true/y_pred. Missing labels are excluded and counted.
+        is_classification: True for AUC, False for RMSE.
+        cluster_ids: Optional cluster membership per row (e.g. school ids).
+            When given, the bootstrap resamples clusters, not rows.
+        metric_fn: Optional callable (y_true, y_pred) -> float, overriding AUC
+            and RMSE.
+        n_boot: Bootstrap iterations (1000 by default, deterministic seed).
+        random_state: Seed.
+        min_positive: Minimum positive cases for a classification cell to be
+            estimable (default 10).
+        min_n: Minimum rows for any cell to be estimable (default 10).
+        alpha: Two-sided tail level (default 0.05 -> 95% CI).
+
+    Returns:
+        dict with groups (label -> cell dict), metric_name, ci_method,
+        min_positive, n_total and n_excluded_missing_group.
+    """
+    import numpy as np
+    import pandas as pd
+
+    y = np.asarray(y_true).ravel().astype(float)
+    score = np.asarray(y_pred).ravel().astype(float)
+    group_arr = np.asarray(groups).ravel()
+    if not (len(y) == len(score) == len(group_arr)):
+        raise ValueError("y_true, y_pred and groups must have the same length")
+    cluster_arr = None
+    if cluster_ids is not None:
+        cluster_arr = np.asarray(cluster_ids).ravel()
+        if len(cluster_arr) != len(y):
+            raise ValueError("cluster_ids must have one entry per row")
+
+    missing_group = np.asarray(pd.isna(group_arr), dtype=bool)
+    keep = np.isfinite(y) & np.isfinite(score) & ~missing_group
+    n_excluded = int((~keep).sum())
+    y, score, group_arr = y[keep], score[keep], group_arr[keep]
+    if cluster_arr is not None:
+        cluster_arr = cluster_arr[keep]
+
+    labels_str = np.array([str(value) for value in group_arr])
+    metric_name = _metric_label(is_classification, metric_fn)
+    out = {}
+    for label in sorted(set(labels_str.tolist())):
+        idx = np.where(labels_str == label)[0]
+        n = int(idx.size)
+        n_positive = int(np.sum(y[idx] == 1.0)) if is_classification else None
+        estimable = n >= int(min_n) and (
+            n_positive is None or n_positive >= int(min_positive)
+        )
+        reason = None
+        metric = None
+        ci_lower = ci_upper = None
+        ci_method = None
+        n_boot_valid = 0
+        if not estimable:
+            if is_classification:
+                reason = (
+                    f"not estimable: n_positive={n_positive} < "
+                    f"{int(min_positive)} at n={n}; AUC precision is governed by "
+                    "the number of positives, not by n"
+                )
+            else:
+                reason = f"not estimable: n={n} < {int(min_n)}"
+        else:
+            try:
+                metric = _metric_value(
+                    y[idx], score[idx], is_classification, metric_fn
+                )
+            except Exception as exc:  # noqa: BLE001
+                estimable = False
+                reason = f"metric undefined: {exc}"
+        if estimable and metric is not None:
+            unit_rows = None
+            if cluster_arr is not None:
+                sub_clusters = cluster_arr[idx]
+                unit_rows = {
+                    cluster: np.where(sub_clusters == cluster)[0]
+                    for cluster in np.unique(sub_clusters)
+                }
+            ci_lower, ci_upper, n_boot_valid, ci_method = _resample_metric_draws(
+                y[idx],
+                score[idx],
+                is_classification,
+                metric_fn,
+                n_boot=n_boot,
+                random_state=random_state,
+                alpha=alpha,
+                unit_rows=unit_rows,
+            )
+            if ci_lower is None:
+                reason = "interval unavailable: too few estimable bootstrap draws"
+
+        cell = {
+            "n": n,
+            "n_positive": n_positive,
+            "metric_name": metric_name,
+            "metric": None if metric is None else round(float(metric), 6),
+            metric_name: None if metric is None else round(float(metric), 6),
+            "ci_lower": None if ci_lower is None else round(float(ci_lower), 6),
+            "ci_upper": None if ci_upper is None else round(float(ci_upper), 6),
+            "ci_method": ci_method,
+            "n_boot_valid": int(n_boot_valid),
+            "estimable": bool(estimable),
+            "reason": reason,
+        }
+        cell[f"{metric_name}_ci_lower"] = cell["ci_lower"]
+        cell[f"{metric_name}_ci_upper"] = cell["ci_upper"]
+        out[label] = cell
+
+    return {
+        "groups": out,
+        "metric_name": metric_name,
+        "ci_method": (
+            "cluster_bootstrap" if cluster_arr is not None else "bootstrap"
+        ),
+        "min_positive": int(min_positive),
+        "min_n": int(min_n),
+        "alpha": float(alpha),
+        "n_total": int(keep.sum()),
+        "n_excluded_missing_group": n_excluded,
+    }
+
+
+def subgroup_difference_ci(
+    y_true,
+    y_pred,
+    groups,
+    group_a,
+    group_b,
+    *,
+    is_classification=True,
+    cluster_ids=None,
+    metric_fn=None,
+    n_boot=1000,
+    random_state=42,
+    min_positive=SUBGROUP_MIN_POSITIVE,
+    min_n=SUBGROUP_MIN_N,
+    alpha=DEFAULT_ALPHA,
+):
+    """Paired bootstrap CI for metric(group_a) - metric(group_b) (F19).
+
+    A comparison between two subgroups is a claim about a difference, so it
+    needs an interval for the DIFFERENCE. Two non-overlapping per-group
+    intervals are not that interval, and a point difference is a direction
+    without uncertainty. claim_permitted is True only when the interval
+    excludes zero; the abstract may state the difference only then.
+    """
+    import numpy as np
+    import pandas as pd
+
+    y = np.asarray(y_true).ravel().astype(float)
+    score = np.asarray(y_pred).ravel().astype(float)
+    group_arr = np.asarray(groups).ravel()
+    if not (len(y) == len(score) == len(group_arr)):
+        raise ValueError("y_true, y_pred and groups must have the same length")
+    cluster_arr = None
+    if cluster_ids is not None:
+        cluster_arr = np.asarray(cluster_ids).ravel()
+        if len(cluster_arr) != len(y):
+            raise ValueError("cluster_ids must have one entry per row")
+
+    missing_group = np.asarray(pd.isna(group_arr), dtype=bool)
+    keep = np.isfinite(y) & np.isfinite(score) & ~missing_group
+    y, score, group_arr = y[keep], score[keep], group_arr[keep]
+    if cluster_arr is not None:
+        cluster_arr = cluster_arr[keep]
+    labels_str = np.array([str(value) for value in group_arr])
+    mask_a = labels_str == str(group_a)
+    mask_b = labels_str == str(group_b)
+    if not mask_a.any() or not mask_b.any():
+        raise ValueError(
+            f"subgroup_difference_ci: group_a={group_a!r} or group_b={group_b!r} "
+            "has no rows"
+        )
+    metric_name = _metric_label(is_classification, metric_fn)
+    n_a, n_b = int(mask_a.sum()), int(mask_b.sum())
+    n_positive_a = int(np.sum(y[mask_a] == 1.0)) if is_classification else None
+    n_positive_b = int(np.sum(y[mask_b] == 1.0)) if is_classification else None
+    estimable = (
+        n_a >= int(min_n)
+        and n_b >= int(min_n)
+        and (
+            not is_classification
+            or (
+                n_positive_a >= int(min_positive)
+                and n_positive_b >= int(min_positive)
+            )
+        )
+    )
+    result = {
+        "group_a": str(group_a),
+        "group_b": str(group_b),
+        "metric_name": metric_name,
+        "difference": None,
+        "ci_lower": None,
+        "ci_upper": None,
+        "ci_method": (
+            "cluster_bootstrap" if cluster_arr is not None else "bootstrap"
+        ),
+        "n_a": n_a,
+        "n_b": n_b,
+        "n_positive_a": n_positive_a,
+        "n_positive_b": n_positive_b,
+        "estimable": bool(estimable),
+        "claim_permitted": False,
+        "n_boot_valid": 0,
+        "alpha": float(alpha),
+        "reason": None,
+    }
+    if not estimable:
+        result["reason"] = (
+            "not estimable: a cell has n_positive < "
+            f"{int(min_positive)} (n_positive_a={n_positive_a}, "
+            f"n_positive_b={n_positive_b}) or n < {int(min_n)}"
+        )
+        return result
+
+    try:
+        metric_a = _metric_value(y[mask_a], score[mask_a], is_classification, metric_fn)
+        metric_b = _metric_value(y[mask_b], score[mask_b], is_classification, metric_fn)
+    except Exception as exc:  # noqa: BLE001
+        result["reason"] = f"metric undefined: {exc}"
+        return result
+    point = float(metric_a - metric_b)
+
+    rng = np.random.RandomState(random_state)
+    rows_a = np.where(mask_a)[0]
+    rows_b = np.where(mask_b)[0]
+    draws = []
+    if cluster_arr is None:
+        n = len(y)
+        for _ in range(int(n_boot)):
+            idx = rng.randint(0, n, n)
+            try:
+                metric_a_draw = _metric_value(
+                    y[np.intersect1d(idx, rows_a)],
+                    score[np.intersect1d(idx, rows_a)],
+                    is_classification,
+                    metric_fn,
+                )
+                metric_b_draw = _metric_value(
+                    y[np.intersect1d(idx, rows_b)],
+                    score[np.intersect1d(idx, rows_b)],
+                    is_classification,
+                    metric_fn,
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            draws.append(metric_a_draw - metric_b_draw)
+    else:
+        clusters = np.unique(cluster_arr)
+        cluster_rows = {c: np.where(cluster_arr == c)[0] for c in clusters}
+        for _ in range(int(n_boot)):
+            take = rng.choice(clusters, len(clusters), replace=True)
+            idx = np.concatenate([cluster_rows[c] for c in take])
+            try:
+                metric_a_draw = _metric_value(
+                    y[np.intersect1d(idx, rows_a)],
+                    score[np.intersect1d(idx, rows_a)],
+                    is_classification,
+                    metric_fn,
+                )
+                metric_b_draw = _metric_value(
+                    y[np.intersect1d(idx, rows_b)],
+                    score[np.intersect1d(idx, rows_b)],
+                    is_classification,
+                    metric_fn,
+                )
+            except Exception:  # noqa: BLE001
+                continue
+            draws.append(metric_a_draw - metric_b_draw)
+
+    result["difference"] = round(point, 6)
+    result["n_boot_valid"] = len(draws)
+    if len(draws) < max(20, int(0.05 * int(n_boot))):
+        result["reason"] = (
+            "interval unavailable: only "
+            f"{len(draws)} estimable paired bootstrap draws"
+        )
+        return result
+    draws_arr = np.asarray(draws, dtype=float)
+    lower = float(np.percentile(draws_arr, 100.0 * alpha / 2.0))
+    upper = float(np.percentile(draws_arr, 100.0 * (1.0 - alpha / 2.0)))
+    result["ci_lower"] = round(lower, 6)
+    result["ci_upper"] = round(upper, 6)
+    result["claim_permitted"] = bool(lower > 0.0 or upper < 0.0)
+    result["excludes_zero"] = result["claim_permitted"]
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Calibration (F21)
+# ---------------------------------------------------------------------------
+
+
+def brier_skill_score(y_true, y_prob) -> dict:
+    """Brier score and its skill against the base-rate predictor (F21).
+
+    Brier alone is unreadable: .17 sounds small until you notice that
+    predicting the base rate for everyone scores p * (1 - p) -- about .04 at
+    a 4.3% base rate. The Brier skill score rescales against that constant:
+
+        BSS = 1 - Brier(model) / Brier(base rate)
+
+    BSS > 0 means the model beats a constant; BSS <= 0 means it is worse than
+    a constant, which is a fact a released paper must state (F21: Brier .17
+    at a 4.3% base rate is about four times worse than a constant).
+    """
+    import numpy as np
+
+    y = np.asarray(y_true).ravel().astype(float)
+    p = np.clip(np.asarray(y_prob).ravel().astype(float), 1e-12, 1 - 1e-12)
+    if len(y) != len(p):
+        raise ValueError("y_true and y_prob must have the same length")
+    if len(y) == 0:
+        raise ValueError("y_true is empty")
+    brier = float(np.mean((p - y) ** 2))
+    base_rate = float(np.mean(y))
+    brier_base = float(np.mean((base_rate - y) ** 2))
+    bss = 1.0 - brier / brier_base if brier_base > 0 else float("nan")
+    return {
+        "brier": brier,
+        "base_rate": base_rate,
+        "brier_base_rate": brier_base,
+        "brier_skill_score": float(bss),
+        "beats_base_rate": bool(bss > 0),
+        "n": int(len(y)),
+    }
+
+
+def calibrate_probabilities(
+    y_prob_train,
+    y_train,
+    y_prob_test,
+    *,
+    method="platt",
+    random_state=42,
+    y_prob_apply=None,
+):
+    """Fit a probability calibrator on TRAIN data and apply it to TEST data.
+
+    Class weights change what a model's output means: weighting the positive
+    class inflates predicted probabilities for the positive class relative to
+    the observed rate, so a Brier score or a calibration curve computed on raw
+    weighted-model output is not a statement about probability calibration
+    (F21; the released paper notes the distortion on p.36 and still reports
+    Brier .17 with nothing recalibrated).
+
+    Fit on training predictions only, then transform test predictions. The two
+    certified methods are Platt scaling (a logistic regression on the
+    log-odds) and isotonic regression (monotone, non-parametric). Never fit
+    the calibrator on test labels: that would leak the outcome into every
+    probability-scale metric.
+
+    Args:
+        y_prob_train: Training-set predicted probabilities (raw, pre-calibration).
+        y_train: Training-set binary labels.
+        y_prob_test: Test-set predicted probabilities to transform.
+        method: platt or isotonic.
+        random_state: Seed for the Platt logistic regression.
+        y_prob_apply: Optional extra raw probabilities to transform with the
+            SAME fitted calibrator (Phase 1h section 4.4: pass the out-of-fold
+            training probabilities to get calibrated validation probabilities
+            for a separately chosen threshold). Never pass test labels here.
+
+    Returns:
+        dict with calibrated (np.ndarray), method, fit_scope='train_only',
+        n_train, positive_rate_train and Platt slope/intercept when applicable;
+        calibrated_apply when y_prob_apply is supplied.
+    """
+    import numpy as np
+    from sklearn.metrics import brier_score_loss
+
+    method_key = str(method or "").lower()
+    if method_key not in ("platt", "isotonic"):
+        raise ValueError(f"calibrate_probabilities: unknown method {method!r}")
+    pt = np.asarray(y_prob_train).ravel().astype(float)
+    yt = np.asarray(y_train).ravel().astype(float)
+    pe = np.asarray(y_prob_test).ravel().astype(float)
+    if len(pt) != len(yt):
+        raise ValueError("y_prob_train and y_train must have the same length")
+    if len(pt) == 0:
+        raise ValueError("y_prob_train is empty")
+    classes = np.unique(yt[~np.isnan(yt)])
+    if classes.size < 2:
+        raise ValueError(
+            "y_train has a single class; a calibrator cannot be fitted"
+        )
+
+    pt_clip = np.clip(pt, 1e-6, 1 - 1e-6)
+    pe_clip = np.clip(pe, 1e-6, 1 - 1e-6)
+    out = {
+        "method": method_key,
+        "fit_scope": "train_only",
+        "n_train": int(len(yt)),
+        "positive_rate_train": float(np.mean(yt)),
+        "brier_train_raw": float(brier_score_loss(yt, pt_clip)),
+        "random_state": int(random_state),
+    }
+    if method_key == "platt":
+        from sklearn.linear_model import LogisticRegression
+
+        logit_train = np.log(pt_clip / (1 - pt_clip)).reshape(-1, 1)
+        logit_test = np.log(pe_clip / (1 - pe_clip)).reshape(-1, 1)
+        model = LogisticRegression(penalty=None, max_iter=2000)
+        model.fit(logit_train, yt)
+        calibrated = model.predict_proba(logit_test)[:, 1]
+        out["slope"] = float(model.coef_[0][0])
+        out["intercept"] = float(model.intercept_[0])
+    else:
+        from sklearn.isotonic import IsotonicRegression
+
+        model = IsotonicRegression(out_of_bounds="clip", y_min=0.0, y_max=1.0)
+        model.fit(pt_clip, yt)
+        calibrated = model.predict(pe_clip)
+    out["calibrated"] = np.clip(np.asarray(calibrated, dtype=float), 1e-6, 1 - 1e-6)
+    out["calibration_model"] = method_key
+    if y_prob_apply is not None:
+        pa = np.clip(np.asarray(y_prob_apply, dtype=float).ravel(), 1e-6, 1 - 1e-6)
+        if method_key == "platt":
+            logit_apply = np.log(pa / (1 - pa)).reshape(-1, 1)
+            applied = model.predict_proba(logit_apply)[:, 1]
+        else:
+            applied = model.predict(pa)
+        out["calibrated_apply"] = np.clip(
+            np.asarray(applied, dtype=float), 1e-6, 1 - 1e-6
+        )
+    return out
+
+
+def calibration_report(
+    y_true,
+    y_prob,
+    *,
+    y_train=None,
+    y_prob_train=None,
+    method="platt",
+    class_weights_used=False,
+    n_bins=10,
+):
+    """Raw + calibrated probability-scale metrics, BSS and ECE in one block.
+
+    When the models used class weights, pass the training predictions
+    (y_prob_train/y_train) so the calibrator can be fitted on training data
+    only; the returned block carries both the raw and the calibrated
+    Brier/ECE/slope/intercept. recalibration_recommended states the rule the
+    Methods section has to answer: class weights were used and nothing was
+    recalibrated (F21).
+    """
+    raw = compute_calibration_metrics(y_true, y_prob, n_bins=n_bins)
+    skill = brier_skill_score(y_true, y_prob)
+    raw.update(
+        {
+            "brier_skill_score": skill["brier_skill_score"],
+            "brier_base_rate": skill["brier_base_rate"],
+            "base_rate": skill["base_rate"],
+            "beats_base_rate": skill["beats_base_rate"],
+        }
+    )
+    out = {
+        "raw": raw,
+        "calibrated": None,
+        "recalibration_method": None,
+        "fit_scope": None,
+        "class_weights_used": bool(class_weights_used),
+        "recalibration_recommended": bool(class_weights_used),
+        "brier_skill_score": skill["brier_skill_score"],
+        "notes": [],
+    }
+    if class_weights_used:
+        out["notes"].append(
+            "class weights were used: raw probabilities are not calibrated "
+            "probabilities; recalibrate on training data (Platt/isotonic) or "
+            "report the calibrated metrics beside the raw ones"
+        )
+    if y_train is not None and y_prob_train is not None:
+        try:
+            fit = calibrate_probabilities(
+                y_prob_train, y_train, y_prob, method=method
+            )
+        except Exception as exc:  # noqa: BLE001
+            out["notes"].append(f"recalibration failed: {exc}")
+            return out
+        calibrated = compute_calibration_metrics(
+            y_true, fit["calibrated"], n_bins=n_bins
+        )
+        calibrated_skill = brier_skill_score(y_true, fit["calibrated"])
+        calibrated.update(
+            {
+                "brier_skill_score": calibrated_skill["brier_skill_score"],
+                "brier_base_rate": calibrated_skill["brier_base_rate"],
+                "base_rate": calibrated_skill["base_rate"],
+                "beats_base_rate": calibrated_skill["beats_base_rate"],
+            }
+        )
+        calibrated["method"] = fit["method"]
+        calibrated["fit_scope"] = fit["fit_scope"]
+        out["calibrated"] = calibrated
+        out["recalibration_method"] = fit["method"]
+        out["fit_scope"] = fit["fit_scope"]
+        out["recalibration_recommended"] = False
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Phase 1h section 4.4: calibrated probabilities from prediction models
+# ---------------------------------------------------------------------------
+#: The Phase 1h probability policy, recorded next to every calibrated block so
+#: a Methods sentence and the release facts can read it.
+PROBABILITY_CALIBRATION_POLICY = {
+    "name": "phase1h-probability-calibration",
+    "fit_scope": "out_of_fold_train_only",
+    "threshold_policy": "separate_validation_threshold",
+    "test_labels_used_for": "post_hoc_metrics_only",
+    "class_weight_policy": (
+        "class-imbalance parity still applies to fitting and discrimination; "
+        "the probabilities the paper interprets are recalibrated on out-of-fold "
+        "training predictions, never on test labels"
+    ),
+}
+
+
+def out_of_fold_probabilities(
+    estimator_factory,
+    X_train,
+    y_train,
+    *,
+    n_splits=5,
+    random_state=42,
+):
+    """Out-of-fold predicted probabilities for the training split.
+
+    Phase 1h section 4.4: a probability calibrator and the classification
+    threshold must be fitted on held-out folds of the TRAINING split. Fitting
+    on in-sample training predictions overstates confidence; fitting on test
+    labels leaks the outcome. This helper runs StratifiedKFold over the
+    training rows, fits a fresh estimator on each training fold and predicts
+    the held-out fold, so every training row gets exactly one out-of-fold
+    probability.
+
+    estimator_factory is a zero-argument callable returning an UNFITTED sklearn
+    estimator (so the class-imbalance parity parameters are re-applied to every
+    fold).
+    """
+    import numpy as np
+    from sklearn.model_selection import StratifiedKFold
+
+    y = np.asarray(y_train).ravel()
+    if len(y) == 0:
+        raise ValueError("out_of_fold_probabilities: y_train is empty")
+    classes = np.unique(y[~np.isnan(y.astype(float))])
+    if classes.size < 2:
+        raise ValueError(
+            "out_of_fold_probabilities: y_train has a single class; "
+            "out-of-fold probabilities cannot be estimated"
+        )
+    n_splits = int(n_splits)
+    if n_splits < 2:
+        raise ValueError("out_of_fold_probabilities: n_splits must be >= 2")
+    splitter = StratifiedKFold(n_splits=n_splits, shuffle=True,
+                               random_state=int(random_state))
+    oof = np.full(len(y), np.nan, dtype=float)
+    fold_positive_rates = []
+    for train_index, holdout_index in splitter.split(np.zeros(len(y)), y):
+        model = estimator_factory()
+        model.fit(_take_rows(X_train, train_index), y[train_index])
+        prob = _predict_positive_proba(model, _take_rows(X_train, holdout_index))
+        oof[holdout_index] = prob
+        fold_positive_rates.append(float(np.mean(y[train_index])))
+    if not np.isfinite(oof).all():
+        raise ValueError(
+            "out_of_fold_probabilities: some training rows received no "
+            "out-of-fold probability"
+        )
+    return {
+        "oof_prob": np.clip(oof, 1e-6, 1 - 1e-6),
+        "n_train": len(y),
+        "n_splits": n_splits,
+        "fold_positive_rates": [round(rate, 4) for rate in fold_positive_rates],
+        "positive_rate_train": float(np.mean(y)),
+        "fit_scope": "out_of_fold_train_only",
+        "random_state": int(random_state),
+    }
+
+
+def _take_rows(X, index):
+    """Row selection for DataFrames and arrays (helper for the CV loops)."""
+    try:
+        return X.iloc[index]
+    except AttributeError:
+        import numpy as np
+
+        return np.asarray(X)[index]
+
+
+def _predict_positive_proba(model, X):
+    """Positive-class probabilities; a hard error when a model cannot emit them."""
+    import numpy as np
+
+    if hasattr(model, "predict_proba"):
+        prob = model.predict_proba(X)
+        prob = np.asarray(prob, dtype=float)
+        if prob.ndim == 2 and prob.shape[1] >= 2:
+            return prob[:, 1]
+        raise ValueError(
+            "model predict_proba returned no positive-class column; "
+            "calibration needs probabilities, not labels"
+        )
+    raise ValueError(
+        "the interpreted model exposes no predict_proba; a probability claim "
+        "needs a probability model (fit unweighted or recalibrate a probability "
+        "model), not decision_function"
+    )
+
+
+#: Estimator class -> the project display name used in results.json and tables.
+_CALIBRATION_MODEL_DISPLAY = {
+    "XGBClassifier": "XGBoost",
+    "RandomForestClassifier": "RandomForest",
+    "LogisticRegression": "LogisticRegression",
+    "SGDClassifier": "ElasticNet",
+    "StackingClassifier": "StackingEnsemble",
+    "DecisionTreeClassifier": "DecisionTree",
+    "GradientBoostingClassifier": "GradientBoosting",
+}
+
+
+def _calibration_model_name(estimator) -> str:
+    """The display name a calibrated block records for an estimator."""
+    name = type(estimator).__name__
+    return _CALIBRATION_MODEL_DISPLAY.get(name, name)
+
+
+def _calibration_factory(estimator_factory):
+    """(zero-argument factory, derived model name) from a factory or a model.
+
+    Phase 1i I25: the calibration must be fitted to the model the paper
+    interprets. Accepting a FITTED estimator (the tuned best model) and cloning
+    it for every fold makes that the easy call; the derived name is the model
+    the record carries so calibration.model is never null.
+    """
+    from sklearn.base import clone
+
+    if hasattr(estimator_factory, "fit") and hasattr(estimator_factory, "get_params"):
+        fitted = estimator_factory
+        return (lambda: clone(fitted)), _calibration_model_name(fitted)
+    if callable(estimator_factory):
+        probe = estimator_factory()
+        if not hasattr(probe, "fit"):
+            raise ValueError(
+                "calibrated_probability_pipeline: estimator_factory returned an "
+                "object without fit(); pass the interpreted model or its factory"
+            )
+        return estimator_factory, _calibration_model_name(probe)
+    raise ValueError(
+        "calibrated_probability_pipeline: pass the interpreted model (fitted) or "
+        "a zero-argument factory returning an unfitted estimator"
+    )
+
+
+def _wilson_interval(successes: float, n: int, *, z: float = 1.96):
+    """Wilson score interval for a binomial proportion (None, None when n == 0)."""
+    import math
+
+    if n <= 0:
+        return None, None
+    phat = float(successes) / float(n)
+    denom = 1.0 + z * z / n
+    center = (phat + z * z / (2.0 * n)) / denom
+    half = z * math.sqrt(phat * (1.0 - phat) / n + z * z / (4.0 * n * n)) / denom
+    return max(0.0, center - half), min(1.0, center + half)
+
+
+def probability_calibration_bins(y_true, y_prob, *, n_bins=10) -> dict:
+    """Equal-frequency bins of PREDICTED risk with observed rates and Wilson CIs.
+
+    Phase 1i I25: the calibration figure must plot the CALIBRATED probabilities,
+    so the block the figure reads is built from the calibrated test
+    probabilities (never from the raw model output). Returns the per-bin rows
+    the certified calibration figure consumes ({predicted, observed, n,
+    ci_lower, ci_upper}) plus bin edges for the lower histogram panel.
+    Equal-frequency deciles of the plotted risk, as the 1e/1h figures use;
+    equal-width binning leaves most bins empty at a 5% base rate.
+    """
+    import numpy as np
+
+    y = np.asarray(y_true).ravel().astype(float)
+    p = np.clip(np.asarray(y_prob, dtype=float).ravel(), 0.0, 1.0)
+    if len(y) != len(p):
+        raise ValueError("probability_calibration_bins: length mismatch")
+    if len(y) == 0:
+        raise ValueError("probability_calibration_bins: y_true is empty")
+    n_bins = int(n_bins)
+    if n_bins < 2:
+        raise ValueError("probability_calibration_bins: n_bins must be >= 2")
+    order = np.argsort(p, kind="mergesort")
+    chunks = np.array_split(order, n_bins)
+    bins: list[dict] = []
+    edges: list[float] = [float(p[order[0]])]
+    for chunk in chunks:
+        if len(chunk) == 0:
+            continue
+        predicted = float(np.mean(p[chunk]))
+        observed = float(np.mean(y[chunk]))
+        count = int(len(chunk))
+        lower, upper = _wilson_interval(observed * count, count)
+        bins.append(
+            {
+                "predicted": predicted,
+                "observed": observed,
+                "n": count,
+                "ci_lower": lower,
+                "ci_upper": upper,
+            }
+        )
+        edges.append(float(np.max(p[chunk])))
+    return {
+        "bins": bins,
+        "bin_edges": edges,
+        "n_bins": len(bins),
+        "scheme": "equal_frequency",
+    }
+
+
+def select_classification_threshold(y_true, y_prob, *, criterion="youden"):
+    """Choose ONE classification threshold on held-out validation predictions.
+
+    Phase 1h section 4.4: the threshold is chosen separately from the
+    probability calibration, on validation predictions only (use the
+    out-of-fold training probabilities), never on the test set and never at a
+    fixed .50 on an imbalanced outcome. Criteria: youden (sensitivity +
+    specificity - 1), f1 (positive class), balanced_accuracy.
+    """
+    import numpy as np
+
+    y = np.asarray(y_true).ravel().astype(float)
+    p = np.clip(np.asarray(y_prob, dtype=float).ravel(), 1e-12, 1 - 1e-12)
+    if len(y) != len(p):
+        raise ValueError("select_classification_threshold: length mismatch")
+    if len(y) == 0:
+        raise ValueError("select_classification_threshold: y_true is empty")
+    classes = np.unique(y[~np.isnan(y)])
+    if classes.size < 2:
+        raise ValueError(
+            "select_classification_threshold: validation labels have a single "
+            "class; no threshold can be chosen"
+        )
+    key = str(criterion or "youden").lower()
+    if key not in ("youden", "f1", "balanced_accuracy", "balanced-accuracy"):
+        raise ValueError(
+            f"select_classification_threshold: unknown criterion {criterion!r}"
+        )
+    key = "balanced_accuracy" if key == "balanced-accuracy" else key
+    thresholds = np.unique(p)
+    best = None
+    for threshold in thresholds:
+        predicted = p >= threshold
+        tp = float(np.sum(predicted & (y == 1)))
+        fp = float(np.sum(predicted & (y == 0)))
+        tn = float(np.sum(~predicted & (y == 0)))
+        fn = float(np.sum(~predicted & (y == 1)))
+        sensitivity = tp / (tp + fn) if (tp + fn) else 0.0
+        specificity = tn / (tn + fp) if (tn + fp) else 0.0
+        precision = tp / (tp + fp) if (tp + fp) else 0.0
+        if key == "youden":
+            value = sensitivity + specificity - 1.0
+        elif key == "f1":
+            value = 2 * precision * sensitivity / (precision + sensitivity) if (
+                precision + sensitivity) else 0.0
+        else:
+            value = 0.5 * (sensitivity + specificity)
+        candidate = {
+            "threshold": float(threshold),
+            "criterion": key,
+            "value": float(value),
+            "sensitivity": float(sensitivity),
+            "specificity": float(specificity),
+            "precision": float(precision),
+            "n": len(y),
+            "positive_rate": float(np.mean(y)),
+            "fit_scope": "validation_only",
+        }
+        if best is None or candidate["value"] > best["value"]:
+            best = candidate
+    return best
+
+
+def calibrated_probability_pipeline(
+    estimator_factory,
+    X_train,
+    y_train,
+    X_test,
+    y_test,
+    *,
+    n_splits=5,
+    method="platt",
+    threshold_criterion="youden",
+    random_state=42,
+    n_bins=10,
+    model_name=None,
+):
+    """The Phase 1h section 4.4 probability block for the interpreted model.
+
+    One production call returns everything a prediction paper reports about
+    probabilities, with the leakage rules enforced:
+
+    1. out-of-fold training probabilities (held-out folds of the training
+       split, never the test rows);
+    2. a calibrator fitted on those out-of-fold training predictions;
+    3. the same calibrator applied to the test predictions;
+    4. a classification threshold chosen on the calibrated out-of-fold
+       predictions only (the test labels are used afterwards for metrics only);
+    5. raw and calibrated Brier/ECE/slope/intercept with the Brier skill score
+       against the base-rate constant, and discrimination (AUC) reported
+       SEPARATELY from calibration.
+
+    Phase 1i I25: the model that is calibrated is the model the paper
+    interprets. Pass the tuned, FITTED best estimator as estimator_factory and
+    the helper clones it for the out-of-fold folds and for the test fit, so the
+    calibrator, the threshold and the calibrated block describe that exact
+    model (a fresh default estimator is a different model and used to produce a
+    calibrated AUC .738 where the interpreted tuned XGBoost was .8082).
+    calibration.model records the model name (derived from the estimator class
+    when model_name is not passed), so a calibration block can never be
+    anonymous.
+
+    estimator_factory is either a fitted estimator (cloned per fold) or a
+    zero-argument factory returning an unfitted estimator with predict_proba
+    (class-imbalance parity parameters are re-applied to every fold).
+    """
+    import numpy as np
+    from sklearn.metrics import roc_auc_score
+
+    y = np.asarray(y_train).ravel()
+    if len(y) == 0:
+        raise ValueError("calibrated_probability_pipeline: y_train is empty")
+    model_factory, derived_model_name = _calibration_factory(estimator_factory)
+    resolved_model_name = str(model_name or derived_model_name or "").strip()
+    if not resolved_model_name:
+        raise ValueError(
+            "calibrated_probability_pipeline: calibration.model must name the "
+            "interpreted model; pass model_name or a fitted estimator"
+        )
+    oof = out_of_fold_probabilities(
+        model_factory, X_train, y_train,
+        n_splits=n_splits, random_state=random_state,
+    )
+    test_model = model_factory()
+    test_model.fit(X_train, y)
+    raw_test = _predict_positive_proba(test_model, X_test)
+    fit = calibrate_probabilities(
+        oof["oof_prob"], y, raw_test,
+        method=method, random_state=random_state,
+        y_prob_apply=oof["oof_prob"],
+    )
+    calibrated_test = fit["calibrated"]
+    calibrated_oof = fit["calibrated_apply"]
+    threshold = select_classification_threshold(
+        y, calibrated_oof, criterion=threshold_criterion
+    )
+    y_test_arr = np.asarray(y_test).ravel().astype(float)
+    # I25: the figure data are bins of the CALIBRATED test probabilities. The
+    # raw bins are recorded separately and labelled raw; no display reads them
+    # as a calibration curve.
+    calibrated_bins = probability_calibration_bins(
+        y_test_arr, calibrated_test, n_bins=n_bins
+    )
+    raw_bins = probability_calibration_bins(y_test_arr, raw_test, n_bins=n_bins)
+    raw_metrics = compute_calibration_metrics(y_test_arr, raw_test, n_bins=n_bins)
+    raw_metrics["prediction_scale"] = "raw"
+    raw_metrics["bins"] = raw_bins["bins"]
+    calibrated_metrics = compute_calibration_metrics(
+        y_test_arr, calibrated_test, n_bins=n_bins
+    )
+    raw_skill = brier_skill_score(y_test_arr, raw_test)
+    calibrated_skill = brier_skill_score(y_test_arr, calibrated_test)
+    for metrics, skill in ((raw_metrics, raw_skill),
+                           (calibrated_metrics, calibrated_skill)):
+        metrics.update({
+            "brier_skill_score": skill["brier_skill_score"],
+            "brier_base_rate": skill["brier_base_rate"],
+            "base_rate": skill["base_rate"],
+            "beats_base_rate": skill["beats_base_rate"],
+        })
+    auc_raw = float(roc_auc_score(y_test_arr, raw_test))
+    auc_calibrated = float(roc_auc_score(y_test_arr, calibrated_test))
+    # Legacy-shaped view so the existing calibration figure/table producers keep
+    # reading the same keys; the calibrated sub-block is the probability-scale
+    # result the paper interprets (Phase 1h section 4.4).
+    calibration_record = {
+        "brier": calibrated_metrics["brier"],
+        "ece": calibrated_metrics["ece"],
+        "calibration_slope": calibrated_metrics["calibration_slope"],
+        "calibration_intercept": calibrated_metrics["calibration_intercept"],
+        "n": calibrated_metrics["n"],
+        "base_rate": calibrated_metrics["base_rate"],
+        "brier_base_rate": calibrated_metrics["brier_base_rate"],
+        "brier_skill_score": calibrated_metrics["brier_skill_score"],
+        "beats_base_rate": calibrated_metrics["beats_base_rate"],
+        "model": resolved_model_name,
+        "calibration_source": "calibrated_out_of_fold",
+        "prediction_scale": "calibrated",
+        "binning_scheme": "equal_frequency",
+        "n_bins": calibrated_bins["n_bins"],
+        "bins": calibrated_bins["bins"],
+        "bin_edges": calibrated_bins["bin_edges"],
+        "raw": raw_metrics,
+        "calibrated": calibrated_metrics,
+    }
+    predicted = calibrated_test >= threshold["threshold"]
+    tp = int(np.sum(predicted & (y_test_arr == 1)))
+    fp = int(np.sum(predicted & (y_test_arr == 0)))
+    tn = int(np.sum(~predicted & (y_test_arr == 0)))
+    fn = int(np.sum(~predicted & (y_test_arr == 1)))
+    return {
+        "policy": dict(PROBABILITY_CALIBRATION_POLICY),
+        "n_train": len(y),
+        "n_test": len(y_test_arr),
+        "base_rate_train": float(np.mean(y)),
+        "base_rate_test": float(np.mean(y_test_arr)),
+        "out_of_fold": {
+            "n_splits": oof["n_splits"],
+            "fold_positive_rates": oof["fold_positive_rates"],
+            "fit_scope": oof["fit_scope"],
+        },
+        "calibrator": {
+            "method": fit["method"],
+            "fit_scope": fit["fit_scope"],
+            "slope": float(fit.get("slope", float("nan"))),
+            "intercept": float(fit.get("intercept", float("nan"))),
+        },
+        "threshold": threshold,
+        # I25/round-1: BOTH natural assignments a generated Analyst writes --
+        # results["calibration"] = block["calibration"] and
+        # results["calibration"] = block["calibration_record"] -- produce the
+        # SAME canonical CALIBRATED block (model, prediction_scale, base-rate
+        # Brier, calibrated bins), with the raw block nested and labelled raw.
+        # Before this, block["calibration"] was diagnostics-only; a generated
+        # fallback that assigned it left results.calibration raw-looking
+        # (brier .1825, model null) while the calibrated block sat under
+        # results.probability_calibration.calibration_record (round-1 ho_pred
+        # calibration_block_confusion).
+        "calibration_record": calibration_record,
+        "calibration": dict(
+            calibration_record,
+            fit_scope="out_of_fold_train_only",
+            recalibration_recommended=False,
+            notes=[
+                ("class weights distort raw model outputs; the calibrated block "
+                 "is the probability-scale result the paper interprets"),
+                ("discrimination (AUC) is reported separately and is unchanged "
+                 "by a monotone calibrator"),
+            ],
+        ),
+        "discrimination": {
+            "auc_raw": auc_raw,
+            "auc_calibrated": auc_calibrated,
+            "auc_delta": float(auc_calibrated - auc_raw),
+            "n_test": len(y_test_arr),
+        },
+        "test_at_threshold": {
+            "threshold": threshold["threshold"],
+            "tp": tp, "fp": fp, "tn": tn, "fn": fn,
+            "sensitivity": (tp / (tp + fn)) if (tp + fn) else None,
+            "specificity": (tn / (tn + fp)) if (tn + fp) else None,
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# Canonical calibration block promotion (Phase 1i round-1, I25/K24)
+# ---------------------------------------------------------------------------
+#: Keys a canonical calibrated block must carry.
+CANONICAL_CALIBRATION_KEYS = (
+    "brier",
+    "brier_base_rate",
+    "brier_skill_score",
+    "model",
+    "prediction_scale",
+)
+
+
+def _is_calibrated_block(block: Any) -> bool:
+    """True when a block is the calibrated probability-scale result.
+
+    A calibrated block names the interpreted model, says prediction_scale
+    == "calibrated", and carries numeric Brier metrics. A raw or anonymous
+    block is NOT a canonical probability-scale record.
+    """
+    if not isinstance(block, Mapping):
+        return False
+    if str(block.get("prediction_scale") or "").strip().lower() != "calibrated":
+        return False
+    if not str(block.get("model") or "").strip():
+        return False
+    brier = block.get("brier")
+    return isinstance(brier, (int, float)) and not isinstance(brier, bool)
+
+
+def _raw_labelled_block(block: Any) -> dict:
+    """A raw probability-scale block, explicitly labelled raw."""
+    raw = dict(block) if isinstance(block, Mapping) else {}
+    raw["prediction_scale"] = "raw"
+    if "model" not in raw:
+        raw["model"] = None
+    raw.setdefault("calibration_source", "raw_recorded")
+    return raw
+
+
+def ensure_canonical_calibration(results: dict) -> dict:
+    """Make results["calibration"] the CALIBRATED block; keep raw labelled raw.
+
+    Round-1 ho_pred: a generated analysis wrote the raw, anonymous block into
+    the canonical key (brier = .1825, model = null) while the calibrated block
+    sat under results["probability_calibration"]["calibration_record"] (brier
+    = .0921, model = "XGBoost"). The Critic read the canonical key and reported
+    the model as worse than a constant when the calibrated model beat the base
+    rate. This producer-side promotion is idempotent and never fabricates:
+
+    * calibrated canonical block -> left as is (raw nested and labelled raw);
+    * raw canonical + calibrated block under probability_calibration -> the
+      calibrated block is promoted, the old canonical block moves under
+      results["calibration"]["raw"] labelled raw;
+    * nothing calibrated anywhere -> the canonical block is labelled raw, so a
+      reader can never mistake it for a calibrated result.
+
+    Returns the same results dict (mutated) so a caller can chain it.
+    """
+    if not isinstance(results, dict):
+        return results
+    canonical = results.get("calibration")
+    probability = results.get("probability_calibration")
+    candidate = None
+    source_key = ""
+    if isinstance(probability, Mapping):
+        for key in ("calibration_record", "calibration"):
+            block = probability.get(key)
+            if _is_calibrated_block(block):
+                candidate = block
+                source_key = "probability_calibration." + key
+                break
+    if _is_calibrated_block(canonical):
+        # Already canonical: guarantee the raw block exists and is labelled raw.
+        canonical.setdefault("model_source", "results.calibration")
+        raw = canonical.get("raw")
+        if isinstance(raw, Mapping):
+            canonical["raw"] = _raw_labelled_block(raw)
+        elif candidate is not None:
+            raw_source = (candidate.get("raw") if isinstance(candidate, Mapping) else None)
+            if isinstance(raw_source, Mapping):
+                canonical["raw"] = _raw_labelled_block(raw_source)
+        return results
+    if candidate is not None:
+        promoted = dict(candidate)
+        promoted["prediction_scale"] = "calibrated"
+        promoted["model_source"] = source_key
+        previous = canonical if isinstance(canonical, Mapping) else {}
+        if previous:
+            promoted["raw"] = _raw_labelled_block(previous)
+        elif not isinstance(promoted.get("raw"), Mapping):
+            promoted["raw"] = _raw_labelled_block({})
+        else:
+            promoted["raw"] = _raw_labelled_block(promoted["raw"])
+        results["calibration"] = promoted
+        return results
+    # Nothing calibrated was recorded: label what is there as raw, never
+    # present it as a calibrated result.
+    if isinstance(canonical, dict) and canonical:
+        labelled = _raw_labelled_block(canonical)
+        results["calibration"] = labelled
+    return results
+
+
+# ---------------------------------------------------------------------------
+# DIF analysed-n consistency (Phase 1i round 2, psy_hsls released paper)
+# ---------------------------------------------------------------------------
+#: Group-table labels that mark students excluded from a restricted facet.
+DIF_MISSING_GROUP_LABELS = ("nan", "none", "missing", "")
+
+
+def dif_analysed_n(block: Any) -> Optional[int]:
+    """The number of students a recorded DIF facet actually analysed.
+
+    The authoritative n is the sum of the facet's recorded non-missing group
+    counts: the R helper fits the models listwise and its group table counts
+    exactly the rows used. A restricted facet (e.g. the SES extreme-quintile
+    contrast) records the excluded middle quintiles as a "nan" group, which is
+    students outside the analysis, not data. The block's own "n" is used only
+    when no group table is recorded.
+
+    Round-2 psy_hsls: the generated analysis overwrote the helper's n with the
+    pre-listwise subset size (dif["n"] = len(sub_items)): X1SESQ5 recorded
+    7,977 while the groups summed to 7,694, so the paper text printed 7,977
+    and the figure note 7,694 for the same quantity.
+    """
+    if not isinstance(block, Mapping):
+        return None
+    groups = block.get("groups")
+    if isinstance(groups, Mapping):
+        counts = [
+            int(value)
+            for name, value in groups.items()
+            if str(name).strip().lower() not in DIF_MISSING_GROUP_LABELS
+            and isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and value > 0
+        ]
+        if counts:
+            return int(sum(counts))
+    n = block.get("n")
+    if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+        return int(n)
+    return None
+
+
+def ensure_dif_n_consistent(results: dict) -> dict:
+    """Make every recorded DIF facet's n the listwise-analysed n.
+
+    A generated analysis may set dif["n"] after the helper returns (round-2
+    psy_hsls: dif["n"] = len(sub_items), i.e. the rows carrying a non-missing
+    group code before the DIF models drop students missing any item). The
+    helper's own n and its groups table describe the students the models
+    actually analysed; a reader seeing two different n for one facet is a
+    release defect (PHASE1I page-check display_number_conflict class).
+
+    This promotes the groups-table n (see dif_analysed_n) into the recorded
+    n, keeps the discarded value under n_recorded_before, and records the
+    correction in n_source. A facet whose recorded n is a per-group mapping
+    (psy_els BYSEX) is left in its mapping shape when it already sums to the
+    analysed n. Idempotent and never invents: a facet with no groups table
+    and no numeric n is left untouched. Returns the same results dict.
+    """
+    if not isinstance(results, dict):
+        return results
+    measurement = results.get("measurement_results")
+    if not isinstance(measurement, dict):
+        return results
+    corrections: list[dict] = []
+    for key, block in measurement.items():
+        if not str(key).lower().endswith("dif") or not isinstance(block, Mapping):
+            continue
+        for facet, record in block.items():
+            if not isinstance(record, Mapping):
+                continue
+            analysed = dif_analysed_n(record)
+            if analysed is None:
+                continue
+            recorded = record.get("n")
+            if isinstance(recorded, Mapping):
+                values = [
+                    int(value)
+                    for name, value in recorded.items()
+                    if str(name).strip().lower() not in DIF_MISSING_GROUP_LABELS
+                    and isinstance(value, (int, float))
+                    and not isinstance(value, bool)
+                    and value > 0
+                ]
+                if sum(values) == analysed:
+                    continue
+                record["n_recorded_before"] = dict(recorded)
+                record["n"] = analysed
+                record["n_source"] = "dif_analysed_groups_sum"
+                corrections.append({
+                    "block": str(key),
+                    "facet": str(facet),
+                    "recorded_n": dict(recorded),
+                    "analysed_n": analysed,
+                })
+                continue
+            if (isinstance(recorded, (int, float))
+                    and not isinstance(recorded, bool)
+                    and int(recorded) == analysed):
+                continue
+            record["n_recorded_before"] = recorded
+            record["n"] = analysed
+            record["n_source"] = "dif_analysed_groups_sum"
+            corrections.append({
+                "block": str(key),
+                "facet": str(facet),
+                "recorded_n": recorded,
+                "analysed_n": analysed,
+            })
+    if corrections:
+        existing = results.get("dif_n_corrections")
+        if not isinstance(existing, list):
+            existing = []
+            results["dif_n_corrections"] = existing
+        existing.extend(corrections)
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Train-only preprocessing (Phase 1d section 4.4)
+# ---------------------------------------------------------------------------
+
+
+PREPROCESSING_FIT_SCOPE = "train_only"
+
+
+def fit_imputer(
+    train_X,
+    test_X,
+    *,
+    columns=None,
+    strategy="median",
+    random_state=42,
+):
+    """Impute train and test with statistics fitted on TRAIN rows only.
+
+    Returns (train_imputed, test_imputed, report). report['fit_scope'] is
+    'train_only' and the report names the strategy, the fit row count and the
+    missing counts before/after, so a Methods sentence can say what was
+    imputed and on what. Fitting the imputer on the combined frame leaks test
+    information into training; it is a silent methodological invalidity
+    (Phase 1d section 4.4, checker code PREPROCESSING_FIT_ON_FULL_DATA).
+
+    strategy is one of median / mean / most_frequent / iterative.
+    """
+    import numpy as np
+    import pandas as pd
+
+    if not isinstance(train_X, pd.DataFrame) or not isinstance(test_X, pd.DataFrame):
+        raise TypeError("fit_imputer expects pandas DataFrames")
+    method = str(strategy or "median").lower()
+    if method not in ("median", "mean", "most_frequent", "iterative"):
+        raise ValueError(f"fit_imputer: unknown strategy {strategy!r}")
+    cols = list(columns) if columns is not None else [
+        c for c in train_X.columns if c in test_X.columns
+    ]
+    if not cols:
+        raise ValueError("fit_imputer: no shared columns to impute")
+    tr = train_X.copy()
+    te = test_X.copy()
+    missing_before_train = int(tr[cols].isna().sum().sum())
+    missing_before_test = int(te[cols].isna().sum().sum())
+    used_strategy = method
+    if method == "iterative" and len(cols) > 1:
+        from sklearn.experimental import enable_iterative_imputer  # noqa: F401
+        from sklearn.impute import IterativeImputer
+
+        imputer = IterativeImputer(max_iter=5, random_state=random_state)
+        tr[cols] = imputer.fit_transform(tr[cols])
+        te[cols] = imputer.transform(te[cols])
+    else:
+        from sklearn.impute import SimpleImputer
+
+        used_strategy = "median" if method == "iterative" else method
+        imputer = SimpleImputer(strategy=used_strategy)
+        tr[cols] = imputer.fit_transform(tr[cols])
+        te[cols] = imputer.transform(te[cols])
+    report = {
+        "operation": "imputer",
+        "strategy": used_strategy,
+        "fit_scope": PREPROCESSING_FIT_SCOPE,
+        "fit_n": int(len(tr)),
+        "columns": [str(c) for c in cols],
+        "missing_before_train": missing_before_train,
+        "missing_before_test": missing_before_test,
+        "random_state": int(random_state),
+    }
+    return tr, te, report
+
+
+def fit_scaler(train_X, test_X, *, columns=None, method="standard"):
+    """Scale train and test with parameters fitted on TRAIN rows only.
+
+    Companion to fit_imputer; returns the same report shape with
+    operation='scaler' and fit_scope='train_only'.
+    """
+    import pandas as pd
+
+    if not isinstance(train_X, pd.DataFrame) or not isinstance(test_X, pd.DataFrame):
+        raise TypeError("fit_scaler expects pandas DataFrames")
+    key = str(method or "standard").lower()
+    if key not in ("standard", "minmax", "robust"):
+        raise ValueError(f"fit_scaler: unknown method {method!r}")
+    cols = list(columns) if columns is not None else [
+        c for c in train_X.columns if c in test_X.columns
+    ]
+    if not cols:
+        raise ValueError("fit_scaler: no shared columns to scale")
+    from sklearn.preprocessing import MinMaxScaler, RobustScaler, StandardScaler
+
+    scaler_cls = {
+        "standard": StandardScaler,
+        "minmax": MinMaxScaler,
+        "robust": RobustScaler,
+    }[key]
+    scaler = scaler_cls()
+    tr = train_X.copy()
+    te = test_X.copy()
+    tr[cols] = scaler.fit_transform(tr[cols])
+    te[cols] = scaler.transform(te[cols])
+    report = {
+        "operation": "scaler",
+        "method": key,
+        "fit_scope": PREPROCESSING_FIT_SCOPE,
+        "fit_n": int(len(tr)),
+        "columns": [str(c) for c in cols],
+    }
+    return tr, te, report
+
+
+# ---------------------------------------------------------------------------
+# Imbalance parity (F20)
+# ---------------------------------------------------------------------------
+
+
+def scale_pos_weight(y_train, positive_label=1) -> float:
+    """The XGBoost scale_pos_weight value: negatives / positives.
+
+    The same imbalance handling must be applied to every model family or the
+    comparison is not a comparison (F20: balanced class weights were applied
+    to scikit-learn models but not to XGBoost, whose positive-class recall at
+    the default threshold was .01 and whose "best" accuracy was a
+    majority-class artifact).
+    """
+    import numpy as np
+
+    y = np.asarray(y_train).ravel()
+    positive = int(np.sum(y == positive_label))
+    negative = int(np.sum(y != positive_label))
+    if positive == 0:
+        raise ValueError("scale_pos_weight: no positive rows in y_train")
+    return float(negative) / float(positive)
+
+
+def imbalance_handling_for_model(model_name, y_train, *, positive_label=1) -> dict:
+    """The certified imbalance-handling parameters for one model family.
+
+    Returns a dict with strategy, params (to pass to the model constructor)
+    and note. The contract is parity: every model in the battery gets its
+    family's mechanism, and the Methods text says the same thing for every
+    model. Families with no native mechanism (MLP, GradientBoosting) are told
+    to use sample weights or threshold tuning rather than being left silently
+    unweighted.
+    """
+    import numpy as np
+
+    y = np.asarray(y_train).ravel()
+    n_pos = int(np.sum(y == positive_label))
+    n_neg = int(np.sum(y != positive_label))
+    ratio = (float(n_neg) / float(n_pos)) if n_pos else None
+    key = "".join(ch for ch in str(model_name).lower() if ch.isalnum())
+    base = {
+        "model": str(model_name),
+        "n_positive": n_pos,
+        "n_negative": n_neg,
+        "class_ratio": ratio,
+        "minority_pct": round(min(n_pos, n_neg) / max(len(y), 1), 4),
+    }
+    if "xgboost" in key or "xgb" in key:
+        base.update(
+            {
+                "strategy": "scale_pos_weight",
+                "params": {"scale_pos_weight": float(ratio) if ratio else 1.0},
+                "note": "XGBoost does not accept class_weight; scale_pos_weight is its balanced-weight equivalent.",
+            }
+        )
+    elif "lightgbm" in key or "lgbm" in key:
+        base.update(
+            {
+                "strategy": "scale_pos_weight",
+                "params": {"scale_pos_weight": float(ratio) if ratio else 1.0},
+                "note": "LightGBM: scale_pos_weight (or is_unbalance=True) is its class-weight equivalent.",
+            }
+        )
+    elif "catboost" in key:
+        base.update(
+            {
+                "strategy": "auto_class_weights",
+                "params": {"auto_class_weights": "Balanced"},
+                "note": "CatBoost: auto_class_weights='Balanced'.",
+            }
+        )
+    elif "mlp" in key or "gradientboosting" in key:
+        base.update(
+            {
+                "strategy": "sample_weight_or_threshold",
+                "params": {},
+                "note": "No native class_weight: pass sample_weight to fit or tune the decision threshold, and say so in Methods.",
+            }
+        )
+    elif "stacking" in key:
+        base.update(
+            {
+                "strategy": "base_learners",
+                "params": {},
+                "note": "Weight the base learners; the meta-learner is fitted on their outputs.",
+            }
+        )
+    else:
+        base.update(
+            {
+                "strategy": "class_weight",
+                "params": {"class_weight": "balanced"},
+                "note": "scikit-learn API: class_weight='balanced' is the project default.",
+            }
+        )
+    return base
+
+
+def imbalance_parity_plan(models, y_train, *, positive_label=1) -> dict:
+    """One documented imbalance-handling plan for the whole model battery.
+
+    parity is False when any model would run unweighted while another is
+    weighted -- the condition that made F20 possible. Generated analysis code
+    should call this once and pass plan['models'][name]['params'] into every
+    constructor, so the Methods sentence is true for every model.
+    """
+    import numpy as np
+
+    model_list = [str(name) for name in (models or [])]
+    plan = {}
+    strategies = set()
+    needs_attention = []
+    for name in model_list:
+        entry = imbalance_handling_for_model(
+            name, y_train, positive_label=positive_label
+        )
+        plan[name] = entry
+        strategies.add(entry["strategy"])
+        if entry["strategy"] in ("sample_weight_or_threshold",):
+            needs_attention.append(name)
+    return {
+        "models": plan,
+        "strategies": sorted(strategies),
+        "parity": not needs_attention,
+        "needs_attention": needs_attention,
+        "n": int(len(np.asarray(y_train).ravel())) if model_list else 0,
+        "note": (
+            "Apply the per-family parameter in models[name]['params'] to every "
+            "model; do not rely on SMOTE when a group-aware split is in use."
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Survey weights and BRR replicate weights (F22)
+# ---------------------------------------------------------------------------
+
+
+def replicate_weight_columns(
+    base_variable,
+    n_replicates,
+    columns=None,
+):
+    """The column names of a BRR replicate-weight family.
+
+    HSLS:09 public-use files name the 200 base-year student replicate weights
+    W1STUDENT001 ... W1STUDENT200. The registry declares the pattern; this
+    helper resolves it against an actual column list and reports any missing
+    names instead of silently returning a short matrix.
+    """
+    names = [f"{base_variable}{index:03d}" for index in range(1, int(n_replicates) + 1)]
+    out = {
+        "base_variable": str(base_variable),
+        "n_replicates": int(n_replicates),
+        "columns": names,
+        "missing": [],
+    }
+    if columns is not None:
+        present = set(map(str, columns))
+        out["missing"] = [name for name in names if name not in present]
+        out["complete"] = not out["missing"]
+    else:
+        out["complete"] = None
+    return out
+
+
+def _as_replicate_matrix(replicate_weights, n_rows):
+    """Coerce replicate weights to an (n, R) float matrix, or raise."""
+    import numpy as np
+    import pandas as pd
+
+    if isinstance(replicate_weights, pd.DataFrame):
+        matrix = replicate_weights.to_numpy(dtype=float)
+    else:
+        matrix = np.asarray(replicate_weights, dtype=float)
+    if matrix.ndim == 1:
+        matrix = matrix.reshape(-1, 1)
+    if matrix.ndim != 2:
+        raise ValueError(
+            "replicate_weights must be an (n_rows, n_replicates) array or a "
+            f"DataFrame; got shape {matrix.shape}"
+        )
+    if matrix.shape[0] != n_rows:
+        raise ValueError(
+            f"replicate_weights has {matrix.shape[0]} rows but values has {n_rows}"
+        )
+    if matrix.shape[1] < 2:
+        raise ValueError("replicate_weights needs at least two replicate columns")
+    return matrix
+
+
+def weighted_mean_brr(
+    values,
+    weights,
+    replicate_weights,
+    *,
+    alpha=DEFAULT_ALPHA,
+    fay_k=0.0,
+    weight_variable=None,
+) -> dict:
+    """Weighted mean with a BRR design-based standard error (F22).
+
+    HSLS:09's public-use files support exactly this: the analysis weight
+    (e.g. W1STUDENT) plus 200 BRR replicate weights (W1STUDENT001 ... 200).
+    The BRR variance (NCES 2020-004 eq. 5-1; Wolter 2007) is
+
+        var(theta) = 1/R * sum_r (theta_r - theta)^2
+
+    where theta_r is the weighted mean computed with replicate weight r. Fay's
+    adjustment divides by (1 - fay_k)^2; HSLS:09 uses standard BRR, so
+    fay_k=0 is the default. Strata and PSU identifiers are NOT needed -- they
+    are baked into the replicate weights, and for public-use HSLS:09 they are
+    suppressed anyway (-5). This is why the old registry sentence ("weights
+    cannot be used correctly without strata and PSUs") was exactly backwards
+    (F22).
+
+    values are the analysis variable (e.g. ever attended college); weights is
+    the analysis weight; replicate_weights is an (n, R) array/DataFrame (see
+    replicate_weight_columns).
+    """
+    import numpy as np
+
+    v = np.asarray(values, dtype=float).ravel()
+    w = np.asarray(weights, dtype=float).ravel()
+    if len(v) != len(w):
+        raise ValueError("values and weights must have the same length")
+    matrix = _as_replicate_matrix(replicate_weights, len(v))
+    keep = np.isfinite(v) & np.isfinite(w) & np.all(np.isfinite(matrix), axis=1)
+    v, w, matrix = v[keep], w[keep], matrix[keep]
+    if v.size == 0:
+        raise ValueError("weighted_mean_brr: no finite rows")
+    if np.any(w < 0) or w.sum() <= 0:
+        raise ValueError("weights must be non-negative and sum to a positive number")
+
+    def _wmean(weights_row, values):
+        total = float(weights_row.sum())
+        if total <= 0:
+            raise ValueError("replicate weight column sums to zero")
+        return float(np.sum(weights_row * values) / total)
+
+    estimate = _wmean(w, v)
+    theta_r = []
+    for index in range(matrix.shape[1]):
+        column = matrix[:, index]
+        try:
+            theta_r.append(_wmean(column, v))
+        except ValueError:
+            continue
+    if len(theta_r) < 2:
+        raise ValueError("weighted_mean_brr: fewer than two usable replicate weights")
+    theta_r = np.asarray(theta_r, dtype=float)
+    scale = 1.0 / ((1.0 - float(fay_k)) ** 2)
+    variance = scale * float(np.mean((theta_r - estimate) ** 2))
+    se = float(np.sqrt(max(variance, 0.0)))
+    z = 1.959963984540054
+    try:
+        from scipy import stats
+
+        z = float(stats.norm.ppf(1.0 - alpha / 2.0))
+    except Exception:  # noqa: BLE001 - scipy absent in some sandboxes
+        pass
+    return {
+        "estimate": estimate,
+        "se": se,
+        "ci_lower": estimate - z * se,
+        "ci_upper": estimate + z * se,
+        "n": int(v.size),
+        "n_replicates": int(theta_r.size),
+        "method": "BRR",
+        "variance_formula": "var = 1/R * sum_r (theta_r - theta)^2",
+        "fay_k": float(fay_k),
+        "alpha": float(alpha),
+        "weighted": True,
+        "weight_variable": None if weight_variable is None else str(weight_variable),
+    }
+
+
+#: Phase 1j batch 47: the helper's record of its calls, written in the run
+#: folder. In dev round 110 the analysis kept this helper's threshold (0.2959)
+#: for every model's thresholded metrics and then stored the calibration
+#: pipeline's threshold block as results["decision_threshold"]: nothing that
+#: reached results.json named the 0.2959's rule, its training base rate or
+#: whose probabilities gave it. The host reads this record when it names the
+#: two thresholds (src.decision_thresholds). The return value is unchanged.
+DECISION_THRESHOLD_RECORD = "decision_threshold_record.json"
+DECISION_THRESHOLD_RECORD_SCHEMA = "decision_threshold_record/1"
+#: A run folder holds the run's locked research spec. The record is written
+#: only where this file sits (beside this module, as in a run, or in the
+#: working directory), so a test or any other caller writes nothing.
+DECISION_THRESHOLD_RUN_MARKER = "research_spec.json"
+#: The record keeps this many calls, newest last (display retries and
+#: revision cycles call the helper again).
+DECISION_THRESHOLD_RECORD_CALLS = 20
+#: What the record says of model_name or prediction_scope when the caller did
+#: not pass it.
+DECISION_THRESHOLD_NOT_STATED = "not stated"
+
+
+def _decision_threshold_run_dir():
+    """The run folder: where the research spec is, beside this module or in the
+    working directory. None anywhere else, so nothing is written outside a run."""
+    for folder in (os.path.dirname(os.path.abspath(__file__)), os.getcwd()):
+        if os.path.isfile(os.path.join(folder, DECISION_THRESHOLD_RUN_MARKER)):
+            return folder
+    return None
+
+
+def _decision_threshold_write_record(call):
+    """Append one call to the run's record, keeping the newest few.
+
+    Written only in a run folder, and never a reason for the helper to fail:
+    without the record the host names the threshold's rule "not recorded by
+    the analysis".
+    """
+    import json
+
+    try:
+        run_dir = _decision_threshold_run_dir()
+        if run_dir is None:
+            return
+        path = os.path.join(run_dir, DECISION_THRESHOLD_RECORD)
+        calls = []
+        if os.path.isfile(path):
+            try:
+                with open(path, encoding="utf-8") as handle:
+                    existing = json.load(handle)
+                if isinstance(existing, dict) and isinstance(existing.get("calls"), list):
+                    calls = [item for item in existing["calls"] if isinstance(item, dict)]
+            except (OSError, ValueError):
+                calls = []
+        calls.append(call)
+        record = {
+            "schema": DECISION_THRESHOLD_RECORD_SCHEMA,
+            "helper": "analysis_helpers.decision_threshold_from_training",
+            "calls": calls[-DECISION_THRESHOLD_RECORD_CALLS:],
+        }
+        temporary = path + ".tmp"
+        try:
+            with open(temporary, "w", encoding="utf-8") as handle:
+                json.dump(record, handle, indent=1, default=_itr_json_default)
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.remove(temporary)
+    except Exception:  # noqa: BLE001 - the record never blocks the threshold
+        return
+
+
+def decision_threshold_from_training(
+    y_train,
+    train_prob,
+    *,
+    capacity=None,
+    positive_label=1,
+    spec_reason=None,
+    model_name=None,
+    prediction_scope=None,
+):
+    """The ONE decision threshold every model uses, fixed on TRAINING data.
+
+    Phase 1f section 6 (H20). The Phase 1e dropout paper thresholded at 0.50
+    and reported "the stacking ensemble flagged 0 students" at a 4% base rate:
+    at that base rate a 0.50 threshold tells the reader nothing, and each model
+    could pick its own threshold without anyone noticing.
+
+    Rule: the threshold is computed once, on the training set, and is the same
+    for every model. The default is the training quantile that flags the
+    training base rate; if the locked spec states a capacity (e.g. the top 10%
+    of students), use that capacity instead. 0.50 is available only through
+    spec_reason, which must say why.
+
+    Phase 1j batch 47: model_name names the model whose training
+    probabilities train_prob holds, and prediction_scope says whether they are
+    in-sample ("in_sample": the model was fitted on these same training rows)
+    or out-of-fold ("out_of_fold"). Both go into the run's record
+    (DECISION_THRESHOLD_RECORD) as given, or as "not stated"; the record is
+    written only inside a run folder and a failed write never fails the call.
+
+    Returns a JSON-ready record; store it as results["decision_threshold"] and
+    pass record["threshold"] to classification_metrics for every model.
+    """
+    import numpy as np
+
+    y = np.asarray(y_train).ravel()
+    p_raw = np.asarray(train_prob, dtype=float).ravel()
+    finite = p_raw[np.isfinite(p_raw)]
+    if finite.size and (finite.min() < 0.0 or finite.max() > 1.0):
+        raise ValueError(
+            "decision_threshold_from_training: train_prob must be predicted "
+            "probabilities in [0, 1] (got "
+            + str(float(finite.min()))
+            + " .. "
+            + str(float(finite.max()))
+            + ")"
+        )
+    p = np.clip(p_raw, 1e-12, 1 - 1e-12)
+    if len(y) != len(p):
+        raise ValueError("y_train and train_prob must have the same length")
+    keep = np.isfinite(p) & np.isfinite(y.astype(float))
+    y = y[keep].astype(float)
+    p = p[keep]
+    if not len(y):
+        raise ValueError("no finite training rows")
+    base_rate = float(np.mean(y == positive_label))
+    record = {
+        "n_train": int(len(y)),
+        "train_base_rate": round(base_rate, 6),
+        "positive_label": positive_label,
+        "capacity": None if capacity is None else float(capacity),
+        "spec_reason": None if spec_reason is None else str(spec_reason),
+    }
+    if spec_reason:
+        threshold = 0.5
+        rule = "spec_declared_0.50"
+    elif capacity is not None:
+        rate = min(max(float(capacity), 1e-6), 0.999999)
+        threshold = float(np.quantile(p, 1.0 - rate))
+        rule = "training_capacity_top_quantile"
+    else:
+        rate = min(max(base_rate, 1e-6), 0.999999)
+        threshold = float(np.quantile(p, 1.0 - rate))
+        rule = "training_quantile_at_training_base_rate"
+    flagged = p >= threshold
+    record.update(
+        {
+            "threshold": float(threshold),
+            "rule": rule,
+            "flag_rate_train": round(float(np.mean(flagged)), 6),
+            "declaration": (
+                "One threshold, computed on the training set and applied to every "
+                "model; stated in Methods. " + rule
+            ),
+        }
+    )
+    _decision_threshold_write_record(
+        {
+            "threshold": record["threshold"],
+            "rule": record["rule"],
+            "n_train": record["n_train"],
+            "train_base_rate": record["train_base_rate"],
+            "flag_rate_train": record["flag_rate_train"],
+            "capacity": record["capacity"],
+            "spec_reason": record["spec_reason"],
+            "model_name": (
+                DECISION_THRESHOLD_NOT_STATED
+                if model_name is None or not str(model_name).strip()
+                else str(model_name).strip()
+            ),
+            "prediction_scope": (
+                DECISION_THRESHOLD_NOT_STATED
+                if prediction_scope is None or not str(prediction_scope).strip()
+                else str(prediction_scope).strip()
+            ),
+        }
+    )
+    return record
+
+
+def fit_causal_forest(
+    frame,
+    treatment_col,
+    outcome_col,
+    covariates,
+    *,
+    n_estimators=500,
+    honest=True,
+    cv_folds=5,
+    discrete_treatment=None,
+    group_col=None,
+    random_state=42,
+    **forest_kwargs,
+):
+    """Fit econml's CausalForestDML correctly for a binary treatment (M5).
+
+    Phase 1f: the Phase 1e skill body and generated code constructed
+    CausalForestDML(model_t=GradientBoostingClassifier(...)) for a binary
+    treatment WITHOUT discrete_treatment=True. econml 0.16.0 then raises
+    AttributeError("Cannot use a classifier as a first stage model when the
+    target is continuous!") at fit time, so M5 failed even once econml was
+    installed (verified inside edm-ars-sandbox:r4). This helper derives
+    discrete_treatment from the treatment values, picks a classifier or
+    regressor first stage accordingly, respects school groups in the
+    cross-fitting splits when a group column is given, and sets honest=True.
+
+    Returns the fitted econml estimator. Import econml lazily so the host
+    (which does not install it) can import this module.
+    """
+    import numpy as np
+
+    from econml.dml import CausalForestDML
+    from sklearn.ensemble import GradientBoostingClassifier, GradientBoostingRegressor
+
+    treatment = np.asarray(frame[treatment_col]).ravel()
+    outcome = np.asarray(frame[outcome_col], dtype=float).ravel()
+    design = frame[list(covariates)]
+    if discrete_treatment is None:
+        discrete_treatment = bool(
+            treatment.dtype.kind in ("O", "U", "S", "b")
+            or np.unique(treatment[np.isfinite(treatment.astype(float))]).size <= 2
+        )
+    model_t = (
+        GradientBoostingClassifier(random_state=random_state)
+        if discrete_treatment
+        else GradientBoostingRegressor(random_state=random_state)
+    )
+    forest = CausalForestDML(
+        model_y=GradientBoostingRegressor(random_state=random_state),
+        model_t=model_t,
+        discrete_treatment=bool(discrete_treatment),
+        n_estimators=int(n_estimators),
+        honest=bool(honest),
+        cv=int(cv_folds),
+        random_state=int(random_state),
+        **forest_kwargs,
+    )
+    groups = None
+    if group_col and group_col in frame.columns:
+        groups = np.asarray(frame[group_col])
+    forest.fit(outcome, treatment, X=design, groups=groups)
+    forest.fit_treatment = bool(discrete_treatment)
+    return forest
+
+
+def table1_brr(
+    frame,
+    variables,
+    *,
+    weight_col,
+    replicate_columns,
+    group_col=None,
+    categorical=None,
+    alpha=DEFAULT_ALPHA,
+):
+    """Weighted population descriptives with BRR standard errors (Q30).
+
+    Phase 1f section 6. The public-use extract documents 200 BRR replicate
+    weights per family; the analytic input now carries the row key and the
+    wave-matched family (data_manifest.json 'brr'), so a population descriptor
+    can carry a design-based standard error instead of a model-based one.
+
+    One row per (group, variable[, level]): the weighted estimate, its BRR SE
+    and the alpha interval. Numeric variables are weighted means; categorical
+    variables are weighted proportions (one row per observed level). The weight
+    and the replicate family are recorded in the payload so Methods can state
+    them and no unweighted sample is described as representative.
+
+    The fix trial (2026-11-10): the payload is a RECORD. No display builder
+    reads results['table1_brr'], so no table of the paper prints these rows
+    (a causal paper's Table 1 is its balance table). The payload's
+    "declaration" used to say "Table 1 reports weighted population
+    descriptives with BRR ..."; both causal papers released in round 2 then
+    wrote that Table 1 uses BRR replicate weights, and the falsifier called it
+    an error three times. The declaration now says what the block is and that
+    no table prints it. The function and the results key keep their names:
+    other code reads them.
+    """
+    import numpy as np
+    import pandas as pd
+
+    replicate_columns = list(replicate_columns or [])
+    if len(replicate_columns) < 2:
+        raise ValueError(
+            "table1_brr needs at least two replicate weight columns; the "
+            "analytic input carries none (data_manifest.json 'brr')"
+        )
+    for column in [weight_col, *replicate_columns]:
+        if column not in frame.columns:
+            raise ValueError("table1_brr: column not in the analytic input: " + str(column))
+    categorical = dict(categorical or {})
+    groups = [("overall", frame)]
+    effective_group_col: Optional[str] = None if not group_col else str(group_col)
+    group_meta: dict[str, Any] = {}
+    if group_col and group_col in frame.columns:
+        n_levels = int(frame[group_col].dropna().nunique())
+        if n_levels == 0:
+            effective_group_col = None
+            group_meta["group_variable_requested"] = str(group_col)
+            group_meta["group_variable_skipped_reason"] = "all_na_overall_only (0 observed levels)"
+        elif n_levels > MAX_SUBGROUP_LEVELS:
+            bin_col = f"{group_col}_binary"
+            bin_levels = int(frame[bin_col].dropna().nunique()) if bin_col in frame.columns else 0
+            if 1 <= bin_levels <= MAX_SUBGROUP_LEVELS:
+                effective_group_col = bin_col
+                group_meta["group_variable_requested"] = str(group_col)
+                group_meta["group_variable_fallback"] = bin_col
+                groups = [
+                    (str(name), block)
+                    for name, block in frame.groupby(bin_col, dropna=True, observed=True)
+                ]
+            else:
+                effective_group_col = None
+                group_meta["group_variable_requested"] = str(group_col)
+                group_meta["group_variable_skipped_reason"] = (
+                    f"high_cardinality_overall_only ({n_levels} > {MAX_SUBGROUP_LEVELS})"
+                )
+        else:
+            groups = [
+                (str(name), block)
+                for name, block in frame.groupby(group_col, dropna=True, observed=True)
+            ]
+    elif group_col:
+        effective_group_col = None
+        group_meta["group_variable_requested"] = str(group_col)
+        group_meta["group_variable_skipped_reason"] = "missing_column_overall_only"
+    rows = []
+    for group_name, block in groups:
+        for variable in variables:
+            if variable not in block.columns:
+                continue
+            series = block[variable]
+            declared = str(categorical.get(variable) or "").strip().lower()
+            if declared in ("categorical", "factor", "binary") or (
+                not declared and not pd.api.types.is_numeric_dtype(series)
+            ):
+                levels = sorted(
+                    str(value) for value in series.dropna().astype(str).unique()
+                )
+                for level in levels:
+                    indicator = (series.astype(str) == level).astype(float)
+                    stats = weighted_mean_brr(
+                        indicator,
+                        block[weight_col],
+                        block[replicate_columns],
+                        alpha=alpha,
+                        weight_variable=weight_col,
+                    )
+                    rows.append(
+                        {
+                            "group": group_name,
+                            "variable": str(variable),
+                            "level": level,
+                            "estimate": stats["estimate"],
+                            "se": stats["se"],
+                            "ci_lower": stats["ci_lower"],
+                            "ci_upper": stats["ci_upper"],
+                            "n": stats["n"],
+                        }
+                    )
+            else:
+                stats = weighted_mean_brr(
+                    pd.to_numeric(series, errors="coerce"),
+                    block[weight_col],
+                    block[replicate_columns],
+                    alpha=alpha,
+                    weight_variable=weight_col,
+                )
+                rows.append(
+                    {
+                        "group": group_name,
+                        "variable": str(variable),
+                        "level": None,
+                        "estimate": stats["estimate"],
+                        "se": stats["se"],
+                        "ci_lower": stats["ci_lower"],
+                        "ci_upper": stats["ci_upper"],
+                        "n": stats["n"],
+                    }
+                )
+    payload: dict[str, Any] = {
+        "table": "table1_brr",
+        "method": "BRR",
+        "weight_variable": str(weight_col),
+        "n_replicate_columns": int(len(replicate_columns)),
+        "group_variable": effective_group_col,
+        "alpha": float(alpha),
+        "n_groups": len(groups),
+        "rows": rows,
+        "declaration": (
+            "Weighted population descriptives with BRR design-based standard "
+            "errors (the analytic input carries the source row key and the "
+            "wave-matched replicate family). These descriptives are recorded "
+            "in this block; no table of the paper prints them."
+        ),
+    }
+    payload.update(group_meta)
+    return payload
+
+
+def weighted_prediction_metrics(
+    y_true,
+    y_prob,
+    weights,
+    *,
+    threshold=0.5,
+    positive_label=1,
+    weight_variable=None,
+) -> dict:
+    """Weighted sensitivity check for prediction metrics (F22).
+
+    The primary prediction analysis stays on the analytic sample, unweighted.
+    This block reports the same metrics reweighted to the sample frame as a
+    sensitivity check, so a reader can see whether the ranking/calibration
+    story survives weighting:
+
+    * weighted AUC (via roc_auc_score sample_weight);
+    * weighted Brier;
+    * weighted prevalence vs unweighted prevalence.
+
+    Weighted metrics describe the weighted sample, not the population; the
+    interval needs BRR (use weighted_mean_brr for a scalar) and the Methods
+    text must say which weight and which population.
+    """
+    import numpy as np
+    from sklearn.metrics import brier_score_loss, roc_auc_score
+
+    y = np.asarray(y_true).ravel().astype(float)
+    p = np.clip(np.asarray(y_prob).ravel().astype(float), 1e-12, 1 - 1e-12)
+    w = np.asarray(weights, dtype=float).ravel()
+    if not (len(y) == len(p) == len(w)):
+        raise ValueError("y_true, y_prob and weights must have the same length")
+    keep = np.isfinite(y) & np.isfinite(p) & np.isfinite(w) & (w >= 0)
+    y, p, w = y[keep], p[keep], w[keep]
+    if w.sum() <= 0:
+        raise ValueError("weights must sum to a positive number")
+    out = {
+        "n": int(len(y)),
+        "n_positive": int(np.sum(y == positive_label)),
+        "weight_variable": None if weight_variable is None else str(weight_variable),
+        "unweighted": {},
+        "weighted": {},
+    }
+    try:
+        out["unweighted"]["auc"] = float(roc_auc_score(y, p))
+        out["weighted"]["auc"] = float(roc_auc_score(y, p, sample_weight=w))
+    except Exception as exc:  # noqa: BLE001
+        out["auc_error"] = str(exc)
+    out["unweighted"]["brier"] = float(brier_score_loss(y, np.clip(p, 0, 1)))
+    out["weighted"]["brier"] = float(
+        np.sum(w * (np.clip(p, 0, 1) - y) ** 2) / np.sum(w)
+    )
+    out["unweighted"]["prevalence"] = float(np.mean(y))
+    out["weighted"]["prevalence"] = float(np.sum(w * y) / np.sum(w))
+    flagged = (p >= float(threshold)).astype(float)
+    out["unweighted"]["flagged_rate"] = float(np.mean(flagged))
+    out["weighted"]["flagged_rate"] = float(np.sum(w * flagged) / np.sum(w))
+    out["threshold"] = float(threshold)
+    out["note"] = (
+        "weighted metrics are a sensitivity check on the weighted sample; the "
+        "primary estimand stays the analytic-sample unweighted one unless the "
+        "spec declares otherwise"
+    )
+    return out

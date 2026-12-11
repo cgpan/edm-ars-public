@@ -393,11 +393,33 @@ def load_registry(
     registry_dir: str | os.PathLike[str] | None = None,
 ) -> tuple[dict, str | None]:
     """Load a dataset registry. Returns ``({}, None)`` if absent."""
+    from src import registry_resolver
+
+    active = registry_resolver.active_for_name(dataset)
+    if active is not None:
+        registry = active.content()
+        try:
+            from src import item_tables
+
+            registry = item_tables.canonical_registry(registry)
+        except Exception:  # noqa: BLE001 - a malformed bank never blocks the screen
+            pass
+        return registry, active.path
     base = Path(registry_dir) if registry_dir is not None else DEFAULT_REGISTRY_DIR
     path = base / f"{dataset}.yaml"
     if not path.exists():
         return {}, None
-    return _load_yaml_cached(path), str(path)
+    registry = _load_yaml_cached(path)
+    # Phase 1i section 4.2 I19 (K26): the loader is the one place the registry
+    # is converted to the canonical label -> code response-label direction,
+    # without touching the frozen YAML bytes.
+    try:
+        from src import item_tables
+
+        registry = item_tables.canonical_registry(registry)
+    except Exception:  # noqa: BLE001 - a malformed bank never blocks the screen
+        pass
+    return registry, str(path)
 
 
 def build_var_map(registry: dict) -> dict[str, dict]:
@@ -497,9 +519,15 @@ def make_context(
     if not reg and dataset:
         reg, reg_path = load_registry(dataset, registry_dir)
     if reg_path is None and dataset:
-        base = Path(registry_dir) if registry_dir is not None else DEFAULT_REGISTRY_DIR
-        candidate = base / f"{dataset}.yaml"
-        reg_path = str(candidate) if candidate.exists() else None
+        from src import registry_resolver
+
+        active = registry_resolver.active_for_name(dataset)
+        if active is not None:
+            reg_path = active.path
+        else:
+            base = Path(registry_dir) if registry_dir is not None else DEFAULT_REGISTRY_DIR
+            candidate = base / f"{dataset}.yaml"
+            reg_path = str(candidate) if candidate.exists() else None
 
     resolved_columns: set[str] | None = None
     source = "unavailable"
@@ -647,6 +675,85 @@ def check_dataset_task_compatibility(ctx: ScreenContext) -> CheckResult:
         )
     row = DATASET_TASK_MATRIX.get(ctx.dataset)
     if row is None:
+        from src import dataset_texts
+
+        if dataset_texts.is_generated(ctx.dataset) and ctx.registry:
+            if ctx.task_type not in _ALL_TASK_TYPES:
+                return CheckResult(
+                    code, WARN,
+                    f"Task type {ctx.task_type!r} is not one of {list(_ALL_TASK_TYPES)}.",
+                    "generated dataset compatibility check against _ALL_TASK_TYPES",
+                    PENALTY["F-METADATA-UNVERIFIED"],
+                )
+            variables = ctx.registry.get("variables") or {}
+            outcomes = variables.get("outcomes") or []
+            predictors_block = variables.get("predictors") or {}
+            has_predictors = isinstance(predictors_block, dict) and any(
+                isinstance(group, list) and len(group) > 0
+                for group in predictors_block.values()
+            )
+            has_items = bool(ctx.item_bank_items) or bool(ctx.registry.get("cdm_support"))
+            if ctx.task_type == "causal_did":
+                return CheckResult(
+                    code, KILL,
+                    f"causal_did cannot execute on {ctx.dataset}.",
+                    "causal_did reads only the ELS:2002 and HSLS:09 panel in this version",
+                )
+            if ctx.task_type == "prediction":
+                if len(ctx.temporal_order) < 2:
+                    return CheckResult(
+                        code, KILL,
+                        f"prediction cannot execute on {ctx.dataset}.",
+                        f"{ctx.dataset}.yaml temporal_order={ctx.temporal_order!r} has fewer than two waves",
+                    )
+                if not outcomes or not has_predictors:
+                    return CheckResult(
+                        code, KILL,
+                        f"prediction cannot execute on {ctx.dataset}.",
+                        f"{ctx.dataset}.yaml lacks outcomes or predictors for prediction",
+                    )
+                return CheckResult(
+                    code, OK,
+                    f"{ctx.dataset} supports prediction.",
+                    f"{ctx.dataset}.yaml declares {len(ctx.temporal_order)} waves, outcomes, and predictors",
+                )
+            if ctx.task_type == "psychometrics":
+                if not has_items:
+                    return CheckResult(
+                        code, KILL,
+                        f"psychometrics cannot execute on {ctx.dataset}.",
+                        f"{ctx.dataset}.yaml declares neither item_banks items nor cdm_support",
+                    )
+                return CheckResult(
+                    code, OK,
+                    f"{ctx.dataset} supports psychometrics.",
+                    f"{ctx.dataset}.yaml declares {len(ctx.item_bank_items)} item-bank item(s)",
+                )
+            if ctx.task_type == "causal_soo":
+                if not has_predictors:
+                    return CheckResult(
+                        code, KILL,
+                        f"causal_soo cannot execute on {ctx.dataset}.",
+                        f"{ctx.dataset}.yaml declares no predictor categories for causal_soo",
+                    )
+                return CheckResult(
+                    code, OK,
+                    f"{ctx.dataset} supports causal_soo.",
+                    f"{ctx.dataset}.yaml declares predictors for causal_soo",
+                )
+            if ctx.task_type == "causal_itr":
+                itr_ready = bool((ctx.registry.get("design_feasibility") or {}).get("itr_ready"))
+                if not has_predictors or not itr_ready:
+                    return CheckResult(
+                        code, KILL,
+                        f"causal_itr cannot execute on {ctx.dataset}.",
+                        f"{ctx.dataset}.yaml design_feasibility.itr_ready={itr_ready!r}, has_predictors={has_predictors!r}",
+                    )
+                return CheckResult(
+                    code, OK,
+                    f"{ctx.dataset} supports causal_itr.",
+                    f"{ctx.dataset}.yaml declares predictors and design_feasibility.itr_ready: true",
+                )
         return CheckResult(
             code, WARN,
             f"Dataset {ctx.dataset!r} is not in DATASET_TASK_MATRIX; "
@@ -763,6 +870,17 @@ def _constructed_names(spec: dict) -> set[str]:
         for item in spec.get("item_columns") or []:
             if isinstance(item, str):
                 names.add(item)
+    derived = spec.get("derived_variables")
+    if isinstance(derived, dict):
+        for key in derived:
+            if isinstance(key, str) and key.strip():
+                names.add(key.strip())
+    elif isinstance(derived, list):
+        for entry in derived:
+            if isinstance(entry, dict):
+                cand = entry.get("name")
+                if isinstance(cand, str) and cand.strip():
+                    names.add(cand.strip())
     return names
 
 

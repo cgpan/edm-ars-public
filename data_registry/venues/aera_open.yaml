@@ -1,0 +1,62 @@
+# Venue profile: AERA Open
+# Read by src/venues.py and the Writer. One file per venue so the choice is
+# data, not a branch in code (audit section 7: "make style and venue
+# configurable ... chosen through venue profiles").
+name: AERA_OPEN
+full_name: "AERA Open"
+# conference -> ACM sigconf; journal -> APA 7 (apa7 document class)
+style: journal
+template: templates/paper_template_journal.tex
+# LSAR's venue key. Must match a criteria file in the LSAR checkout
+# (venue_criteria/<key>_2026.yaml). An uncalibrated venue's scores are
+# advisory: LSAR has no P25 threshold computed for it.
+lsar_venue: AERA_OPEN
+lsar_calibrated: true
+# Reporting standard this venue expects, with the version checked against the
+# publisher's current guidance. "none" means no specific standard is claimed.
+reporting_standard:
+  name: APA_JARS_Quant
+  version: "current"
+  note: APA Journal Article Reporting Standards for quantitative research (JARS-Quant). Check the current edition before quoting it.
+# Section structure the Writer aims for, and the word budget per section.
+structure:
+  # The venue's own section list (SAGE submission guidelines): Introduction
+  # and rationale, prior literature, conceptual/theoretical framework,
+  # methodology, results, discussion, conclusion. A body without a literature
+  # or theoretical section is not an AERA Open manuscript, so the plan has
+  # one; total 10,500 words sits inside the 8,000-12,000 band.
+  - {section: Introduction and Rationale, words: 1500}
+  - {section: Prior Literature, words: 1200}
+  - {section: Conceptual Framework, words: 700}
+  - {section: Method, words: 2200}
+  - {section: Results, words: 2500}
+  - {section: Discussion, words: 1800}
+  - {section: Limitations and Future Work, words: 600}
+# Body length target. p25/min come from data_registry/venue_norms.yaml where a
+# corpus exists; a venue with no corpus states so rather than guessing.
+length:
+  # VERIFIED 2026-11-01 from SAGE's submission-guidelines PDF for AERA Open:
+  # "approximately 8,000-10,000 words (max 12,000) ... excluding tables,
+  # appendices, figures, notes, and references"; abstract 100-150 words.
+  body_words_target: 10000
+  body_words_min: 8000
+  body_words_max: 12000
+  abstract_words_min: 100
+  abstract_words_max: 150
+  source: "venue_norms + author guidelines"
+
+# Where the limits came from. A limits block without a source is a guess with
+# a number attached; the journal-format check reports UNVERIFIED when this
+# block is absent or says verified: false.
+guidelines:
+  url: "https://www.sagepub.com/docs/default-source/msg/submission-guidelines_-aera-open_-sage-journals.pdf"
+  retrieved_at: "2026-11-01"
+  verified: true
+  reference_style: "APA 7"
+  review: "double-anonymized"
+  notes: >-
+    SAGE-published PDF of the journal's submission-guidelines page (created
+    2026-10-07). The canonical journals.sagepub.com/author-instructions/AERO
+    page returned HTTP 403 (Cloudflare) on 2026-11-01; this PDF is the
+    publisher's own copy of the same text. No LaTeX class is required; APA 7
+    is required, which apa7 satisfies.

@@ -25,12 +25,43 @@ res <- tryCatch({
   suppressMessages(library(lavaan))
   dat <- as.data.frame(lapply(input$items, function(v) as.numeric(v)))
   est <- if (is.null(input$estimator)) "MLR" else input$estimator
+
+  # Phase 1b §5: lavaan CAN do weights and clusters. A Phase 1 manuscript
+  # claimed the certified wrapper "does not accept a cluster argument", which
+  # was true of the wrapper and false of the software -- it told the reader the
+  # design could not be handled when it could.
+  weights <- if (is.null(input$weights)) NULL else as.numeric(input$weights)
+  cluster <- if (is.null(input$cluster)) NULL else as.character(input$cluster)
+  # Phase 1e: the variable must not be named 'ordered'. A variable of that name
+  # shadows the base ordered() constructor inside lapply(); for a multi-item
+  # list R happens to resolve the base function by an accident of lapply's
+  # internal argument matching, but a ONE-item ordered list resolves the name to
+  # a function name and errors ("object ... of mode 'function' was not found").
+  # Renamed ordered_items and call as.ordered() explicitly, so the approved
+  # WLSMV-primary path does not depend on that accident.
+  ordered_items <- if (is.null(input$ordered)) character(0) else unlist(input$ordered)
+  cluster_arg <- NULL
+  if (!is.null(cluster) && length(cluster) == nrow(dat)) {
+    # lavaan takes a cluster ID as a column in the data; a bare character
+    # vector is read as variable names.
+    dat$.cluster_id <- cluster
+    cluster_arg <- ".cluster_id"
+  }
+  if (length(ordered_items)) {
+    # Ordinal indicators are analysed as ordinal (WLSMV), not as continuous.
+    dat[ordered_items] <- lapply(dat[ordered_items], as.ordered)
+    est <- "WLSMV"
+  }
+
   fit <- lavaan::cfa(
     model = input$model,
     data = dat,
     estimator = est,
-    missing = "fiml",
-    std.lv = if (is.null(input$std_lv)) TRUE else isTRUE(input$std_lv)
+    missing = if (length(ordered_items)) "pairwise" else "fiml",
+    std.lv = if (is.null(input$std_lv)) TRUE else isTRUE(input$std_lv),
+    sampling.weights = weights,
+    cluster = cluster_arg,
+    ordered = if (length(ordered_items)) ordered_items else NULL
   )
   fm <- lavaan::fitMeasures(
     fit, c("cfi", "tli", "rmsea", "srmr", "chisq", "df", "pvalue")
@@ -55,12 +86,37 @@ res <- tryCatch({
   rc <- cov_rows[!is_lat & cov_rows$lhs != cov_rows$rhs, ]
   names(rc) <- c("i1", "i2", "est_std")
 
+  # Batch 64 (B64-1e / S6): record the maximum off-diagonal pairwise correlation
+  # residual separately from residual_cor (which psy_omega reads for declared
+  # correlated error parameters). Guarded against 1-item / non-finite matrices.
+  emp_res_max <- tryCatch({
+    rv <- lavaan::lavResiduals(fit, type = "cor")
+    mat <- if (is.list(rv) && !is.null(rv$cov)) rv$cov else NULL
+    if (is.null(mat)) {
+      mat <- tryCatch(lavaan::resid(fit, type = "cor")$cov, error = function(e) NULL)
+    }
+    if (is.matrix(mat) && nrow(mat) > 1L && ncol(mat) == nrow(mat)) {
+      off <- abs(mat[row(mat) != col(mat)])
+      off <- off[is.finite(off)]
+      if (length(off) > 0L) as.numeric(max(off)) else NULL
+    } else {
+      NULL
+    }
+  }, error = function(e) NULL)
+
   list(
+    # Phase 1e: the locked psychometric spec requires the estimator in the
+    # result (primary_analysis.estimator_requirement path
+    # measurement_results.P3_cfa.estimator == "WLSMV"). The helper used to
+    # omit it, so generated code fell back to a hard-coded "MLR" label even
+    # when the fit was WLSMV.
+    estimator = est,
     fit = as.list(fm),
     fit_robust = if (is.null(fm_r)) NULL else as.list(fm_r),
     loadings = lo,
     factor_cor = fc,
     residual_cor = rc,
+    empirical_residual_corr_max_abs = emp_res_max,
     n = lavaan::lavInspect(fit, "nobs"),
     converged = lavaan::lavInspect(fit, "converged"),
     warnings = character(0)

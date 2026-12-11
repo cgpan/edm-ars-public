@@ -286,16 +286,33 @@ class TestOrchestratorCallsGuardrail:
     def test_orchestrator_run_engineering_invokes_guardrail(self) -> None:
         """Source-level wire-up check via inspect. Post-3b.23.7 the
         guardrail call sites live in ``_run_post_de_preflight`` (header
-        check + matrix-level checks), which ``_run_engineering`` invokes
-        for the violation-then-targeted-retry flow. If a future refactor
-        removes either link in that chain, this test fails loudly."""
+        check + matrix-level checks). Audit issue 6 moved the three
+        post-DataEngineer guards out of ``_run_engineering`` and into
+        ``_validate_de_outputs``, so that the revision cascade -- which
+        reaches the DataEngineer through ``_run_agent`` -- runs them too.
+        The chain is now _run_engineering -> _validate_de_outputs ->
+        _run_post_de_preflight. Every link is asserted, so a future
+        refactor that drops one still fails loudly."""
         import inspect
         import src.orchestrator as orch
 
         engineering_src = inspect.getsource(orch.Orchestrator._run_engineering)
-        assert "_run_post_de_preflight" in engineering_src, (
-            "_run_engineering must invoke _run_post_de_preflight after "
-            "the DataEngineer stage; the guardrail is inert otherwise."
+        assert "_validate_de_outputs" in engineering_src, (
+            "_run_engineering must invoke _validate_de_outputs after the "
+            "DataEngineer stage; the guards are inert otherwise."
+        )
+        guards_src = inspect.getsource(orch.Orchestrator._validate_de_outputs)
+        assert "_run_post_de_preflight" in guards_src, (
+            "_validate_de_outputs must invoke _run_post_de_preflight; the "
+            "post-DE contract is inert otherwise."
+        )
+        # Audit issue 6: the revision cascade must go through the same
+        # guards. Asserting it here keeps the two call sites from drifting.
+        agent_src = inspect.getsource(orch.Orchestrator._run_agent)
+        assert "_validate_de_outputs" in agent_src, (
+            "_run_agent's DataEngineer branch must run the same post-DE "
+            "guards as the first pass, or a revision can ship a data_report "
+            "the first pass would have aborted on."
         )
         preflight_src = inspect.getsource(
             orch.Orchestrator._run_post_de_preflight

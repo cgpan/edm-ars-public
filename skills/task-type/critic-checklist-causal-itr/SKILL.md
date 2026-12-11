@@ -34,7 +34,7 @@ G-family skills — this checklist adds the ITR-specific surface.
 
 | ID | Item | Severity | Check |
 |---|---|---|---|
-| `itr_01` | Rule conditions only on `rule_covariates` | critical | `estimates.M6.rule_covariates_used` ⊆ `research_spec.rule_covariates`. Any other feature in the rule = actionability violation. |
+| `itr_01` | Rule conditions only on `rule_covariates` | critical | `estimates.M6.rule_covariates_used` must equal the features the fitted policy tree actually used, as returned by `itr_learn_policy_tree` (the fourth return value), and must be a subset of `research_spec.rule_covariates`. The offered covariate list is not the used one; a reported list that simply echoes the offered columns is a false record. Any other feature in the rule = actionability violation. |
 | `itr_02` | Policy value is cross-fitted | critical | `estimates.M7.n_folds ≥ 2` and the Analyst's code learned the rule out-of-fold. In-sample value = leakage-equivalent. |
 | `itr_03` | Baselines reported | major | `value_treat_all` AND `value_treat_none` present; gain computed vs the BEST constant. |
 | `itr_04` | Gain CI present via cluster bootstrap | major | `gain_ci_lower/upper` non-null; `se_method == "cluster_bootstrap"`. |

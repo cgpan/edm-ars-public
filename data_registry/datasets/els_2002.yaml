@@ -23,6 +23,35 @@ temporal_order:
 - third_follow_up
 tier: 1
 cluster_id_variable: F1SCH_ID   # 752 real school IDs covering ~76% of students; base-year SCH_ID is 100% suppressed (-5). Cluster ID ONLY - never a predictor (tier-3).
+survey_design:
+  weights:
+    available: false
+    reason: >-
+      The student weight variables (BYSTUWT and the later waves) are excluded
+      by the tier-3 rules, so no weighted point estimate can be computed.
+  strata:
+    available: false
+    reason: Stratum identifiers are not in this extract.
+  psu:
+    available: false
+    reason: PSU identifiers are not in this extract.
+  replicate_weights:
+    available: false
+    reason: BRR replicate weights require the separate replicate-weight file.
+  cluster:
+    available: true
+    id_variable: F1SCH_ID
+    reconstructed_by: null
+    reconstructed_from: []
+    validated_against_ground_truth: true
+    reason: >-
+      A real school identifier, present for about 76% of students. Usable for
+      cluster-robust or clustered-bootstrap inference on that subset; students
+      without it cannot be silently dropped without saying so.
+  weighted_estimand: null
+  default_stance: >-
+    Unweighted, cluster-aware analysis where F1SCH_ID is present, stated as a
+    limitation for the population-representative reading.
 tier3_exclusion_rules:
   prefix_patterns:
   - ^W[0-9]
@@ -50,10 +79,14 @@ tier3_exclusion_rules:
 missingness:
   mechanism_assumption: mixed_MAR_MNAR
   sentinel_codes_or_labels: ['-1', '-2', '-3', '-4', '-8', '-9']
-  continuous_composite_note: for BYSES1/BYMATHSE only exact codes <= -3 are sentinels
-    (valid negative scale values exist); for integer-coded variables all negatives
-    are sentinels.
+  continuous_composite_note: for the standardised composites BYSES1, BYMATHSE,
+    BYENGLSE, BYINSTMO and BYACTCTL only exact codes <= -3 are sentinels (valid
+    negative scale values exist); for integer-coded variables all negatives are
+    sentinels.
   recommended_method: multiple_imputation_or_indicator_plus_sensitivity
+seed_queries:
+  - high school mathematics self-efficacy longitudinal
+  - college enrollment academic preparation longitudinal
 variables:
   outcomes:
   - name: F2EVRATT
@@ -64,6 +97,25 @@ variables:
     categories: ['0', '1']
     codebook_codes: {'0': 'No', '1': 'Yes'}
     note: Primary near-term attainment outcome; ELS analogue of HSLS X4EVRATNDCLG.
+  - name: F1EVERDO
+    label: F1 ever dropped out
+    type: binary
+    wave: first_follow_up
+    pct_missing: 0.0
+    categories: ['0', '1']
+    codebook_codes:
+      '0': No available evidence of dropout episode
+      '1': Evidence of dropout episode
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F1EVERDO
+      position: 751
+      line_start: 43157
+      line_end: 43189
+      derivation: 'SAS: if F1DOSTAT in (1,2,3) then F1EVERDO = 1; else F1EVERDO = 0.'
+    note: 'Prediction and causal-analysis outcome; codebook frequencies 0 = 15,007
+      (92.65%), 1 = 1,190 (7.35%), no reserve codes.'
   - name: F1TXMSTD
     label: F1 mathematics standardized score (grade 12)
     type: continuous
@@ -75,7 +127,69 @@ variables:
     type: categorical
     wave: third_follow_up
     pct_missing: 18.19
-    codebook_codes: {'1': 'No HS credential', '2': 'HS diploma/GED', '3': 'Some PS no credential', '4': 'Undergraduate certificate', '5': "Associate's", '6': "Bachelor's", '7': 'Post-BA certificate', '8': "Master's", '10': 'Doctoral/professional'}
+    categories: ['1', '2', '3', '4', '5', '6', '7', '8', '10']
+    codebook_codes: {'1': 'No HS credential, no PS attendance', '2': 'HS credential, no PS attendance', '3': 'Some PS attendance, no PS credential', '4': 'Undergraduate certificate', '5': "Associate's degree", '6': "Bachelor's degree", '7': 'Post-Baccalaureate certificate', '8': "Master's degree/Post-Master's certificate", '10': 'Doctoral degree', '-8': 'Survey component legitimate skip/NA', '-4': 'Nonrespondent'}
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F3ATTAINMENT
+      position: 2986
+      line_start: 68844
+      line_end: 68990
+      derivation: "highest credential earned as of the third follow-up; the codebook SAS sets the credential levels to the credential type plus 3 (6 = bachelor's; 7-10 = post-bachelor's); F3EVRATT -4/-8/-9 is copied into F3ATTAINMENT and -9 is imputed in the public file"
+      note: 'Codebook frequencies: 1 = 356, 2 = 1,388, 3 = 4,092, 4 = 1,254, 5 = 1,060, 6 = 3,923, 7 = 103, 8 = 802, 10 = 272, -8 = 459, -4 = 2,488; 13,250 valid.'
+    note: 'Highest postsecondary credential earned by the third follow-up; -4 and -8 are the missing codes; code 6 is a bachelor''s degree and 7-10 are higher.'
+  - name: F3PS1LVL
+    label: Level of first-attended postsecondary institution
+    type: categorical
+    wave: third_follow_up
+    pct_missing: 19.46
+    categories: [4-year, 2-year, Less than 2-year]
+    codebook_codes: {'1': '4-year institution', '2': 'At least 2, but less-than-4-year institution', '3': 'Less-than-2-year institution', '-3': 'Item legitimate skip/NA (never attended)', '-4': 'Nonrespondent', '-8': 'Survey component legitimate skip/NA', '-9': 'Missing'}
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F3PS1LVL
+      position: 2903
+      line_start: 66540
+      line_end: 66581
+      derivation: 'F3ILEVEL of the first-attended postsecondary institution where F3IFIRSTINST = 1; if F3EVRATT < 0 then F3EVRATT, if F3EVRATT = 0 then -3, else the IPEDS level; -9 when the level is unknown'
+      note: 'Codebook frequencies: 1 = 6,820, 2 = 4,020, 3 = 461, -3 = 1,744, -4 = 2,488, -8 = 459, -9 = 205.'
+    note: 'Treat -3 as never attended (0 for a 4-year-institution indicator); -4/-8/-9 are missing.'
+  - name: ba_or_higher_derived
+    label: Bachelor's degree or higher by the third follow-up (derived)
+    type: binary
+    wave: third_follow_up
+    derived: true
+    recipe: ba_or_higher_derived
+    source_columns: [F3ATTAINMENT]
+    categories: ['0', '1']
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F3ATTAINMENT
+      position: 2986
+      line_start: 68844
+      line_end: 68990
+      note: "1 when F3ATTAINMENT >= 6 (bachelor's, post-BA certificate, master's, doctoral); 0 for codes 1-5; -4/-8/-9 are NA"
+    note: 'Derived outcome; codebook credential levels 6-10 are a bachelor''s degree or higher.'
+  - name: four_year_first_ps_derived
+    label: First postsecondary institution is a 4-year institution (derived)
+    type: binary
+    wave: third_follow_up
+    derived: true
+    recipe: four_year_first_ps_derived
+    source_columns: [F3PS1LVL]
+    categories: ['0', '1']
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F3PS1LVL
+      position: 2903
+      line_start: 66540
+      line_end: 66581
+      note: '1 when F3PS1LVL = 1 (4-year); 2, 3 and -3 (never attended) are 0; -4/-8/-9 are NA'
+    note: 'Derived outcome; -3 is a valid never-attended code, not a sentinel.'
   predictors:
     demographic:
     - name: BYSEX
@@ -84,6 +198,14 @@ variables:
       wave: base_year
       pct_missing: 5.11
       codebook_codes: {'1': 'Male', '2': 'Female'}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYSEX
+        position: 71
+        line_start: 32998
+        line_end: 33026
+        note: '-8 Survey component legitimate skip/NA (179), -4 Nonrespondent (648)'
       protected_attribute: true
     - name: BYRACE
       label: Student race/ethnicity composite
@@ -91,6 +213,14 @@ variables:
       wave: base_year
       pct_missing: 5.88
       codebook_codes: {'1': 'Amer. Indian/Alaska Native', '2': 'Asian/Pacific Islander', '3': 'Black', '4': 'Hispanic no race', '5': 'Hispanic race specified', '6': 'Multiracial', '7': 'White'}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYRACE
+        position: 75
+        line_start: 33169
+        line_end: 33235
+        note: '-8 Survey component legitimate skip/NA (305), -4 Nonrespondent (648)'
       protected_attribute: true
     - name: BYSES1
       label: Socio-economic status composite v1
@@ -98,6 +228,17 @@ variables:
       wave: base_year
       pct_missing: 5.88
       range: [-2.11, 1.82]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYSES1
+        position: 145
+        line_start: 34796
+        line_end: 34924
+        derivation: 'SAS: five equally weighted standardised components
+          FATHED, MOTHED, INCOME, OCCUFATH, OCCUMOTH; PROC STANDARD weighted
+          by BYSTUWT'
+        note: '-4 Nonrespondent (648), -8 Survey component legitimate skip/NA (305)'
       protected_attribute: true
     - name: BYSES1QU
       label: SES quartile (v1)
@@ -111,6 +252,23 @@ variables:
       type: categorical
       wave: base_year
       pct_missing: 0.0
+    - name: BYSTLANG
+      label: Whether English is the student's native language (composite)
+      type: binary
+      wave: base_year
+      pct_missing: 5.88
+      categories: ['0', '1']
+      codebook_codes: {'0': 'No', '1': 'Yes', '-8': 'Survey component legitimate skip/NA', '-4': 'Nonrespondent'}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYSTLANG
+        position: 95
+        line_start: 33655
+        line_end: 33682
+        derivation: "composite of BYS67 ('Is English your native language?'); imputed when missing; 1 = English native language, 0 = another native language"
+        note: 'Codebook frequencies: 0 = 2,586, 1 = 12,658, -8 = 305, -4 = 648.'
+      note: 'Native-language indicator; 1 = English is the first language learned, 0 = another language.'
     family:
     - name: BYPARED
       label: Parents' highest level of education
@@ -118,6 +276,14 @@ variables:
       wave: base_year
       pct_missing: 5.41
       codebook_codes: {'1': 'Less than HS', '2': 'HS/GED', '3': 'Some college', '4': '2-year degree', '5': 'Began 4-year', '6': "Bachelor's", '7': "Master's", '8': 'PhD/professional'}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYPARED
+        position: 131
+        line_start: 34317
+        line_end: 34356
+        derivation: 'highest of MOTHED and FATHED; PARED = -9 when both missing'
     academic:
     - name: BYTXMSTD
       label: BY mathematics standardized score (grade 10)
@@ -125,6 +291,14 @@ variables:
       wave: base_year
       pct_missing: 1.88
       range: [19.38, 86.68]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYTXMSTD
+        position: 259
+        line_start: 36399
+        line_end: 36431
+        note: '-8 Survey component legitimate skip/NA (305); T-score mean 50 SD 10'
       note: Baseline achievement; ELS analogue of HSLS X1TXMTSCOR.
     - name: BYTXRSTD
       label: BY reading standardized score (grade 10)
@@ -132,18 +306,41 @@ variables:
       wave: base_year
       pct_missing: 1.88
       range: [22.57, 78.76]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYTXRSTD
+        position: 332
+        line_start: 36856
+        line_end: 36888
+        note: '-8 Survey component legitimate skip/NA (305); T-score mean 50 SD 10'
     - name: BYSTEXP
       label: How far in school student thinks will get (BY)
       type: categorical
       wave: base_year
       pct_missing: 14.84
       codebook_codes: {'1': 'Less than HS', '2': 'HS/GED', '3': '2yr no degree', '4': '2yr degree', '5': '4yr no degree', '6': "Bachelor's", '7': 'Advanced degree'}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYSTEXP
+        position: 169
+        line_start: 35429
+        line_end: 35475
+      note: 'Sensitivity covariate (student expectation), not primary adjustment.'
     - name: BYSCHPRG
       label: High school program type (BY)
       type: categorical
       wave: base_year
       pct_missing: 1.88
       codebook_codes: {'1': 'General', '2': 'College prep', '3': 'Vocational'}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYSCHPRG
+        position: 177
+        line_start: 35623
+        line_end: 35656
     - name: BYRISKFC
       label: Number of academic risk factors (BY)
       type: continuous
@@ -157,7 +354,291 @@ variables:
       wave: base_year
       pct_missing: 35.53
       range: [-1.83, 1.77]
-      note: ELS analogue of HSLS X1MTHEFF; high missingness - tiered protocol applies.
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYMATHSE
+        position: 354
+        line_start: 37021
+        line_end: 37079
+        inputs: [BYS89A, BYS89B, BYS89L, BYS89R, BYS89U]
+        inputs_line: 37035
+        derivation: 'principal factor analysis weighted by BYSTUWT, standardised
+          to mean 0 / SD 1; alpha .93; only full-response cases assigned a value'
+      note: 'ELS analogue of HSLS X1MTHEFF; high missingness - tiered protocol
+        applies. Standardised composite: only exact codes <= -3 are sentinels.'
+    attitudes:
+    - name: BYENGLSE
+      label: BY English self-efficacy scale
+      type: continuous
+      wave: base_year
+      pct_missing: 34.11
+      range: [-2.197, 1.596]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYENGLSE
+        position: 361
+        line_start: 37083
+        line_end: 37142
+        inputs: [BYS89C, BYS89F, BYS89I, BYS89K, BYS89M]
+        inputs_line: 37098
+        derivation: 'principal factor analysis weighted by BYSTUWT, standardised
+          to mean 0 / SD 1; alpha .93; only full-response cases assigned a value'
+      note: 'Added-block predictor. Standardised composite: only exact codes
+        <= -3 are sentinels.'
+    - name: BYINSTMO
+      label: Instrumental motivation (utility interest) scale
+      type: continuous
+      wave: base_year
+      pct_missing: 34.27
+      range: [-1.994, 1.579]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYINSTMO
+        position: 375
+        line_start: 37208
+        line_end: 37267
+        inputs: [BYS89D, BYS89H, BYS89P]
+        inputs_line: 37225
+        derivation: 'principal factor analysis weighted by BYSTUWT, standardised
+          to mean 0 / SD 1; alpha .85; only full-response cases assigned a value'
+      note: 'Added-block predictor; standardised composite (only exact codes
+        <= -3 are sentinels).'
+    - name: BYACTCTL
+      label: 'Action control: general effort and persistence scale'
+      type: continuous
+      wave: base_year
+      pct_missing: 35.88
+      range: [-2.424, 1.702]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYACTCTL
+        position: 382
+        line_start: 37271
+        line_end: 37330
+        inputs: [BYS89G, BYS89J, BYS89O, BYS89S, BYS89V]
+        inputs_line: 37286
+        derivation: 'principal factor analysis weighted by BYSTUWT, standardised
+          to mean 0 / SD 1; alpha .89; only full-response cases assigned a value'
+      note: 'Added-block predictor; standardised composite (only exact codes
+        <= -3 are sentinels).'
+    engagement:
+    - name: BYXTRACU
+      label: Number of school-sponsored activities participated in 2001-2002
+      type: continuous
+      wave: base_year
+      pct_missing: 7.72
+      range: [0, 8]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYXTRACU
+        position: 474
+        line_start: 38949
+        line_end: 38995
+        derivation: 'count of the nine school-sponsored activities (school band/chorus, play or musical, student government, academic honor society, yearbook or newspaper, service clubs, academic clubs, hobby clubs, vocational clubs) in which the student participated during 2001-2002; top-coded at 8; -4/-8/-9 missing'
+        note: 'Codebook frequencies: 0 = 7,112, 1 = 3,938, 2 = 2,068, 3 = 1,014, 4 = 455, 5 = 203, 6 = 90, 7 = 31, 8 = 36, -4 = 648, -8 = 305, -9 = 297.'
+      note: 'Activity-participation count; 0 means no school-sponsored activity; -4/-8/-9 are missing.'
+    - name: BYS24A
+      label: How many times late for school (first semester 2001-2002)
+      type: categorical
+      wave: base_year
+      pct_missing: 10.22
+      categories: ['1', '2', '3', '4', '5']
+      codebook_codes: {'1': Never, '2': 1-2 times, '3': 3-6 times, '4': 7-9 times, '5': 10 or more times, '-9': Missing, '-8': Survey component legitimate skip/NA, '-7': Not administered; abbreviated interview or breakoff, '-6': Multiple response, '-4': Nonrespondent}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYS24A
+        position: 4582
+        line_start: 82468
+        line_end: 82499
+        derivation: 'item 24a: number of times late for school in the first semester or term of the 2001-2002 school year (Never; 1-2 times; 3-6 times; 7-9 times; 10 or more times)'
+        note: 'Codebook frequencies: 1 = 3,968, 2 = 5,471, 3 = 3,177, 4 = 779, 5 = 1,147, -9 = 101, -8 = 305, -7 = 580, -6 = 21, -4 = 648.'
+      note: 'Ordered engagement item; every negative code is a missing-data sentinel.'
+    - name: BYS24B
+      label: How many times cut or skipped classes (first semester 2001-2002)
+      type: categorical
+      wave: base_year
+      pct_missing: 10.77
+      categories: ['1', '2', '3', '4', '5']
+      codebook_codes: {'1': Never, '2': 1-2 times, '3': 3-6 times, '4': 7-9 times, '5': 10 or more times, '-9': Missing, '-8': Survey component legitimate skip/NA, '-7': Not administered; abbreviated interview or breakoff, '-6': Multiple response, '-4': Nonrespondent}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYS24B
+        position: 4584
+        line_start: 82506
+        line_end: 82537
+        derivation: 'item 24b: number of times the student cut or skipped classes in the first semester or term of the 2001-2002 school year (Never; 1-2 times; 3-6 times; 7-9 times; 10 or more times)'
+        note: 'Codebook frequencies: 1 = 10,331, 2 = 2,514, 3 = 875, 4 = 229, 5 = 503, -9 = 182, -8 = 305, -7 = 580, -6 = 30, -4 = 648.'
+      note: 'Ordered engagement item; every negative code is a missing-data sentinel.'
+    - name: BYS24C
+      label: How many times absent from school (first semester 2001-2002)
+      type: categorical
+      wave: base_year
+      pct_missing: 11.27
+      categories: ['1', '2', '3', '4', '5']
+      codebook_codes: {'1': Never, '2': 1-2 times, '3': 3-6 times, '4': 7-9 times, '5': 10 or more times, '-9': Missing, '-8': Survey component legitimate skip/NA, '-7': Not administered; abbreviated interview or breakoff, '-6': Multiple response, '-4': Nonrespondent}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYS24C
+        position: 4586
+        line_start: 82544
+        line_end: 82575
+        derivation: 'item 24c: number of times absent from school in the first semester or term of the 2001-2002 school year (Never; 1-2 times; 3-6 times; 7-9 times; 10 or more times)'
+        note: 'Codebook frequencies: 1 = 2,239, 2 = 5,245, 3 = 4,654, 4 = 1,190, 5 = 1,044, -9 = 245, -8 = 305, -7 = 580, -6 = 47, -4 = 648.'
+      note: 'Ordered engagement item; every negative code is a missing-data sentinel.'
+    - name: BYS34B
+      label: Hours per week spent on homework out of school (all subjects)
+      type: continuous
+      wave: base_year
+      pct_missing: 8.68
+      range: [0, 26]
+      codebook_codes: {'-9': Missing, '-8': Survey component legitimate skip/NA, '-4': Nonrespondent}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYS34B
+        position: 4780
+        line_start: 86030
+        line_end: 86079
+        derivation: 'item 34: total time spent on homework each week out of school, all subjects, in hours; 26 = 26 or more hours; -4/-8/-9 missing'
+        note: 'Codebook frequencies: 0 = 1,003, 1 = 2,195, 2 = 2,269, 3 = 1,460, 4 = 1,009, 5 = 1,247, 6 = 628, 7 = 508, 8 = 491, 9 = 232, 10 = 1,267, 15 = 514, 20 = 313, 25 = 120, 26 = 260, -9 = 453, -8 = 305, -4 = 648.'
+      note: 'Homework-hours count; -4/-8/-9 are missing and 26 is the top code.'
+    - name: activity_any_derived
+      label: Participated in any school-sponsored activity in 2001-2002 (derived)
+      type: binary
+      wave: base_year
+      derived: true
+      recipe: activity_any_derived
+      source_columns: [BYXTRACU]
+      categories: ['0', '1']
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYXTRACU
+        position: 474
+        line_start: 38949
+        line_end: 38995
+        note: '1 when BYXTRACU >= 1, 0 when BYXTRACU = 0, NA for -4/-8/-9'
+      note: 'Derived activity-participation indicator.'
+    school:
+    - name: BYSCTRL
+      label: School control
+      type: categorical
+      wave: base_year
+      pct_missing: 0.0
+      categories: [Public, Catholic, Other private]
+      codebook_codes: {'1': Public, '2': Catholic, '3': Other private, '-9': Missing}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF1SCH
+        variable: BYSCTRL
+        position: 100
+        line_start: 1601
+        line_end: 1637
+        note: 'School-level variable replicated on student rows; extract has
+          12,765 public / 1,973 Catholic / 1,459 other private students and no
+          -9 rows.'
+      note: 'DIF grouping source (els_public_school recode).'
+    - name: els_public_school
+      label: Public school control (derived from BYSCTRL)
+      type: binary
+      wave: base_year
+      derived: true
+      recipe: els_public_school
+      source_columns: [BYSCTRL]
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF1SCH
+        variable: BYSCTRL
+        position: 100
+        line_start: 1601
+        line_end: 1637
+      note: 'Public-vs-private school-control grouping: 1 Public, 0 Catholic or other private.'
+    - name: BYURBAN
+      label: School urbanicity
+      type: categorical
+      wave: base_year
+      pct_missing: 0.0
+      level: school
+      categories: [Urban, Suburban, Rural]
+      codebook_codes: {'1': Urban, '2': Suburban, '3': Rural}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYURBAN
+        position: 520
+        line_start: 39796
+        line_end: 39822
+        derivation: 'school urbanicity, replicated on the student file from the school file (BYF1SCH position 102); no missing codes in the extract'
+        note: 'Codebook frequencies: 1 Urban = 5,486, 2 Suburban = 7,764, 3 Rural = 2,947.'
+      note: 'School-level variable replicated on student rows; 1 Urban, 2 Suburban, 3 Rural.'
+    - name: BYREGION
+      label: Geographic region of school
+      type: categorical
+      wave: base_year
+      pct_missing: 0.0
+      level: school
+      categories: [Northeast, Midwest, South, West]
+      codebook_codes: {'1': Northeast, '2': Midwest, '3': South, '4': West}
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYREGION
+        position: 522
+        line_start: 39829
+        line_end: 39857
+        derivation: 'school census region, replicated on the student file from the school file (BYF1SCH position 104); no missing codes in the extract'
+        note: 'Codebook frequencies: 1 = 2,966, 2 = 4,031, 3 = 5,881, 4 = 3,319.'
+      note: 'School-level variable replicated on student rows; 1 Northeast, 2 Midwest, 3 South, 4 West.'
+    - name: school_urban_rural_derived
+      label: School urban vs rural (derived)
+      type: binary
+      wave: base_year
+      derived: true
+      recipe: school_urban_rural_derived
+      source_columns: [BYURBAN]
+      categories: ['0', '1']
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYURBAN
+        position: 520
+        line_start: 39796
+        line_end: 39822
+        note: '1 = code 1 Urban; 0 = code 3 Rural; code 2 Suburban is excluded from the urban-vs-rural contrast and is NA in this derived variable'
+      note: 'Urban-vs-rural contrast variable; Suburban is a contrast exclusion, not missing data.'
+    work:
+    - name: BYWORKSY
+      label: Student held job for pay during 2001-2002 school year
+      type: binary
+      wave: base_year
+      pct_missing: 20.71
+      categories: ['0', '1']
+      codebook_codes:
+        '0': Did not work for pay during 2001-2002 school year
+        '1': Worked for pay during 2001-2002 school year
+        '-9': Missing
+        '-8': Survey component legitimate skip/NA
+        '-4': Nonrespondent
+      codebook:
+        file: data/raw/els_2002/Codebook_ELS_02_12.txt
+        entry: BYF3PSTSTU.PRI
+        variable: BYWORKSY
+        position: 480
+        line_start: 39090
+        line_end: 39135
+        derivation: 'SAS: BYS72 = 1 -> 0; BYS72 = 2 -> 1; job began/ended in the
+          school year -> 1; worked before October 2001 only -> 0; inconclusive
+          date information -> -9'
+      note: 'Causal exposure. Codebook frequencies 0 = 7,997 (49.37%),
+        1 = 4,846 (29.92%), -9 = 2,401, -8 = 305, -4 = 648.'
 design_feasibility:
   running_variables: []
   candidate_instruments: []
@@ -192,7 +673,227 @@ item_banks:
   # V4 psychometrics. ELS stores integer codes 1-4 directly; negative
   # codes are sentinels -> NaN. Composition verified from the codebook's
   # BYMATHSE SAS derivation.
+  #
+  # Phase 1h 4.1: response_labels is the canonical label -> code direction
+  # (the same direction the HSLS:09 banks and the locked psychometric specs
+  # use), and every item carries the codebook short wording so an item table
+  # or figure never prints the raw BYS89 code (J11/J30).
   math_self_efficacy:
     items: [BYS89A, BYS89B, BYS89L, BYS89R, BYS89U]
     response_codes: [1, 2, 3, 4]
+    response_labels:
+      Almost never: 1
+      Sometimes: 2
+      Often: 3
+      Almost always: 4
+    item_labels:
+      BYS89A: Can do excellent job on math tests
+      BYS89B: Can understand difficult math texts
+      BYS89L: Can understand difficult math class
+      BYS89R: Can do excellent job on math assignments
+      BYS89U: Can master math class skills
+    response_scale: Almost never / Sometimes / Often / Almost always
     composite: BYMATHSE
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      items:
+        BYS89A: {position: 5760, line_start: 94589, line_end: 94624}
+        BYS89B: {position: 5762, line_start: 94625, line_end: 94661}
+        BYS89L: {position: 5782, line_start: 94991, line_end: 95027}
+        BYS89R: {position: 5794, line_start: 95210, line_end: 95245}
+        BYS89U: {position: 5800, line_start: 95319, line_end: 95355}
+      item_wording:
+        BYS89A: "I'm confident that I can do an excellent job on my math tests"
+        BYS89B: "I'm certain I can understand the most difficult material presented in math texts"
+        BYS89L: "I'm confident I can understand the most complex material presented by my math teacher"
+        BYS89R: "I'm confident I can do an excellent job on my math assignments"
+        BYS89U: "I'm certain I can master the skills being taught in my math class"
+      composite_inputs: [BYS89A, BYS89B, BYS89L, BYS89R, BYS89U]
+      composite_inputs_line: 37035
+      composite_definition_line_start: 37030
+      composite_definition_line_end: 37060
+    note: 'The five inputs to the BYMATHSE mathematics self-efficacy scale
+      (codebook SAS: *INPUTS ARE BYS89A-B L R U; alpha .93 in the
+      derivation); -4, -6, -7, -8 and -9 are sentinels.'
+  english_self_efficacy:
+    # The five inputs to BYENGLSE; codebook derivation:
+    # *INPUTS ARE BYS89C F I K M (codebook line 37098).
+    items: [BYS89C, BYS89F, BYS89I, BYS89K, BYS89M]
+    response_codes: [1, 2, 3, 4]
+    response_labels:
+      Almost never: 1
+      Sometimes: 2
+      Often: 3
+      Almost always: 4
+    composite: BYENGLSE
+    item_labels:
+      BYS89C: Certain can understand difficult English texts
+      BYS89F: Confident can understand complex material from English teacher
+      BYS89I: Confident can do an excellent job on English assignments
+      BYS89K: Confident can do an excellent job on English tests
+      BYS89M: Certain can master the skills taught in English class
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      items:
+        BYS89C: {position: 5764, line_start: 94661, line_end: 94694}
+        BYS89F: {position: 5770, line_start: 94771, line_end: 94804}
+        BYS89I: {position: 5776, line_start: 94881, line_end: 94914}
+        BYS89K: {position: 5780, line_start: 94954, line_end: 94986}
+        BYS89M: {position: 5784, line_start: 95027, line_end: 95060}
+      item_wording:
+        BYS89C: "I'm certain I can understand the most difficult material presented in English texts"
+        BYS89F: "I'm confident I can understand the most complex material presented by my English teacher"
+        BYS89I: "I'm confident I can do an excellent job on my English assignments"
+        BYS89K: "I'm confident I can do an excellent job on my English tests"
+        BYS89M: "I'm certain I can master the skills being taught in my English class"
+      composite_inputs: [BYS89C, BYS89F, BYS89I, BYS89K, BYS89M]
+      composite_inputs_line: 37098
+      composite_definition_line_start: 37083
+      composite_definition_line_end: 37142
+    note: 'The five inputs to the BYENGLSE English self-efficacy scale; alpha
+      .93 in the codebook derivation.'
+  peer_academic_norms:
+    # Five-item importance-of-peer-academic-norms series. ELS stores integer
+    # codes 1-3 directly; negative codes are sentinels -> NaN.
+    items: [BYS90A, BYS90B, BYS90D, BYS90F, BYS90H]
+    response_codes: [1, 2, 3]
+    response_labels:
+      '1': Not important
+      '2': Somewhat important
+      '3': Very important
+    item_labels:
+      BYS90A: Important to close friends to attend classes regularly
+      BYS90B: Important to close friends to study
+      BYS90D: Important to close friends to get good grades
+      BYS90F: Important to close friends to finish high school
+      BYS90H: Important to close friends to continue education past high school
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      items:
+        BYS90A: {position: 5804, line_start: 95391, line_end: 95421}
+        BYS90B: {position: 5806, line_start: 95428, line_end: 95458}
+        BYS90D: {position: 5810, line_start: 95502, line_end: 95532}
+        BYS90F: {position: 5814, line_start: 95576, line_end: 95606}
+        BYS90H: {position: 5818, line_start: 95650, line_end: 95680}
+      item_wording:
+        BYS90A: Among your close friends, how important is it to them that they attend classes regularly
+        BYS90B: Among your close friends, how important is it to them that they study
+        BYS90D: Among your close friends, how important is it to them that they get good grades
+        BYS90F: Among your close friends, how important is it to them that they finish high school
+        BYS90H: Among your close friends, how important is it to them that they continue their education past high school
+      response_scale: Not important / Somewhat important / Very important
+    note: 'Peer academic norms: five items from the item-90 series (a, b, d, f, h); three ordered categories; sentinels -4, -6, -7, -8, -9.'
+
+# Derived-variable recipes (schema: work/phase1g_derived_variable_schema.md).
+# Kinds: threshold | recode.
+# work/phase1g_derived_variable_schema.md.  Kinds: threshold | recode.
+derived_variables:
+  els_public_school:
+    type: binary
+    source_columns: [BYSCTRL]
+    recipe:
+      version: 1
+      kind: recode
+      input_values: {'1': 1, '2': 0, '3': 0}
+      sentinels: [-9, -8, -4]
+      output_labels:
+        '0': Catholic or other private
+        '1': Public
+      missing_rule: NA when BYSCTRL is NA or a sentinel
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF1SCH
+      variable: BYSCTRL
+      position: 100
+      line_start: 1601
+      line_end: 1637
+      note: '1 Public, 2 Catholic, 3 Other private; -9 Missing at school level'
+  ba_or_higher_derived:
+    type: binary
+    source_columns: [F3ATTAINMENT]
+    label: Bachelor's degree or higher by the third follow-up (derived)
+    recipe:
+      version: 1
+      kind: threshold
+      operator: ge
+      value: 6
+      sentinels: [-4, -8, -9]
+      output_labels:
+        '0': Less than a bachelor's degree
+        '1': Bachelor's degree or higher
+      missing_rule: NA when F3ATTAINMENT is NA or a sentinel
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F3ATTAINMENT
+      position: 2986
+      line_start: 68844
+      line_end: 68990
+      derivation: "highest credential earned by the third follow-up; the credential levels are the credential type plus 3 (6 = bachelor's; 7-10 = post-bachelor's)"
+  four_year_first_ps_derived:
+    type: binary
+    source_columns: [F3PS1LVL]
+    label: First postsecondary institution is a 4-year institution (derived)
+    recipe:
+      version: 1
+      kind: recode
+      input_values: {'1': 1, '2': 0, '3': 0, '-3': 0}
+      sentinels: [-4, -8, -9]
+      output_labels:
+        '0': Not a 4-year institution or never attended
+        '1': 4-year institution
+      missing_rule: NA when F3PS1LVL is NA, -4, -8 or -9
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: F3PS1LVL
+      position: 2903
+      line_start: 66540
+      line_end: 66581
+      derivation: 'level of the first-attended postsecondary institution; -3 marks never attended and is a valid code, -4/-8/-9 are missing'
+  activity_any_derived:
+    type: binary
+    source_columns: [BYXTRACU]
+    label: Participated in any school-sponsored activity in 2001-2002 (derived)
+    recipe:
+      version: 1
+      kind: threshold
+      operator: ge
+      value: 1
+      sentinels: [-4, -8, -9]
+      output_labels:
+        '0': No school-sponsored activity
+        '1': At least one school-sponsored activity
+      missing_rule: NA when BYXTRACU is NA or a sentinel
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: BYXTRACU
+      position: 474
+      line_start: 38949
+      line_end: 38995
+      derivation: 'count of school-sponsored activities participated in during 2001-2002; 0 means none'
+  school_urban_rural_derived:
+    type: binary
+    source_columns: [BYURBAN]
+    label: School urban vs rural (derived)
+    recipe:
+      version: 1
+      kind: recode
+      input_values: {'1': 1, '3': 0}
+      sentinels: [2]
+      output_labels:
+        '0': Rural
+        '1': Urban
+      missing_rule: NA when BYURBAN is NA or 2 (Suburban, excluded from the urban-vs-rural contrast)
+    codebook:
+      file: data/raw/els_2002/Codebook_ELS_02_12.txt
+      entry: BYF3PSTSTU.PRI
+      variable: BYURBAN
+      position: 520
+      line_start: 39796
+      line_end: 39822
+      derivation: '1 = Urban (code 1); 0 = Rural (code 3); code 2 Suburban is excluded from the contrast'
+

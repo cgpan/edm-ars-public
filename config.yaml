@@ -1,57 +1,21 @@
-# config.yaml
-# llm_provider: which API to use — "anthropic" | "deepseek" | "openai" | "minimax"
-#
-# Phase 3b.10.5: DeepSeek-V4-Pro replaced MiniMax as the project default.
-# 3b.9 surfaced F-3b9-ANALYST-CODEGEN-CRASH and F-3b9-WRITER-ONLY-BIBTEX
-# both attributable to MiniMax-M2.7 thinking-block overhead under larger
-# prompts. DeepSeek-V4-Pro has the same thinking-mode capability but
-# (unlike MiniMax) it can be disabled via the API; BaseAgent.call_llm
-# disables it for the deepseek branch by default.
-#
-# The MiniMax branch remains supported for backward-compat with 3b.5 /
-# 3b.7 / 3b.9 run artifacts; switch back via llm_provider: minimax.
-llm_provider: deepseek   # deepseek | minimax | openai | anthropic
-
+llm_provider: deepseek
 models:
   problem_formulator: claude-sonnet-4-6
   data_engineer: claude-sonnet-4-6
   analyst: claude-sonnet-4-6
   critic: claude-opus-4-6
   writer: claude-sonnet-4-6
-
-# DeepSeek model config (used when llm_provider: deepseek)
-# Requires DEEPSEEK_API_KEY in environment (set in .env or set_env.ps1).
-# Endpoint is OpenAI-compatible; uses the openai SDK under the hood.
-#
-# Model tiering (2026-07-11): each agent routes independently, so
-# reasoning-light stages can run on the cheap tier (deepseek-flash)
-# while reasoning-heavy stages keep deepseek-v4-pro. Current tiers:
-#   flash — outline_agent: structured outline from precomputed numbers;
-#     no code generation, no scientific judgment.
-#   pro (keep) — problem_formulator (research framing + novelty),
-#     data_engineer + analyst (code generation; DE first-pass
-#     reliability is already ~50%, backlog B7 — do NOT downgrade),
-#     critic (SPEC: strongest tier), writer + revision_writer (the
-#     paper IS the product; gate scores depend on prose quality).
-# Finer-grained overrides (mixed providers per stage) are available
-# via per_stage_providers — see src/agents/provider_resolver.py.
 deepseek:
   base_url: https://api.deepseek.com
   models:
-    problem_formulator: deepseek-v4-pro
-    data_engineer: deepseek-v4-pro
-    analyst: deepseek-v4-pro
-    critic: deepseek-v4-pro
-    writer: deepseek-v4-pro
-    revision_writer: deepseek-v4-pro
+    problem_formulator: deepseek-flash
+    data_engineer: deepseek-flash
+    analyst: deepseek-flash
+    critic: deepseek-flash
+    writer: deepseek-flash
+    revision_writer: deepseek-flash
     outline_agent: deepseek-flash
-    # V6: post-Writer manuscript verification. Needs vision --
-    # it inspects each embedded figure against its caption, and
-    # nothing in this project has ever looked at a figure.
     verifier: deepseek-flash
-
-# MiniMax model config (legacy; preserved for 3b.5/3b.7/3b.9 reproducibility)
-# Requires MINIMAX_API_KEY in environment.
 minimax:
   base_url: https://api.minimax.io/anthropic
   models:
@@ -61,218 +25,227 @@ minimax:
     critic: MiniMax-M2.7
     writer: MiniMax-M2.7
     revision_writer: MiniMax-M2.7
-
-# K1 (2026-08-08) — token metering and cost accounting.
-#
-# Every run writes token_usage.jsonl (one MEASURED row per LLM call,
-# with prompt / completion / cached-input kept separate) and a
-# run_cost.json summary. Cost = those measured counts x the rates below.
-#
-# Rates live here, not in code, for two reasons: they change, and a
-# hardcoded constant silently goes stale. A model with NO entry here
-# produces cost_usd = null for its calls and is listed under
-# `unpriced_models` — never a silent zero. Because the raw counts are
-# stored, a rate correction re-prices old runs without re-running them.
-#
-# VERIFY THESE AGAINST THE PROVIDER'S CURRENT PRICE LIST before quoting
-# a figure externally; they are the operator's input, not a measurement.
 pricing:
   currency: USD
+  # Phase 1j WP1: list prices. The flash rates here before 1j (0.07 / 0.007 /
+  # 0.28) were 2-4x below DeepSeek's, so the 1i batch reported $5.04 for $16.36
+  # spent. per_million_tokens holds the OFF-PEAK rate; pricing.peak holds the
+  # peak rate and the hours it applies. Each call is priced at the rate of the
+  # hour its token_usage timestamp records (src/cost.py).
+  source: >-
+    DeepSeek https://api-docs.deepseek.com/quick_start/pricing/ (fetched
+    2026-11-06); Claude from Anthropic's model table (cached 2026-10-06)
   per_million_tokens:
-    deepseek-v4-pro:
-      input: 0.28
-      cached_input: 0.028   # DeepSeek prices a prompt-cache hit ~10x lower
-      output: 0.42
-    # NOT VERIFIED against the current price list. These rates were
-    # carried over from the retired `deepseek-v4-flash` key when the id
-    # changed; the flash tier's real rates may differ. A wrong rate here
-    # is silent -- run_cost.json will report a number, just the wrong
-    # one. Confirm before quoting a figure externally.
     deepseek-flash:
-      input: 0.07
-      cached_input: 0.007
-      output: 0.28
-
+      input: 0.15
+      cached_input: 0.003
+      output: 0.6
+    # Legacy id, billed at the Flash price (DeepSeek pricing page).
+    deepseek-v4-flash:
+      input: 0.15
+      cached_input: 0.003
+      output: 0.6
+    deepseek-v4-pro:
+      input: 0.66
+      cached_input: 0.022
+      output: 1.98
+    claude-sonnet-5-5:
+      input: 2.0
+      cached_input: 0.2
+      output: 10.0
+  peak:
+    # 01:00-04:00 and 06:00-10:00 UTC, Monday-Friday, excluding Chinese public
+    # holidays (= 20:00-23:00 and 01:00-05:00 EST). Off-peak is half the peak
+    # rate. List a holiday as a UTC date to make that whole day off-peak.
+    timezone: UTC
+    weekdays: [0, 1, 2, 3, 4]
+    windows: ["01:00-04:00", "06:00-10:00"]
+    holidays: []
+    per_million_tokens:
+      deepseek-flash:
+        input: 0.3
+        cached_input: 0.006
+        output: 1.2
+      deepseek-v4-flash:
+        input: 0.3
+        cached_input: 0.006
+        output: 1.2
+      deepseek-v4-pro:
+        input: 1.32
+        cached_input: 0.044
+        output: 3.96
+  # Phase 1j round three Part 5 (owner-approved 2026-11-07): Anthropic's
+  # Message Batches API bills all token usage at 50% of the standard prices.
+  # The falsifier prices a batch-billed ledger row at
+  # per_million_tokens x discount_multiplier, so the discounted rate is a
+  # config value with its source, not a number in the script.
+  batch:
+    anthropic:
+      discount_multiplier: 0.5
+      source: >-
+        Anthropic Message Batches API: "All usage is charged at 50 percent of
+        the standard API prices."
+        (https://platform.claude.com/docs/en/build-with-claude/batch-processing)
+        quoted by the Phase 1j reviewer on 2026-11-07
 pipeline:
-  task_type: prediction     # task type: prediction, causal_inference, etc.
+  task_type: prediction
   max_revision_cycles: 2
   random_state: 42
-  cost_budget_usd: 5.0     # soft limit; log warning if exceeded, do not abort
-  mlp_enabled: false        # MLP disabled by default (KernelExplainer timeout risk)
-  # Hard ceiling for one execution of the generated analysis script.
-  # Leave unset (null) to derive it: 600s for a single pass, doubled when
-  # class_imbalance.ablation_enabled trains the battery a second time.
-  # Set a number here only to override that. Inner BLAS/OpenMP pools are
-  # capped by the executor (src/sandbox.py: blas_thread_env) -- without
-  # that cap a bigger number here just buys an oversubscribed run more
-  # time to be slow.
+  # Phase 1j WP-T T3: the per-run guard (src/run_guard.py) stops a run before
+  # the LLM call that would follow either limit. Both live in this block, so
+  # a smoke-round config generated by deep-copying config.yaml inherits them.
+  # Each call is priced at the rate of the hour its timestamp records.
+  cost_budget_usd: 1.5
+  max_llm_calls: 400
+  mlp_enabled: false
   analysis_exec_timeout_s: null
-
 class_imbalance:
-  minority_threshold: 0.20   # minority < 20% triggers SMOTE
+  minority_threshold: 0.2
   smote_random_state: 42
   smote_k_neighbors: 5
-  fbeta_beta: 2              # F2 emphasizes recall (at-risk detection)
-  ablation_enabled: true     # train once without SMOTE for comparison
-
+  fbeta_beta: 2
+  ablation_enabled: true
 sandbox:
   enabled: true
-  image: "edm-ars-sandbox:latest"
-  memory_limit: "4g"
+  allow_host_fallback: false
+  image: edm-ars-sandbox:r4
+  memory_limit: 6g
   cpu_count: 2
   network_disabled: true
   auto_build: true
-
 semantic_scholar:
   base_url: https://api.semanticscholar.org/graph/v1
   max_results: 100
-  # Arc P5 / F-P5-DEPTH-RECENCY-SKEW.
-  # year_filter is a ROLLING recency window in years. Set to 10 it sent
-  # `year=2016-2026` on every request, so anything older was excluded at
-  # the HTTP layer and NO client-side re-ranking could recover it: a real
-  # run retrieved 2024x4 / 2025x79 / 2026x17, oldest paper 2024, while
-  # every anchor venue needs ~27% of its references older than 10 years.
-  # Semantics:
-  #   year_filter: <int>  rolling window, <current-N>..<current> (legacy)
-  #   year_filter: null   no recency floor; sends <year_floor>..<current>
   year_filter: null
-  # Absolute lower bound used when year_filter is null. Keeps the request
-  # an explicit inclusive range (S2 also accepts the open form "-<year>").
-  # Set to null to omit the year parameter from the request entirely.
   year_floor: 1900
-  # One extra request per run, deliberately WITHOUT a year window, using
-  # the server-side minCitationCount filter to pull a high-influence
-  # slice into the pool. This is what makes foundational work (Tatsuoka
-  # 1983, Junker & Sijtsma 2001, de la Torre 2011) reachable at all.
-  # Cost: S2 requests 3 -> 4 per run, ~+1.5 s latency, no extra quota.
   seminal_query:
     enabled: true
-    min_citations: 50        # NOT CALIBRATED — spec §7.5: calibrate to the
-                             # P25 citationCount of anchor refs aged 11+ y.
-    limit: 20                # rows requested by the seminal query
-    min_primary_pool: 3      # skip when the topical queries returned fewer
-                             # records than this (S2 degraded -> don't spend
-                             # another request and compound 429 exposure)
-    reserved_pool_slots: 20  # seminal records protected from the
-                             # year-descending trim down to max_results
-  request_delay_s: 0.5     # initial delay before first attempt (rate limit courtesy)
-  max_retries: 3           # retry attempts after initial failure (total = max_retries + 1)
-  backoff_base_s: 1.0      # base delay for exponential backoff (seconds)
-  backoff_factor: 2.0      # multiplier per retry: 1s → 2s → 4s
-  backoff_jitter: true     # add ±25% random jitter to prevent thundering herd
-
+    min_citations: 50
+    limit: 20
+    min_primary_pool: 3
+    reserved_pool_slots: 20
+  request_delay_s: 0.5
+  max_retries: 3
+  backoff_base_s: 1.0
+  backoff_factor: 2.0
+  backoff_jitter: true
 arxiv:
   enabled: true
-  max_results_per_query: 10    # papers per arXiv query (3 queries = up to 30 arXiv papers)
-
+  max_results_per_query: 10
+  min_interval_s: 3.0
+  cache_dir: .cache/arxiv
+  cache_ttl_s: 604800
+  timeout_s: 20
+  max_attempts: 3
+  backoff_base_s: 2.0
+  abstract_chars: 1200
+  fail_on_error: false
 findings_memory:
-  enabled: true                        # opt-in; false = all prior behavior unchanged
+  enabled: true
   path: findings_memory/memory.yaml
-  n_candidate_specs: 3                  # number of candidate specs generated before selecting best
-
-# VERIFYING stage: the deterministic invariant battery (src/invariants.py)
-# held against the finished manuscript and the run's own artifacts.
-#
-# Always runs and always writes invariants.json + run_status.json.
-# `blocking` decides whether a critical finding also sets the terminal
-# state to INCOMPLETE. It ships False on purpose: every one of the
-# fourteen archived papers fails at least one of these checks, so
-# switching it on globally would terminate every run and teach nothing.
-# Promote individual codes with `blocking_codes` once each has a
-# false-positive rate somebody has actually measured.
+  n_candidate_specs: 3
 verification:
   enabled: true
   blocking: false
-  # The LLM judge over the finished manuscript (src/agents/verifier.py).
-  # OFF by default: it costs a call per run plus one per figure, and an
-  # A/B that measures whether the pipeline PRODUCES fewer defects must
-  # not have a judge in one arm FINDING more of them. Its marginal
-  # recovery over the deterministic battery is measured separately,
-  # offline, against the answer key.
   judge_enabled: false
-  # Promoted on measurement, one code at a time. Setting this list at all
-  # overrides `blocking` above: ONLY these codes stop a run.
-  #
-  # INV_LATEX_NO_PDF -- pdflatex said it produced no PDF, or no PDF sits
-  # beside the log that proves one was attempted. Measured over all 37
-  # archived manuscripts plus the four templates: one firing, on the one
-  # paper that provably did not compile. Zero false positives. This is
-  # the least arguable finding the battery can make -- the deliverable
-  # does not exist -- and it is exactly the case that used to be released
-  # as `reason: clean`, at severity major, with no PDF anywhere.
-  #
-  # INV_LATEX_ENVIRONMENT_UNBALANCED is deliberately NOT here. Same zero
-  # false positives over the same 41 documents, but it reports a cause,
-  # and a cause can in principle be survivable: a stray `\end` sometimes
-  # only warns. Blocking belongs on the finding that says the artifact is
-  # missing, not on the one that explains why.
-  blocking_codes: [INV_LATEX_NO_PDF]
-
+  blocking_codes:
+  - INV_LATEX_NO_PDF
+  finalize:
+    enabled: true
+    compile: true
+    rewrite_sentences: true
+    prose_decimal_rule: true
+    rewrite_attempts: 2
+    max_prose_edits: 40
+    min_verified_share: 0.9
+    fixture_calibration: tests/fixtures/p1j_dropout_r1/check_calibration.json
+    fixture_recall: runs/phase1d_fixture_recall.json
+    # Phase 1h section 3 (J20/J21): recompute every fail-closed fact from the
+    # released files and block release when the stored facts do not reproduce.
+    released_fact_check: true
+    # The 1g page-fact producers; every code they emit is registered in
+    # src/release.py's single fail-closed list.
+    page_checks:
+    - table_checks
+    - figure_checks
+    - prose_checks
+    - figures
+    # Phase 1i section 1: the five observed facts (K4/K5/K2) come from one
+    # producer with the page-producer signature.
+    - observed_facts
+    # Phase 1j WP3: the fact-sheet role check (observed fact_role_mismatch).
+    - fact_roles
+  consistency_review:
+    enabled: true
+    max_tokens: 32768
+    max_rewrites: 2
+    severity_floor: major
+  # Phase 1e: deterministic assembler (Lead-owned) replaces the whole-document
+  # model repair; the Writer emits a restricted LaTeX subset + display placeholders.
+  assembler:
+    enabled: true
+  # Phase 1e: humanizer-based style pass (prose track), runs after the
+  # consistency review and before the check battery.
+  style_pass:
+    enabled: true
+    # Phase 1h section 5.3: the FROZEN detector artifacts; a missing configured
+    # path stops the run before the first LLM call, and provenance.detector_sha256
+    # is read from detector_freeze_path at run time (never hardcoded).
+    calibration_path: runs/phase1g_detector_calibration.json
+    detector_freeze_path: runs/phase1g_detector_freeze.json
+    max_paragraphs: 40
+    max_tokens: 1200
+    min_words: 25
+  # Phase 1h section 3 (J27): there is ONE fail-closed code list, in code
+  # (src/release.py CANONICAL_FAIL_CLOSED_ON). A config may add a known code
+  # but never remove one; leaving release_policy unset means the single list is
+  # used, so config.yaml and every round config cannot disagree about what
+  # blocks. (The 1g tree carried 23 codes here and 32 in the batch config.)
 review_gate:
-  # Requires LSAR (separate repository) and LSAR_HOME set.
-  # See README -> 'The review gate'. Off by default so a fresh
-  # clone runs without it.
   enabled: false
-  # Arc L (user decision 2026-07-03): calibrated P25 gate; the file is
-  # rewritten by LSAR calibration_analyze.py under the CURRENT provider.
-  # LSAR lives in a separate repository. Set LSAR_HOME (or edit this
-  # path) to enable the calibrated review gate; leave review_gate
-  # disabled to run the pipeline without it.
-  calibration_path: '${LSAR_HOME}/calibration/anchors_edm.yaml'
-  median_samples: 3          # borderline-triggered median review (MAD 1.9)
+  calibration_path: ${LSAR_HOME}/calibration/anchors_edm.yaml
+  median_samples: 3
   median_trigger_band: 1.5
-  lsar_project_path: "${LSAR_HOME}"
-  lsar_config_path: "${LSAR_HOME}/config.yaml"
-  venue: "EDM"
+  lsar_project_path: ${LSAR_HOME}
+  lsar_config_path: ${LSAR_HOME}/config.yaml
+  venue: AERA_OPEN
   max_cycles: 2
-  pass_threshold: 5.5        # minimum overall score to pass
-  dimension_floor: 3          # minimum score for any individual dimension
-  revision_model: "deepseek-v4-pro"   # deepseek-v4-pro | MiniMax-M2.7 | claude-sonnet-4-6
+  pass_threshold: 5.5
+  dimension_floor: 3
+  revision_model: deepseek-flash
   revision_max_tokens: 16000
-
-# V5 Arc T - ideation layer (idea tournament + venue routing).
-# Closes backlog H5: the code defaults now live here; every module reads
-# this block with the previous hardcoded value as the fallback, so an
-# absent key changes nothing.
 ideation:
   venue_fit:
-    # H8: the blind-derived v2 table is the table the tournament scores
-    # against (declarative clause predicates, evaluated by
-    # src/ideation/venue_fit.py::evaluate_predicate). Direct callers of
-    # score_venue_fit without a rules_path still get the v1 table.
     rules_path: data_registry/venue_fit_rules_v2.yaml
   routing:
-    # H2 Option C (owner decision 2026-08-06): dual-target with venue
-    # routing. Causal + national-survey work -> policy-causal family;
-    # measurement / psychometrics / prediction-method work ->
-    # computational-edm family. See src/ideation/venue_router.py.
-    # AERA_OPEN has NO LSAR calibration: policy-routed ideas carry
-    # gate_status advisory-uncalibrated-venue until an anchor corpus and
-    # P25 gate exist (H2 roadmap sec. 6 step 6).
     policy_venue: AERA_OPEN
     computational_venue: EDM
     psychometrics_venue: JEDM
   tournament:
-    judge_samples: 3            # k samples per orientation (C4 median)
-    # null = use the temperature in agent_prompts/idea_judge.yaml (the
-    # source of truth; a small positive value on purpose - at 0 the k
-    # samples would be identical draws).
+    judge_samples: 3
     judge_temperature: null
-    weight_venue_fit: 0.30      # BT prior: venue_fit term weight
-    weight_feasibility_penalty: 0.20   # BT prior: penalty term weight
-    bt_prior_sd: 1.0            # Bradley-Terry prior SD
+    weight_venue_fit: 0.3
+    weight_feasibility_penalty: 0.2
+    bt_prior_sd: 1.0
     max_survivors_to_tournament: 12
     swiss_rounds: 5
   priorart:
-    purpose_coverage_min: 0.60  # fraction of PURPOSE terms a collision must cover
-    anchor_corpus: "${LSAR_HOME}/outputs"
-
+    purpose_coverage_min: 0.6
+    anchor_corpus: ${LSAR_HOME}/outputs
+skills:
+  max_chars_per_stage:
+    default: 120000
 writer:
   outline_first: true
-
+  venue: AERA_OPEN
 paths:
   data_registry: data_registry/
   raw_data: data/raw/
   output_base: output/
   agent_prompts: agent_prompts/
   paper_template: templates/paper_template_v2.tex
+  paper_template_journal: templates/paper_template_journal.tex
+per_stage_max_tokens:
+  problem_formulator: 12288
+  outline_agent: 8192
+  writer: 24576

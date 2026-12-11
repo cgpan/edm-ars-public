@@ -130,15 +130,22 @@ CATE; active maintenance; honest splitting first-class.
 **Function signatures:**
 
 ```python
-def fit_causal_forest(
-    df: pd.DataFrame,
-    treatment_col: str,
-    outcome_col: str,
-    covariates: list[str],
-    n_estimators: int = 500,
-    honest: bool = True,
-    cv_folds: int = 5,
-) -> CausalForestDML: ...
+# Use the certified helper: it sets discrete_treatment correctly for a
+# binary treatment (econml 0.16 raises AttributeError when model_t is a
+# classifier and discrete_treatment is False/absent), honest=True, and
+# group-respecting cross-fitting when group_col is passed.
+from analysis_helpers import fit_causal_forest
+
+forest = fit_causal_forest(
+    df,
+    treatment_col=treatment_col,
+    outcome_col=outcome_col,
+    covariates=covariates,
+    n_estimators=500,
+    honest=True,
+    cv_folds=5,
+    group_col=<school id column if present, else None>,
+)
 
 def cate_distribution(
     forest: CausalForestDML,
@@ -159,6 +166,14 @@ def best_linear_projection(
 ```
 
 **Library pitfalls:**
+
+- **Binary treatment: `discrete_treatment=True` is mandatory.** Constructing
+  `CausalForestDML(model_t=GradientBoostingClassifier(...))` without it raises
+  `AttributeError: Cannot use a classifier as a first stage model when the
+  target is continuous` at fit time in econml 0.16.0 (reproduced inside
+  edm-ars-sandbox:r4). Use `analysis_helpers.fit_causal_forest`, which derives
+  the flag from the treatment values.
+
 
 - `CausalForestDML(honest=False)` is the default in some `econml`
   versions; **MUST set `honest=True` explicitly** — relying on the

@@ -31,7 +31,7 @@ contains neither that number nor its unpunctuated form.
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 __all__ = [
@@ -39,6 +39,14 @@ __all__ = [
     "derive_obligations",
     "evaluate_obligations",
     "render_for_writer",
+    "mask_superseded",
+    "record_obligations",
+    "review_report_view",
+    "superseded_key_citations",
+    "superseded_only_counts",
+    "typed_numbers",
+    "withhold_superseded",
+    "writer_obligations",
 ]
 
 
@@ -266,3 +274,270 @@ def summarize(obligations: list[Obligation]) -> dict[str, Any]:
         ),
         "obligations": [ob.to_dict() for ob in obligations],
     }
+
+
+# ---------------------------------------------------------------------------
+# Phase 1j batch 34: obligations that ask for a superseded figure
+# ---------------------------------------------------------------------------
+
+#: When the analysis engine supplied the estimates, the positivity guard's
+#: counts (measured on the training split) and the analysis code's own trim
+#: figures and sample size are not the analysed population, and the agents
+#: no longer see them (src/results_view.py). An obligation that asks the
+#: Writer to print one would still hold the paper to it: five of the eight
+#: recorded engine runs with a guard record carry one, six in all (round
+#: 106's WO07: "n_treated_used 5,622, n_control_used 3,747"), and released
+#: p1j_r2_x1mtheff_x4college_r1 prints
+#: its WO06's "13,924 ... of whom 3,851 are treated and 7,397". Such an
+#: obligation is withheld from the Writer and kept in obligations.json, with
+#: its reason. A value counts only as a whole number of 10 or more that the
+#: superseded records hold and no other part of the run's results or data
+#: report that an agent sees holds (a small number or a shared one names too
+#: much to withhold on; the Analyst's own "_analyst" records are seen by no
+#: agent).
+WITHHELD = "withheld"
+MIN_WITHHELD_COUNT = 10
+WITHHELD_VIEW_TEXT = (
+    "[withheld from this view: an instruction of the Critic's that asks for a figure only "
+    "the records the analysis engine's population supersedes hold (the positivity guard's, "
+    "measured on the training split, or the analysis code's own); kept in obligations.json]"
+)
+
+
+def _whole_numbers(node: Any, out: set) -> None:
+    """Whole numbers of 10 or more in a record, leaving out the Analyst's own
+    superseded records (keys ending in "_analyst"), which no agent sees
+    (src.results_view.is_superseded_key)."""
+    from src.results_view import is_superseded_key
+
+    if isinstance(node, bool):
+        return
+    if isinstance(node, int):
+        if node >= MIN_WITHHELD_COUNT:
+            out.add(node)
+    elif isinstance(node, float):
+        if node == node and node.is_integer() and node >= MIN_WITHHELD_COUNT:
+            out.add(int(node))
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            if not is_superseded_key(key):
+                _whole_numbers(value, out)
+    elif isinstance(node, list):
+        for value in node:
+            _whole_numbers(value, out)
+
+
+def superseded_only_counts(results: dict | None, data_report: dict | None) -> set:
+    """Whole numbers of 10 or more that only the superseded records hold.
+
+    Empty unless the analysis engine supplied the estimates
+    (src.results_view.engine_population).
+    """
+    from src.results_view import (
+        ENGINE_SUPERSEDED_DATA_REPORT,
+        ENGINE_SUPERSEDED_RESULTS,
+        engine_population,
+        is_superseded_key,
+    )
+
+    if engine_population(results) is None:
+        return set()
+    superseded: set = set()
+    elsewhere: set = set()
+    for record, names in ((results, ENGINE_SUPERSEDED_RESULTS), (data_report, ENGINE_SUPERSEDED_DATA_REPORT)):
+        for name, value in (record or {}).items():
+            if is_superseded_key(name):
+                continue  # the Analyst's own record: no agent sees it, so it is not "elsewhere"
+            _whole_numbers(value, superseded if name in names else elsewhere)
+    return superseded - elsewhere
+
+
+def _whole(value: Any) -> int | None:
+    """An int, or a float with no fraction, as an int; else None (booleans too)."""
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float) and value == value and value.is_integer():
+        return int(value)
+    return None
+
+
+def _as_count(value: Any) -> int | None:
+    text = str(value).replace(",", "").strip()
+    return int(text) if text.isdigit() else None
+
+
+def withhold_superseded(
+    obligations: list[Obligation], results: dict | None, data_report: dict | None
+) -> list[Obligation]:
+    """The obligations still addressed to the Writer.
+
+    Each ``tex_contains`` obligation with a value that only a superseded
+    record holds takes the status "withheld" and says why in its detail; it
+    keeps its text and values for the record and is not evaluated.
+    """
+    only = superseded_only_counts(results, data_report)
+    kept: list[Obligation] = []
+    for ob in obligations:
+        hits = [
+            value for value in ob.assert_values
+            if (count := _as_count(value)) is not None and count in only
+        ]
+        if ob.assert_kind == "tex_contains" and hits:
+            ob.status = WITHHELD
+            ob.detail = (
+                "withheld from the Writer: " + ", ".join(hits) + " is held only by records the "
+                "analysis engine's population supersedes (the positivity guard's, measured on the "
+                "training split, or the analysis code's own); the estimation population is "
+                "results.engine.population"
+            )
+        else:
+            kept.append(ob)
+    return kept
+
+
+#: A number of its own in a passage of text: "5,622", "5{,}622" or "5622";
+#: not one inside an identifier ("WO14", "X1SES14", "an_14") or a decimal,
+#: and not a percentage ("62%").
+_TEXT_NUMBER = re.compile(r"(?<![\w.,])(\d{1,3}(?:(?:,|\{,\})\d{3})+|\d+)(?![\w%]|[.,]\d)")
+MASK = "[a figure the analysis engine's population supersedes]"
+
+
+def mask_superseded(text: str, only: set) -> str:
+    """The text with each figure that only the superseded records hold masked."""
+    if not only or not isinstance(text, str):
+        return text
+
+    def mask_one(match: "re.Match[str]") -> str:
+        value = int(match.group(1).replace("{,}", "").replace(",", ""))
+        return MASK if value in only else match.group(0)
+
+    return _TEXT_NUMBER.sub(mask_one, text)
+
+
+def writer_obligations(
+    review_report: dict | None, results: dict | None, data_report: dict | None
+) -> list[Obligation]:
+    """The obligations the Writer is told: none that is withheld, and in the
+    others' text and values each superseded-only figure masked (the same rule
+    as review_report_view). The records themselves are not changed."""
+    only = superseded_only_counts(results, data_report)
+    kept = withhold_superseded(derive_obligations(review_report), results, data_report)
+    if not only:
+        return kept
+    return [
+        replace(
+            ob,
+            instruction=mask_superseded(ob.instruction, only),
+            assert_values=[mask_superseded(value, only) for value in ob.assert_values],
+        )
+        for ob in kept
+    ]
+
+
+def review_report_view(
+    review_report: dict | None, results: dict | None, data_report: dict | None
+) -> dict:
+    """The review report the Writer reads, without the superseded figures.
+
+    When the analysis engine supplied the estimates, a withheld obligation's
+    record, or the issue whose text it is, gives way whole to a descriptor;
+    in every other passage each figure that only the superseded records hold
+    is masked, and the rest of the passage stays (round 106's "use 11,470",
+    in a finding addressed to the Writer's rewrite, loses its number; a
+    finding that points to the engine's figure keeps it). The report on disk
+    keeps every word. Pure: the input is never changed.
+    """
+    if not isinstance(review_report, dict):
+        return {}
+    only = superseded_only_counts(results, data_report)
+    if not only:
+        return review_report
+    obligations = derive_obligations(review_report)
+    withhold_superseded(obligations, results, data_report)
+    texts = {ob.instruction.strip() for ob in obligations if ob.status == WITHHELD}
+
+    def withheld(value: Any) -> bool:
+        return isinstance(value, str) and value.strip() in texts
+
+    def walk(node: Any) -> Any:
+        if isinstance(node, dict):
+            if any(withheld(node.get(key)) for key in ("instruction", "recommendation", "description")):
+                return WITHHELD_VIEW_TEXT
+            return {key: walk(value) for key, value in node.items()}
+        if isinstance(node, list):
+            return [walk(value) for value in node]
+        if withheld(node):
+            return WITHHELD_VIEW_TEXT
+        if isinstance(node, str):
+            return mask_superseded(node, only)
+        if _whole(node) in only:
+            # A figure stored as a JSON number ("value_after": 3851.0 in a
+            # number check of the Critic's) is masked like one in a sentence.
+            return MASK
+        return node
+
+    return walk(review_report)
+
+
+def record_obligations(
+    review_report: dict | None,
+    results: dict | None,
+    data_report: dict | None,
+    paper_tex: str | None,
+) -> dict[str, Any]:
+    """The obligations.json record: every obligation, the withheld ones too.
+
+    Those addressed to the Writer are evaluated against the manuscript; a
+    withheld one is not, and its detail says, as a monitor, which of its
+    superseded values (those that withheld it) the manuscript prints all the
+    same.
+    """
+    obligations = derive_obligations(review_report)
+    if not obligations:
+        return {}
+    addressed = withhold_superseded(obligations, results, data_report)
+    evaluate_obligations(addressed, paper_tex)
+    cited = None
+    only: set = set()
+    if paper_tex is not None:
+        from src.results_view import engine_population
+
+        if engine_population(results) is not None:
+            cited = superseded_key_citations(paper_tex)
+        only = superseded_only_counts(results, data_report)
+    if only:
+        typed = typed_numbers(paper_tex)
+        for ob in obligations:
+            if ob.status != WITHHELD:
+                continue
+            printed = [value for value in ob.assert_values if _as_count(value) in only and _as_count(value) in typed]
+            ob.detail += "; typed in the manuscript all the same: " + (", ".join(printed) if printed else "none")
+    summary = summarize(obligations)
+    if cited is not None:
+        # How often the manuscript cites a superseded key through \val, a
+        # leak no typed number shows.
+        summary["superseded_key_citations"] = cited
+    return summary
+
+
+#: A citation's or a \val's argument: its words are keys, not numbers of the text.
+_KEYED_ARGUMENT = re.compile(
+    r"\\(?:[a-zA-Z]*cite[a-zA-Z]*|val|ref|eqref|autoref|cref|label|input|include)\*?(?:\[[^\]]*\])*\{[^{}]*\}"
+)
+_VAL_KEY = re.compile(r"\\val\{([^{}]+)\}")
+
+
+def typed_numbers(paper_tex: str) -> set:
+    """The whole numbers typed in a manuscript, outside citation (\\cite, \\parencite,
+    \\textcite ...), \\val and label arguments; "5\\,622" read as 5,622."""
+    stripped = _KEYED_ARGUMENT.sub(" ", paper_tex or "").replace("\\,", ",")
+    return {int(m.group(1).replace("{,}", "").replace(",", "")) for m in _TEXT_NUMBER.finditer(stripped)}
+
+
+def superseded_key_citations(paper_tex: str) -> int:
+    """How many \\val citations in a manuscript name a key the engine's population supersedes."""
+    from src.results_view import engine_superseded_key
+
+    return sum(1 for m in _VAL_KEY.finditer(paper_tex or "") if engine_superseded_key(m.group(1).strip()))

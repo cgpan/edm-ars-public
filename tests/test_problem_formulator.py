@@ -370,6 +370,26 @@ class TestValidateSpec:
 # ---------------------------------------------------------------------------
 
 
+def _calls_by_window(mock_get) -> dict[str, int]:
+    """HTTP calls grouped by the age-window year param (PHASE1I section 5.4 I32).
+
+    The shipped retrieval sends one request per age window per query, so the
+    retry tests assert each window's own request still exercises retry/backoff
+    and the total is windows x attempts.
+    """
+    groups: dict[str, int] = {}
+    for call in mock_get.call_args_list:
+        params = (call.kwargs or {}).get("params") or {}
+        key = str(params.get("year"))
+        groups[key] = groups.get(key, 0) + 1
+    return groups
+
+
+def _per_window(*items):
+    """A side_effect pattern repeated once per age window (4 windows)."""
+    return list(items) * 4
+
+
 class TestSearchSemanticScholar:
     """Tests for _search_semantic_scholar() and _run_single_s2_query() HTTP behavior.
 
@@ -468,12 +488,16 @@ class TestSearchSemanticScholar:
         mock_200 = MagicMock(status_code=200)
         mock_200.json.return_value = {"data": [{"paperId": "p1", "title": "T", "authors": [], "year": 2022, "abstract": ""}]}
 
-        with patch("requests.get", side_effect=[mock_429, mock_200]) as mock_get, \
+        with patch("requests.get", side_effect=_per_window(mock_429, mock_200)) as mock_get, \
              patch("time.sleep"):
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"]
-        assert mock_get.call_count == 2
+        # PHASE1I I32: every age window's own request retries once.
+        by_window = _calls_by_window(mock_get)
+        assert len(by_window) == 4, by_window
+        assert set(by_window.values()) == {2}, by_window
+        assert mock_get.call_count == 8
         assert any("retry" in e.get("message", "").lower() for e in agent.ctx.log)
 
     def test_retry_on_500_succeeds_on_third_attempt(self, tmp_path: Path) -> None:
@@ -483,12 +507,15 @@ class TestSearchSemanticScholar:
         mock_200 = MagicMock(status_code=200)
         mock_200.json.return_value = {"data": [{"paperId": "p2", "title": "T2", "authors": [], "year": 2023, "abstract": ""}]}
 
-        with patch("requests.get", side_effect=[mock_500, mock_503, mock_200]) as mock_get, \
+        with patch("requests.get", side_effect=_per_window(mock_500, mock_503, mock_200)) as mock_get, \
              patch("time.sleep"):
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"]
-        assert mock_get.call_count == 3
+        by_window = _calls_by_window(mock_get)
+        assert len(by_window) == 4, by_window
+        assert set(by_window.values()) == {3}, by_window
+        assert mock_get.call_count == 12
 
     def test_no_retry_on_400(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -499,7 +526,9 @@ class TestSearchSemanticScholar:
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"] == []
-        assert mock_get.call_count == 1
+        # One request per age window, no retry.
+        assert mock_get.call_count == 4
+        assert set(_calls_by_window(mock_get).values()) == {1}
 
     def test_no_retry_on_403(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -510,7 +539,9 @@ class TestSearchSemanticScholar:
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"] == []
-        assert mock_get.call_count == 1
+        # One request per age window, no retry.
+        assert mock_get.call_count == 4
+        assert set(_calls_by_window(mock_get).values()) == {1}
 
     def test_all_retries_exhausted(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -522,7 +553,11 @@ class TestSearchSemanticScholar:
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"] == []
-        assert mock_get.call_count == max_retries + 1
+        # Each of the four age windows exhausts its own retry budget.
+        by_window = _calls_by_window(mock_get)
+        assert len(by_window) == 4, by_window
+        assert set(by_window.values()) == {max_retries + 1}, by_window
+        assert mock_get.call_count == 4 * (max_retries + 1)
         # novelty_evidence describes zero-results condition
         assert "no results" in result["novelty_evidence"].lower()
         assert any("failed" in e.get("message", "").lower() for e in agent.ctx.log)
@@ -533,12 +568,15 @@ class TestSearchSemanticScholar:
         mock_200 = MagicMock(status_code=200)
         mock_200.json.return_value = {"data": [{"paperId": "p3", "title": "T3", "authors": [], "year": 2021, "abstract": ""}]}
 
-        with patch("requests.get", side_effect=[req_module.ConnectionError("down"), mock_200]) as mock_get, \
+        with patch("requests.get", side_effect=_per_window(req_module.ConnectionError("down"), mock_200)) as mock_get, \
              patch("time.sleep"):
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"]
-        assert mock_get.call_count == 2
+        by_window = _calls_by_window(mock_get)
+        assert len(by_window) == 4, by_window
+        assert set(by_window.values()) == {2}, by_window
+        assert mock_get.call_count == 8
 
     def test_retry_on_timeout_then_success(self, tmp_path: Path) -> None:
         import requests as req_module
@@ -546,12 +584,15 @@ class TestSearchSemanticScholar:
         mock_200 = MagicMock(status_code=200)
         mock_200.json.return_value = {"data": [{"paperId": "p4", "title": "T4", "authors": [], "year": 2020, "abstract": ""}]}
 
-        with patch("requests.get", side_effect=[req_module.Timeout("timed out"), mock_200]) as mock_get, \
+        with patch("requests.get", side_effect=_per_window(req_module.Timeout("timed out"), mock_200)) as mock_get, \
              patch("time.sleep"):
             result = agent._search_semantic_scholar("test")
 
         assert result["papers"]
-        assert mock_get.call_count == 2
+        by_window = _calls_by_window(mock_get)
+        assert len(by_window) == 4, by_window
+        assert set(by_window.values()) == {2}, by_window
+        assert mock_get.call_count == 8
 
     def test_backoff_delay_increases(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -566,11 +607,15 @@ class TestSearchSemanticScholar:
              patch("time.sleep", side_effect=lambda s: sleep_calls.append(s)):
             agent._search_semantic_scholar("test")
 
-        # sleep_calls[0] = initial request_delay_s (0.5s)
-        # sleep_calls[1] = retry 1: 1.0s, sleep_calls[2] = retry 2: 2.0s
-        assert len(sleep_calls) == 3
-        assert sleep_calls[1] == pytest.approx(1.0, rel=0.01)
-        assert sleep_calls[2] == pytest.approx(2.0, rel=0.01)
+        # PHASE1I I32: 1 query x 4 age windows = 4 request chains, each with
+        # 1 + max_retries = 3 attempts. Per window: one initial 0.5s delay and
+        # two retry backoffs (1.0s then 2.0s); one 1.0s inter-window pause
+        # separates consecutive windows (3 pauses). The backoff schedule is
+        # asserted per window, so retry behaviour is exercised four times.
+        assert len(sleep_calls) == 15
+        assert sleep_calls.count(0.5) == 4
+        assert sleep_calls.count(2.0) == 4
+        assert sleep_calls.count(1.0) == 7  # 4 retry backoffs + 3 inter-window pauses
 
 
 # ---------------------------------------------------------------------------
@@ -654,14 +699,20 @@ class TestMultiQuerySearchBehavior:
         m.json.return_value = {"data": papers}
         return m
 
-    def test_three_queries_each_produce_one_http_call(self, tmp_path: Path) -> None:
+    def test_three_queries_each_produce_one_http_call_per_age_window(
+        self, tmp_path: Path
+    ) -> None:
         agent = self._agent(tmp_path)
         agent._generate_search_queries = MagicMock(return_value=["q1", "q2", "q3"])
         mock_200 = self._make_mock_200([])
         with patch("requests.get", return_value=mock_200) as mock_get, \
              patch("time.sleep"):
             agent._search_semantic_scholar("test topic")
-        assert mock_get.call_count == 3
+        # PHASE1I I32: one request per query per age window (3 x 4).
+        by_window = _calls_by_window(mock_get)
+        assert len(by_window) == 4, by_window
+        assert set(by_window.values()) == {3}, by_window
+        assert mock_get.call_count == 12
 
     def test_duplicate_papers_deduped_by_paper_id(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -679,9 +730,12 @@ class TestMultiQuerySearchBehavior:
         agent._generate_search_queries = MagicMock(return_value=["q1", "q2"])
         papers_q1 = [{"paperId": "a1", "title": "Paper A", "authors": [], "year": 2022, "abstract": ""}]
         papers_q2 = [{"paperId": "b2", "title": "Paper B", "authors": [], "year": 2021, "abstract": ""}]
-        m1 = self._make_mock_200(papers_q1)
-        m2 = self._make_mock_200(papers_q2)
-        with patch("requests.get", side_effect=[m1, m2]), patch("time.sleep"):
+        responses = {"q1": self._make_mock_200(papers_q1), "q2": self._make_mock_200(papers_q2)}
+
+        def _by_query(url, **kwargs):
+            return responses[str((kwargs.get("params") or {}).get("query"))]
+
+        with patch("requests.get", side_effect=_by_query), patch("time.sleep"):
             result = agent._search_semantic_scholar("test")
         ids = {p["paperId"] for p in result["papers"]}
         assert "a1" in ids
@@ -692,9 +746,12 @@ class TestMultiQuerySearchBehavior:
         agent._generate_search_queries = MagicMock(return_value=["q1", "q2"])
         p_old = {"paperId": "old", "title": "Old Paper", "authors": [], "year": 2015, "abstract": ""}
         p_new = {"paperId": "new", "title": "New Paper", "authors": [], "year": 2023, "abstract": ""}
-        m1 = self._make_mock_200([p_old])
-        m2 = self._make_mock_200([p_new])
-        with patch("requests.get", side_effect=[m1, m2]), patch("time.sleep"):
+        responses = {"q1": self._make_mock_200([p_old]), "q2": self._make_mock_200([p_new])}
+
+        def _by_query(url, **kwargs):
+            return responses[str((kwargs.get("params") or {}).get("query"))]
+
+        with patch("requests.get", side_effect=_by_query), patch("time.sleep"):
             result = agent._search_semantic_scholar("test")
         years = [p["year"] for p in result["papers"]]
         assert years == sorted(years, reverse=True)
@@ -707,9 +764,11 @@ class TestMultiQuerySearchBehavior:
         with patch("requests.get", return_value=mock_200), \
              patch("time.sleep", side_effect=lambda s: sleep_calls.append(s)):
             agent._search_semantic_scholar("test")
-        # 1 initial delay (delay_s) per query + 2 inter-query 1.0s sleeps
-        inter_query_sleeps = [s for s in sleep_calls if abs(s - 1.0) < 0.01]
-        assert len(inter_query_sleeps) == 2
+        # PHASE1I I32: 3 queries x 4 age windows = 12 requests; each request
+        # sleeps its initial delay_s (0.5s) and the 1.0s inter-query pause runs
+        # between consecutive requests (11 pauses).
+        assert sleep_calls.count(0.5) == 12
+        assert sleep_calls.count(1.0) == 11
 
     def test_primary_query_stored_as_search_query(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -722,9 +781,15 @@ class TestMultiQuerySearchBehavior:
     def test_per_query_counts_logged(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
         agent._generate_search_queries = MagicMock(return_value=["q1", "q2"])
-        m1 = self._make_mock_200([{"paperId": "p1", "title": "T", "authors": [], "year": 2022, "abstract": ""}])
-        m2 = self._make_mock_200([])
-        with patch("requests.get", side_effect=[m1, m2]), patch("time.sleep"):
+        responses = {
+            "q1": self._make_mock_200([{"paperId": "p1", "title": "T", "authors": [], "year": 2022, "abstract": ""}]),
+            "q2": self._make_mock_200([]),
+        }
+
+        def _by_query(url, **kwargs):
+            return responses[str((kwargs.get("params") or {}).get("query"))]
+
+        with patch("requests.get", side_effect=_by_query), patch("time.sleep"):
             agent._search_semantic_scholar("test")
         log_msgs = [e.get("message", "") for e in agent.ctx.log]
         assert any("1/2" in m for m in log_msgs)
@@ -1194,7 +1259,10 @@ class TestArxivSearch:
             papers = agent._search_arxiv(["test query"], max_results_per_query=10)
 
         assert len(papers) == 2
-        assert papers[0]["paperId"] == "arxiv:2401.12345v1"
+        # Audit issue 9(c): the version suffix is dropped. 2401.12345v1 and
+        # 2401.12345v2 are one paper; keying on the versioned string put it
+        # in the pool twice and in the bibliography twice.
+        assert papers[0]["paperId"] == "arxiv:2401.12345"
         assert papers[0]["title"] == "Predicting Student Achievement with Machine Learning"
         assert papers[0]["year"] == 2024
         assert papers[0]["authors"] == ["Jane Smith", "John Doe"]
@@ -1212,7 +1280,12 @@ class TestArxivSearch:
 
         assert len(papers) == 2  # not 4
 
-    def test_handles_http_error_gracefully(self, tmp_path: Path) -> None:
+    def test_http_error_is_loud_not_silent(self, tmp_path: Path) -> None:
+        """Audit issue 9(b): a failed request used to be one log line.
+
+        The query returned [] and the pipeline carried on as though the
+        literature search had simply found nothing.
+        """
         agent = self._agent(tmp_path)
         mock_resp = MagicMock()
         mock_resp.status_code = 500
@@ -1221,14 +1294,17 @@ class TestArxivSearch:
             papers = agent._search_arxiv(["test query"], max_results_per_query=10)
 
         assert papers == []
+        assert any("arXiv" in e for e in agent.ctx.errors), agent.ctx.errors
+        assert any("FAILED" in m["message"] for m in agent.ctx.log)
 
-    def test_handles_network_error_gracefully(self, tmp_path: Path) -> None:
+    def test_network_error_is_loud_not_silent(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
 
         with patch("requests.get", side_effect=Exception("connection refused")):
             papers = agent._search_arxiv(["test query"], max_results_per_query=10)
 
         assert papers == []
+        assert any("arXiv" in e for e in agent.ctx.errors)
 
     def test_logs_results_count(self, tmp_path: Path) -> None:
         agent = self._agent(tmp_path)
@@ -1240,7 +1316,10 @@ class TestArxivSearch:
             agent._search_arxiv(["test query"], max_results_per_query=10)
 
         log_msgs = [e["message"] for e in agent.ctx.log]
-        assert any("arXiv query" in m and "2 results" in m for m in log_msgs)
+        assert any("arXiv query" in m and "new results" in m for m in log_msgs)
+        # The client's own counters are recorded too, so a rate-limit wait
+        # or a cache hit is visible after the fact.
+        assert any("arXiv client stats" in m for m in log_msgs)
 
 
 class TestSearchLiterature:

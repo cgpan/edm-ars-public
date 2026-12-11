@@ -8,8 +8,10 @@ levels:
   student: 23503
   school: 944
 multilevel_note: Public-use IDs for school linkage fields are suppressed in this extract (e.g., SCH_ID, X1NCESID, X2NCESID).
-  School-context variables are replicated at the student row level. Multilevel modeling and design-based variance estimation
-  require restricted-use identifiers or external design information.
+  School-context variables are replicated at the student row level. School identifiers are
+  suppressed, so multilevel modeling needs restricted-use linkage; design-based VARIANCE
+  does not, and the public-use BRR replicate weights support it (see survey_design), while
+  analyses that need true school membership must state that limitation.
 waves:
   base_year:
     year: 2009
@@ -42,10 +44,125 @@ temporal_order:
 - second_follow_up
 - update_panel
 - postsecondary_records
-sampling: Two-stage stratified design; this public-use CSV includes labeled values and many suppressed design identifiers.
-  Analyses should document weighting/cluster limitations explicitly.
-prefix_wave_mapping_note: Wave inference is prefix-based across X/S/P/A/C/M/N families; W* variables are weights and excluded
-  by Tier 3 rules.
+sampling: "Two-stage stratified design; this extract is the NCES public-use student file."
+survey_design:
+  weights:
+    available: true
+    variables:
+    - W1STUDENT
+    primary_weight: W1STUDENT
+    families: >-
+      25 main analysis weights are non-null in the extract (base year through
+      PETS-SR, e.g. W1STUDENT, W2STUDENT, W3STUDENT, W4STUDENT, W5PSTRANS,
+      W5PSRECORDS). Use the weight that matches the wave and sample the
+      reported quantity was measured on; W1STUDENT for base-year constructs.
+    reason: >-
+      CORRECTED IN PHASE 1D (F22). The tier-3 rules exclude W* variables from
+      the ANALYTIC PREDICTOR pool, not from the file: this public-use extract
+      carries the full complement of student analysis weights, all non-null
+      for 23,503 rows. Weighted points estimates are therefore computable when
+      the weight is carried into the analytic input. The previous statement
+      ("this extract carries no usable sampling weight") was false.
+    provenance:
+    - source: "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student codebook)"
+      url: "https://nces.ed.gov/pubs2015/2015036_student.pdf"
+      detail: >-
+        W1STUDENT001-W1STUDENT200 are documented as the W1 BRR student
+        analytic weights for replicates 1-200 (PDF pp. 988-1021); W1STUDENT is
+        the full-sample W1 student analytic weight.
+    - source: "NCES 2020-004, HSLS:09 Postsecondary Education Transcript Study and Student Financial Aid Records Collection Data File Documentation (August 2020)"
+      url: "https://nces.ed.gov/pubs2020/2020004.pdf"
+      detail: >-
+        Section 5.3.2 (PDF p. 63) creates 200 BRR weights for each PETS-SR
+        analysis weight. PDF p. 78 states BRR is the only variance-estimation
+        method supported for public-use users. PDF p. 79 gives
+        var(theta) = (1/200) * sum_a (theta_a - theta)^2 and states the method
+        does not need the analysis stratum or PSU identifiers (suppressed for
+        disclosure avoidance, footnote 15).
+    - source: "local extract header and values"
+      detail: >-
+        data/raw/hsls_17_student_pets_sr_v1_0.csv has 23,503 rows and 9,614
+        columns: 25 main analysis weights are non-null and 28 replicate-weight
+        families x 200 = 5,600 replicate columns are present and non-null;
+        STRAT_ID, SCH_ID, X1NCESID and psu are all -5 (suppressed).
+    verified_at: "Phase 1d, 2026-11-01 (external NCES codebook check plus local extract check)"
+  strata:
+    available: false
+    reason: STRAT_ID is suppressed in this extract (-5 for every row).
+  psu:
+    available: false
+    reason: psu is suppressed in this extract (-5 for every row).
+  row_key: STU_ID
+  replicate_weights:
+    available: true
+    type: BRR
+    n_replicates: 200
+    variance_formula: "var(theta) = (1/R) * sum_r (theta_r - theta)^2"
+    fay_k: 0.0
+    families:
+      base_year_student:
+        full_sample_weight: W1STUDENT
+        replicate_pattern: "W1STUDENT{001..200}"
+        first: W1STUDENT001
+        last: W1STUDENT200
+      first_follow_up_student:
+        full_sample_weight: W2STUDENT
+        replicate_pattern: "W2STUDENT{001..200}"
+      second_follow_up_student:
+        full_sample_weight: W3STUDENT
+        replicate_pattern: "W3STUDENT{001..200}"
+      update_panel_student:
+        full_sample_weight: W4STUDENT
+        replicate_pattern: "W4STUDENT{001..200}"
+      pets_sr:
+        full_sample_weight: W5PSTRANS
+        replicate_pattern: "W5PSTRANS{001..200}"
+    reason: >-
+      CORRECTED IN PHASE 1D (F22). The 200 BRR replicate weights are part of
+      this public-use extract; the previous claim that "the BRR
+      replicate-weight file is not part of this extract" was false. Replicate
+      weights make design-based variance estimable WITHOUT strata/PSU: those
+      identifiers are suppressed for disclosure avoidance, and NCES documents
+      BRR as the supported public-use variance method.
+    provenance_ref: survey_design.weights.provenance
+    extraction_note: >-
+      The analytic-input extractor carries the weight block's variables, so
+      W1STUDENT is copied into analytic_input.csv by default. The 200 replicate
+      columns are not copied by default; generated code that needs a BRR
+      variance loads them from the mounted raw file (RAW_DATA_PATH) with
+      pd.read_csv(usecols=...) and uses
+      analysis_helpers.weighted_mean_brr(values, weights, replicate_matrix).
+  cluster:
+    available: false
+    id_variable: null
+    reconstructed_by: reconstruct_school_ids
+    reconstructed_from: [X1SCHOOLCLI, X1COUPERTEA, X1COUPERCOU, X1COUPERPRI, X1CONTROL, X1LOCALE, X1REGION]
+    validated_against_ground_truth: false
+    reason: >-
+      SCH_ID and X1NCESID are suppressed. Analysis code may reconstruct
+      pseudo-school clusters from the seven school-context variables above
+      (about 948 clusters for 944 schools at the shipped tolerance), but the
+      reconstruction CANNOT be validated against true membership, so a cluster
+      count from it is an approximation and must be reported as one. For
+      design-based VARIANCE prefer the BRR replicate weights, which do not need
+      a cluster identifier at all.
+  weighted_estimand: >-
+    Population descriptive statistics or a weighted sensitivity check when the
+    analysis weight and BRR replicate weights are used; otherwise the
+    analytic-sample unweighted estimand.
+  default_stance: >-
+    Analytic-sample unweighted remains the default. Weighted descriptive
+    statistics are supported when the analysis weight matching the outcome wave
+    is carried into the analysis; design-based intervals use the 200 BRR
+    replicate weights (analysis_helpers.weighted_mean_brr). A prediction paper
+    may add a weighted sensitivity check
+    (analysis_helpers.weighted_prediction_metrics) but must keep the primary
+    estimand as the analytic-sample one unless the spec declares otherwise.
+prefix_wave_mapping_note: >-
+  Wave inference is prefix-based across X/S/P/A/C/M/N families. W* variables are
+  design variables and are excluded from the ANALYTIC PREDICTOR pool by the Tier 3
+  rules; they are exposed for weighting and variance estimation in survey_design
+  and must never be used as predictors.
 tier3_exclusion_rules:
   prefix_patterns:
   - ^W[0-9]
@@ -84,6 +201,9 @@ tier3_exclusion_rules:
   - interviewer_variable
   - logical_inference_flag
 tier: 1
+seed_queries:
+  - high school dropout prediction self-efficacy
+  - non-cognitive factors dropout longitudinal survey
 variables:
   outcomes:
   - name: X2TXMTSCOR
@@ -165,6 +285,7 @@ variables:
     - '1'
     wave: update_panel
     derived: true
+    recipe: dropout_from_hscompstat
     derivation: 'From X4HSCOMPSTAT labels: ''No HS credential'' -> 1, ''Diploma''/''GED, other HS equivalency, or certificate
       of attendance'' -> 0, ''Unit non-response'' -> NA.'
     note: Derived from X4HSCOMPSTAT using observed labels in this CSV extract.
@@ -180,6 +301,13 @@ variables:
       '0': 'No'
       '1': 'Yes'
       '-8': Unit non-response
+    codebook:
+      document: 'HSLS:09 second follow-up (2016 update) public-use ECB, as recorded in this registry entry'
+      url: https://nces.ed.gov/surveys/hsls09/
+      variable: X4EVRATNDCLG
+      codes: {'0': 'No', '1': 'Yes', '-8': 'Unit non-response'}
+      note: 'Extract frequencies Yes = 13,054 (55.54%), No = 4,281
+        (18.21%), Unit non-response = 6,168 (26.24%)'
     note: CSV stores labeled values (Yes/No/Unit non-response).
   - name: X4EVR2YPUB
     label: X4 Ever attended 2-year public institution after high school
@@ -364,6 +492,22 @@ variables:
     range:
     - 0.0
     - 4.0
+  - name: four_year_first_ps_hsls_derived
+    label: First postsecondary institution is a 4-year institution (derived)
+    type: binary
+    wave: update_panel
+    derived: true
+    recipe: four_year_first_ps_hsls_derived
+    source_columns: [X4PS1LEVEL]
+    categories: ['0', '1']
+    codebook:
+      document: 'HSLS:09 second follow-up (2016 update) public-use student ECB (the 2015-036 base-year/transcript student ECB does not carry X4 variables; the second-follow-up ECB is not in the local cache, so the position is not verified locally)'
+      url: https://nces.ed.gov/surveys/hsls09/
+      variable: X4PS1LEVEL
+      position: n/a (not verified locally)
+      local_extract: n/a
+      note: '1 when X4PS1LEVEL = 4-year; 0 for 2-year, Less than 2-year and Item legitimate skip/NA (never attended); Unit non-response and Missing are NA'
+    note: 'Derived outcome; Item legitimate skip/NA is a valid never-attended code, not a sentinel.'
   predictors:
     demographic:
     - name: X1SEX
@@ -378,6 +522,13 @@ variables:
         '1': Male
         '2': Female
         '-9': Missing
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1SEX
+        position: 253-254
+        local_extract: work/external/cache/nces/2015036_student.txt:230
+        note: '1 Male, 2 Female, -9 Missing'
       protected_attribute: true
     - name: X1RACE
       label: X1 Student's race/ethnicity-composite
@@ -403,6 +554,14 @@ variables:
         '7': Native Hawaiian/Pacific Islander, non-Hispanic
         '8': White, non-Hispanic
         '-9': Missing
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1RACE
+        position: 255-256
+        local_extract: work/external/cache/nces/2015036_student.txt:247
+        derivation: 'race/ethnicity composite of the six dichotomous composites X1HISPANIC, X1WHITE, X1BLACK, X1ASIAN, X1PACISLE and X1AMINDIAN; codes 1-8; -9 missing'
+        note: 'Codebook frequencies: 1 = 165, 2 = 1,952, 3 = 2,450, 4 = 422, 5 = 3,375, 6 = 1,941, 7 = 110, 8 = 17,006'
       protected_attribute: true
     - name: X1HISPANIC
       label: X1 Student is Hispanic/Latino/Latina-composite
@@ -454,6 +613,14 @@ variables:
       pct_missing: 100.0
       codebook_codes:
         '-5': Data suppressed
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1NATIVELANG
+        position: 273-274
+        local_extract: work/external/cache/nces/2015036_student.txt:398
+        note: 'Variable suppressed with -5 values on the public use file (23,503 of 23,503 rows are Data suppressed); not usable in analysis'
+      note: 'Suppressed in the public-use file; do not use for subgroup analysis.'
     - name: X1DUALLANG
       label: X1 Student dual-first language indicator
       type: categorical
@@ -477,6 +644,14 @@ variables:
       range:
       - -1.9302
       - 2.8807
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1SES
+        position: 450-456
+        local_extract: work/external/cache/nces/2015036_student.txt:1487
+        derivation: 'composite of parents/guardians education (X1PAR1EDU, X1PAR2EDU), occupation (X1PAR1OCC2, X1PAR2OCC2) and family income (X1FAMINCOME); five imputations averaged when the parent questionnaire is missing; -8 unit non-response'
+        note: 'Codebook frequencies: C -1.9302 - 2.8807 = 21,444, -8 = 2,059; valid negative standardised values exist (e.g. -1.93), so exact -8/-9 codes only are sentinels'
       protected_attribute: true
     - name: X1SES_U
       label: X1 Socio-economic status composite derived with locale (urbanicity)
@@ -596,6 +771,31 @@ variables:
         '1': Below 185% poverty threshold
         '-8': Unit non-response
         '-9': Missing
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1POVERTY185
+        position: 448-449
+        local_extract: work/external/cache/nces/2015036_student.txt:1509
+        derivation: 'whether the family was at/above or below 185% of the 2008 Census poverty threshold, using family income and household size; -8 unit non-response, -9 missing'
+        note: 'Codebook frequencies: 0 = 11,175, 1 = 5,558, -8 = 6,715, -9 = 55'
+      note: '0 = at or above 185% of the poverty threshold; 1 = below it.'
+    - name: poverty_below_185_derived
+      label: Family income below 185% of the poverty threshold (derived)
+      type: binary
+      wave: base_year
+      derived: true
+      recipe: poverty_below_185_derived
+      source_columns: [X1POVERTY185]
+      categories: ['0', '1']
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1POVERTY185
+        position: 448-449
+        local_extract: work/external/cache/nces/2015036_student.txt:1509
+        note: '1 = below 185% of the poverty threshold; 0 = at or above; Unit non-response and Missing are NA'
+      note: 'Derived poverty indicator.'
     family:
     - name: X1PARRESP
       label: X1 Whether parent questionnaire respondent is Parent 1
@@ -673,6 +873,31 @@ variables:
         '7': Ph.D/M.D/Law/other high lvl prof degree
         '-8': Unit non-response
         '-9': Missing
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1PAREDU
+        position: 392-393
+        local_extract: work/external/cache/nces/2015036_student.txt:959
+        derivation: 'X1PAREDU is constructed from X1PAR1EDU and X1PAR2EDU
+          (highest education achieved by either parent living in the home);
+          imputed input variables; -8 unit non-response, -9 missing'
+      note: 'Grouping source: first_gen_derived recode.'
+    - name: first_gen_derived
+      label: First-generation student (derived from X1PAREDU)
+      type: binary
+      wave: base_year
+      derived: true
+      recipe: first_gen_derived
+      source_columns: [X1PAREDU]
+      codebook:
+        document: 'NCES 2015-036 student ECB'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1PAREDU
+        position: 392-393
+        local_extract: work/external/cache/nces/2015036_student.txt:959
+      note: "Grouping: 1 no parent with a bachelor's degree,
+        0 at least one parent with a bachelor's degree."
     - name: X1PARPATTERN
       label: X1 P1-P2 relationship pattern
       type: categorical
@@ -793,6 +1018,14 @@ variables:
       range:
       - 24.018
       - 82.1876
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1TXMTSCOR
+        position: 304-310
+        local_extract: work/external/cache/nces/2015036_student.txt:443
+        derivation: 'standardized T-score transformation of the IRT theta estimate for the fall 2009 mathematics assessment (mean 50, SD 10)'
+        note: 'Codebook frequencies: C 24.018 - 82.1876 = 21,444, -8 unit non-response = 2,059; -8 is the only missing code'
       note: Baseline standardized math score (T-score) preferred for prediction baselines.
     - name: X1TXMQUINT
       label: X1 Mathematics quintile score
@@ -849,6 +1082,15 @@ variables:
       range:
       - -1.57
       - 2.15
+      codebook:
+        document: 'NCES 2015-036 student ECB'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1SCIID
+        position: 488-492
+        local_extract: work/external/cache/nces/2015036_student.txt:1576
+        composite_inputs: [S1SPERSON1, S1SPERSON2]
+        derivation: 'principal components factor analysis weighted by W1STUDENT,
+          standardised mean 0 / SD 1; alpha .65'
     - name: X1SCIEFF
       label: X1 Scale of student's science self-efficacy
       type: continuous
@@ -857,6 +1099,17 @@ variables:
       range:
       - -2.91
       - 1.83
+      codebook:
+        document: 'NCES 2015-036 student ECB'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1SCIEFF
+        position: 498-502
+        local_extract: work/external/cache/nces/2015036_student.txt:1617
+        composite_inputs: [S1STESTS, S1STEXTBOOK, S1SSKILLS, S1SASSEXCL]
+        missing_codes: [-7, -8, -9]
+        derivation: 'principal components factor analysis weighted by W1STUDENT,
+          standardised mean 0 / SD 1; alpha .65; -7 if not taking a fall 2009
+          science class; valid n = 17,264'
     - name: X1SCIINT
       label: X1 Scale of student's interest in fall 2009 science course
       type: continuous
@@ -1180,7 +1433,68 @@ variables:
       range:
       - 0.0
       - 4.0
+      codebook:
+        document: 'NCES 2015-036 student ECB'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X3TCREDAPSCI
+        position: 1408-1413
+        local_extract: work/external/cache/nces/2015036_student.txt:6421
+        missing_codes: [-8, -9]
+        derivation: 'total Carnegie credits in AP/IB science courses (SCED codes
+          03056, 03057, 03106, 03107, 03155, 03156, 03157, 03160, 03163, 03164,
+          03165, 03166, 03206, 03207, 03208) weighted by T3SCRED with T3SGRLEV
+          >= 4, rounded to .001; codebook frequencies 0 = 18,572 (79.02%),
+          C 0.5-4 = 3,356 (14.28%), -8 = 1,575 (6.70%)'
+      note: 'Treatment source: apsci_credit_any_derived = > 0.'
       temporal_warning: Later-wave predictor; do not use to predict earlier-wave outcomes.
+    - name: X3TCREDCOMPSCI
+      label: 'X3 Credits earned in: computer/information sciences'
+      type: continuous
+      wave: second_follow_up
+      pct_missing: 6.7
+      range:
+      - 0.0
+      - 5.0
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X3TCREDCOMPSCI
+        position: 1536-1541
+        local_extract: work/external/cache/nces/2015036_student.txt:7033
+        missing_codes: [-8, -9]
+        derivation: 'total Carnegie credits in Computer and Information Sciences (first two digits of the SCED code = 10), weighted by T3SCRED with T3SGRLEV >= 4, rounded to .001; codebook frequencies 0 = 11,564 (49.20%), C 0.5-5 = 10,364 (44.10%), -8 = 1,575 (6.70%); no -9 in this extract'
+      note: 'Computer-science course-taking; sparse values recoded to similar values on the public-use file.'
+      temporal_warning: Later-wave predictor; do not use to predict earlier-wave outcomes.
+    - name: compsci_credit_any_derived
+      label: Any computer/information-science credit (derived)
+      type: binary
+      wave: second_follow_up
+      derived: true
+      recipe: compsci_credit_any_derived
+      source_columns: [X3TCREDCOMPSCI]
+      categories: ['0', '1']
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X3TCREDCOMPSCI
+        position: 1536-1541
+        local_extract: work/external/cache/nces/2015036_student.txt:7033
+        note: '1 when X3TCREDCOMPSCI > 0, 0 when exactly zero, NA for -8/-9'
+      note: 'Derived computer-science credit indicator.'
+    - name: apsci_credit_any_derived
+      label: Any AP/IB science credit (derived)
+      type: binary
+      wave: second_follow_up
+      derived: true
+      recipe: apsci_credit_any_derived
+      source_columns: [X3TCREDAPSCI]
+      codebook:
+        document: 'NCES 2015-036 student ECB'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X3TCREDAPSCI
+        position: 1408-1413
+        local_extract: work/external/cache/nces/2015036_student.txt:6421
+      note: 'Treatment: 1 any AP/IB science credit (> 0), 0 exactly zero.'
     - name: X3THISCI
       label: X3 Highest level science course taken
       type: categorical
@@ -1218,6 +1532,31 @@ variables:
         '2': Suburb
         '3': Town
         '4': Rural
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1LOCALE
+        position: 660-661
+        local_extract: work/external/cache/nces/2015036_student.txt:2243
+        derivation: 'base-year school locale from CCD 2005-2006 and PSS 2005-2006, replicated on the student file; 1 City, 2 Suburb, 3 Town, 4 Rural'
+        note: 'Codebook frequencies: 1 City = 6,689, 2 Suburb = 8,467, 3 Town = 2,788, 4 Rural = 5,559; no missing codes'
+      note: 'School-level variable replicated on student rows; 1 City, 2 Suburb, 3 Town, 4 Rural.'
+    - name: locale_city_rural_derived
+      label: School locale city vs rural (derived)
+      type: binary
+      wave: base_year
+      derived: true
+      recipe: locale_city_rural_derived
+      source_columns: [X1LOCALE]
+      categories: ['0', '1']
+      codebook:
+        document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+        url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+        variable: X1LOCALE
+        position: 660-661
+        local_extract: work/external/cache/nces/2015036_student.txt:2243
+        note: '1 = City; 0 = Rural; Suburb and Town are excluded from the city-vs-rural contrast and are NA in this derived variable'
+      note: 'City-vs-rural contrast variable; Suburb and Town are contrast exclusions, not missing data.'
     - name: X1REGION
       label: X1 School geographic region
       type: categorical
@@ -1482,6 +1821,14 @@ variables:
         '-7': Item legitimate skip/NA
         '-8': Unit non-response
         '-9': Missing
+      codebook:
+        document: 'HSLS:09 second follow-up (2016 update) public-use student ECB (the 2015-036 base-year/transcript student ECB does not carry X4 variables; the second-follow-up ECB is not in the local cache, so the position is not verified locally)'
+        url: https://nces.ed.gov/surveys/hsls09/
+        variable: X4PS1LEVEL
+        position: n/a (not verified locally)
+        local_extract: n/a
+        note: 'Label values observed in the extract: 4-year, 2-year, Less than 2-year, Item legitimate skip/NA, Unit non-response, Missing; -7 marks never attended a postsecondary institution'
+      note: 'Level of the first postsecondary institution; -7 means never attended.'
       temporal_warning: Later-wave predictor; do not use to predict earlier-wave outcomes.
     - name: X4PS1CTRL
       label: X4 First postsecondary institution control
@@ -1854,19 +2201,264 @@ item_banks:
   # marked reverse: true must be recoded (5 - x) BEFORE modeling.
   math_identity:
     items: [S1MPERSON1, S1MPERSON2]
+    item_labels: {S1MPERSON1: "I see myself as a math person", S1MPERSON2: "Others see me as a math person"}
     response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
     note: 2 items - too few for a standalone CFA factor; use in 2-factor models only.
   math_self_efficacy:
     items: [S1MTESTS, S1MTEXTBOOK, S1MSKILLS, S1MASSEXCL]
+    item_labels: {S1MTESTS: "confidence in doing an excellent job on tests", S1MTEXTBOOK: "confidence in understanding the most complex material in textbooks", S1MSKILLS: "confidence in understanding the most complex material the teacher presents", S1MASSEXCL: "confidence in doing an excellent job on assignments"}
     response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
     composite: X1MTHEFF
     pct_missing_approx: 19.0   # incl. legitimate skips (not enrolled in fall math)
   math_utility:
     items: [S1MUSELIFE, S1MUSECLG, S1MUSEJOB]
+    item_labels: {S1MUSELIFE: "mathematics is useful in everyday life", S1MUSECLG: "mathematics is useful for what the student wants to do after high school", S1MUSEJOB: "mathematics is useful for the student's future job"}
     response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
     composite: X1MTHUTI
   math_interest:
     items: [S1MENJOYING, S1MWASTE, S1MBORING]
+    item_labels: {S1MENJOYING: "I enjoy doing math", S1MWASTE: "math is a waste of time (reverse-coded)", S1MBORING: "math is boring (reverse-coded)"}
     reverse: [S1MWASTE, S1MBORING]
     response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
     composite: X1MTHINT
+  # Composite inputs are cited in the NCES 2015-036 student ECB (local
+  # text extract line numbers recorded).
+  science_self_efficacy:
+    items: [S1STESTS, S1STEXTBOOK, S1SSKILLS, S1SASSEXCL]
+    response_codes: [1, 2, 3, 4]
+    response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
+    composite: X1SCIEFF
+    pct_missing_approx: 26.58   # incl. legitimate skips (not enrolled in fall science)
+    item_labels:
+      S1STESTS: Confident can do excellent job on science tests
+      S1STEXTBOOK: Certain can understand difficult science textbook material
+      S1SSKILLS: Certain can master skills taught in science course
+      S1SASSEXCL: Confident can do excellent job on science assignments
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variables:
+        S1STESTS: {position: 2317-2318, local_line: 11139, label: 'S1 D08A 9th grader confident can do excellent job on fall 2009 science tests'}
+        S1STEXTBOOK: {position: 2319-2320, local_line: 11169, label: 'S1 D08B 9th grader certain can understand fall 2009 science textbook'}
+        S1SSKILLS: {position: 2321-2322, local_line: 11169, label: 'S1 D08C 9th grader certain can master skills in fall 2009 science course'}
+        S1SASSEXCL: {position: 2323-2324, local_line: 11200, label: 'S1 D08D 9th grader confident can do excellent job on fall 09 science assignments'}
+      composite_definition: 'X1SCIEFF (student ECB, local_line 1617): "The inputs to this scale were S1STESTS, S1STEXTBOOK, S1SSKILLS, and S1SASSEXCL"; principal components factor analysis weighted by W1STUDENT, standardised mean 0 / SD 1, alpha .65, -7 for no fall science class, valid n = 17,264'
+    note: 'Science self-efficacy items. Legitimate skip -7 (n=3,610) means not
+      enrolled in a fall 2009 science course; the analytic population is that enrolled group.'
+  science_identity:
+    items: [S1SPERSON1, S1SPERSON2]
+    response_codes: [1, 2, 3, 4]
+    response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
+    composite: X1SCIID
+    item_labels:
+      S1SPERSON1: Sees self as a science person
+      S1SPERSON2: Others see me as a science person
+    codebook:
+      document: 'NCES 2015-036 student ECB'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variables:
+        S1SPERSON1: {position: 2233-2234, local_line: 10373, label: 'S1 D01A 9th grader sees himself/herself as a science person'}
+        S1SPERSON2: {position: 2235-2236, local_line: 10394, label: 'S1 D01B Others see 9th grader as a science person'}
+      composite_definition: 'X1SCIID (student ECB, local_line 1576): inputs S1SPERSON1 and S1SPERSON2; valid n = 21,109'
+    note: 2 items - too few for a standalone CFA factor; use only inside a
+      two-factor model (same rule as math_identity).
+  science_interest:
+    items: [S1SENJOYING, S1SWASTE, S1SBORING]
+    response_codes: [1, 2, 3, 4]
+    response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
+    reverse: [S1SWASTE, S1SBORING]
+    composite: X1SCIINT
+    item_labels:
+      S1SENJOYING: Enjoying the fall 2009 science course very much
+      S1SWASTE: Science course is a waste of time (reverse-coded)
+      S1SBORING: Science course is boring (reverse-coded)
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variables:
+        S1SENJOYING: {position: 2305-2306, local_line: 11037, label: 'S1 D06A 9th grader is enjoying fall 2009 science course very much'}
+        S1SWASTE: {position: 2307-2308, local_line: 11079, label: 'S1 D06B 9th grader thinks fall 2009 science course is a waste of time'}
+        S1SBORING: {position: 2309-2310, local_line: 11079, label: 'S1 D06C 9th grader thinks fall 2009 science course is boring'}
+      composite_definition: 'X1SCIINT (student ECB, local_line 1639): "The inputs to this scale were S1SENJOYING, S1SWASTE, S1SBORING, S1FAVSUBJ, S1LEASTSUBJ, and S1SENJOYS"; the three D06 items are the course-interest core of the scale; -7 for no fall science class'
+    note: 'Three four-category course-interest items; S1SWASTE and S1SBORING are reverse-keyed; legitimate skip -7 means not enrolled in a fall 2009 science course.'
+  science_utility:
+    items: [S1SUSELIFE, S1SUSECLG, S1SUSEJOB]
+    response_codes: [1, 2, 3, 4]
+    response_labels: {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1}
+    composite: X1SCIUTI
+    item_labels:
+      S1SUSELIFE: Science learned in the course is useful for everyday life
+      S1SUSECLG: Science learned in the course will be useful for college
+      S1SUSEJOB: Science learned in the course will be useful for a future career
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variables:
+        S1SUSELIFE: {position: 2311-2312, local_line: 11109, label: 'S1 D07A 9th grader thinks fall 2009 science course is useful for everyday life'}
+        S1SUSECLG: {position: 2313-2314, local_line: 11109, label: 'S1 D07B 9th grader thinks fall 2009 science course will be useful for college'}
+        S1SUSEJOB: {position: 2315-2316, local_line: 11139, label: 'S1 D07C 9th grader thinks fall 2009 science course is useful for future career'}
+      composite_definition: 'X1SCIUTI (student ECB, local_line 1596): inputs S1SUSELIFE, S1SUSECLG and S1SUSEJOB; principal components factor analysis weighted by W1STUDENT, standardised mean 0 / SD 1, alpha .65, -7 for no fall science class'
+    note: 'Three four-category science-utility items; legitimate skip -7 means not enrolled in a fall 2009 science course.'
+
+# Derived-variable recipes (schema: work/phase1g_derived_variable_schema.md).
+# Kinds: threshold | recode.
+derived_variables:
+  apsci_credit_any_derived:
+    type: binary
+    source_columns: [X3TCREDAPSCI]
+    recipe:
+      version: 1
+      kind: threshold
+      operator: gt
+      value: 0
+      sentinels: [-8, -9]
+      output_labels:
+        '0': No AP/IB science credit
+        '1': Any AP/IB science credit
+      missing_rule: NA when X3TCREDAPSCI is NA or a sentinel
+    codebook:
+      document: 'NCES 2015-036 student ECB'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variable: X3TCREDAPSCI
+      position: 1408-1413
+      local_line: 6421
+      derivation: 'total Carnegie credits in AP/IB science courses (SCED codes
+        03056, 03057, 03106, 03107, 03155, 03156, 03157, 03160, 03163, 03164,
+        03165, 03166, 03206, 03207, 03208) weighted by T3SCRED with T3SGRLEV
+        >= 4; rounded to .001; valid values 0 and 0.5-4'
+  # Phase 1h section 3 (J5): the dev-B treatment. Additive entry; no variable,
+  # item bank, derived variable, response label or codebook block the five
+  # HO-3 specs reference is touched.
+  apmth_credit_any_derived:
+    type: binary
+    source_columns: [X3TCREDAPMTH]
+    recipe:
+      version: 1
+      kind: threshold
+      operator: gt
+      value: 0
+      sentinels: [-8, -9]
+      output_labels:
+        '0': No AP/IB mathematics credit
+        '1': Any AP/IB mathematics credit
+      missing_rule: NA when X3TCREDAPMTH is NA or a sentinel
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variable: X3TCREDAPMTH
+      position: n/a (not verified locally in this checkout)
+      derivation: 'total Carnegie credits in AP/IB mathematics courses weighted
+        by T3SCRED with T3SGRLEV >= 4, rounded to .001; valid values 0 and
+        0.5-3; -8/-9 are missing'
+      note: 'AP/IB mathematics credit count (range 0-3 in the extract); the >0
+        threshold is the dev-B binary treatment.'
+  first_gen_derived:
+    type: binary
+    source_columns: [X1PAREDU]
+    recipe:
+      version: 1
+      kind: recode
+      input_values:
+        'Less than high school': 1
+        'High school diploma or GED': 1
+        "Associate's degree": 1
+        "Bachelor's degree": 0
+        "Master's degree": 0
+        'Ph.D/M.D/Law/other high lvl prof degree': 0
+      sentinels: ['Unit non-response', 'Missing', '-8', '-9']
+      output_labels:
+        '0': At least one parent with a bachelor's degree
+        '1': No parent with a bachelor's degree
+      missing_rule: NA when X1PAREDU is NA or a sentinel
+    codebook:
+      document: 'NCES 2015-036 student ECB'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variable: X1PAREDU
+      position: 392-393
+      local_line: 959
+      derivation: 'X1PAREDU is constructed from X1PAR1EDU and X1PAR2EDU
+        (highest education achieved by either parent living in the home)'
+  compsci_credit_any_derived:
+    type: binary
+    source_columns: [X3TCREDCOMPSCI]
+    recipe:
+      version: 1
+      kind: threshold
+      operator: gt
+      value: 0
+      sentinels: [-8, -9]
+      output_labels:
+        '0': No computer/information-science credit
+        '1': Any computer/information-science credit
+      missing_rule: NA when X3TCREDCOMPSCI is NA or a sentinel
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variable: X3TCREDCOMPSCI
+      position: 1536-1541
+      local_line: 7033
+      derivation: 'total Carnegie credits in Computer and Information Sciences (SCED code 10), weighted by T3SCRED with T3SGRLEV >= 4; rounded to .001; valid values 0 and 0.5-5'
+  four_year_first_ps_hsls_derived:
+    type: binary
+    source_columns: [X4PS1LEVEL]
+    recipe:
+      version: 1
+      kind: recode
+      input_values:
+        '4-year': 1
+        '2-year': 0
+        'Less than 2-year': 0
+        'Item legitimate skip/NA': 0
+      sentinels: ['Unit non-response', 'Missing']
+      output_labels:
+        '0': Not a 4-year institution or never attended
+        '1': 4-year institution
+      missing_rule: NA when X4PS1LEVEL is NA, Unit non-response or Missing
+    codebook:
+      document: 'HSLS:09 second follow-up (2016 update) public-use student ECB (the position is not verified locally: the second-follow-up ECB is not in the local cache)'
+      url: https://nces.ed.gov/surveys/hsls09/
+      variable: X4PS1LEVEL
+      position: n/a (not verified locally)
+      local_line: n/a
+      derivation: 'level of the first-attended postsecondary institution; Item legitimate skip/NA marks never attended and is a valid code'
+  locale_city_rural_derived:
+    type: binary
+    source_columns: [X1LOCALE]
+    recipe:
+      version: 1
+      kind: recode
+      input_values: {'City': 1, 'Rural': 0}
+      sentinels: ['Suburb', 'Town']
+      output_labels:
+        '0': Rural
+        '1': City
+      missing_rule: NA when X1LOCALE is NA, Suburb or Town (contrast exclusion, not missing data)
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variable: X1LOCALE
+      position: 660-661
+      local_line: 2243
+      derivation: '1 = City (code 1); 0 = Rural (code 4); Suburb (code 2) and Town (code 3) are excluded from the city-vs-rural contrast'
+  poverty_below_185_derived:
+    type: binary
+    source_columns: [X1POVERTY185]
+    recipe:
+      version: 1
+      kind: recode
+      input_values:
+        'At or above 185% poverty threshold': 0
+        'Below 185% poverty threshold': 1
+      sentinels: ['Unit non-response', 'Missing']
+      output_labels:
+        '0': At or above 185% of the poverty threshold
+        '1': Below 185% of the poverty threshold
+      missing_rule: NA when X1POVERTY185 is NA, Unit non-response or Missing
+    codebook:
+      document: 'NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)'
+      url: https://nces.ed.gov/pubs2015/2015036_student.pdf
+      variable: X1POVERTY185
+      position: 448-449
+      local_line: 1509
+      derivation: '1 = below 185% of the 2008 Census poverty threshold; 0 = at or above'
+

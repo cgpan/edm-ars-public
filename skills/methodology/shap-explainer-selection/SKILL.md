@@ -77,6 +77,25 @@ shap_figs = analysis_helpers.save_shap_plots(shap_vals, X_shap, output_dir)
 pdp_figs = analysis_helpers.save_pdp_plots(
     best_model, train_X, top_feat_names, output_dir
 )
+
+# 5. The attribution figure note must disclose BOTH numbers it draws:
+#    n = shap_sample_n = the rows the SHAP values were actually computed on
+#    (after any cap/subsample, e.g. 1,000), and
+#    partition_n = the size of the plotted test partition (3,477 for the
+#    round-1 paired cell). Record results["shap_sample_n"] BEFORE the figure
+#    call; partition_n must come from len(test_y) / data_report["n_test"],
+#    never from len(test_predictions) and never from the analytic n. The
+#    round-1 page check failed the paired figure because its sidecar
+#    recorded n = 1,000 and no partition_n (a "display_number_conflict" with
+#    results.calibration.n = 3,477).
+results["shap_sample_n"] = int(len(X_shap))
+plot_helpers.attribution_plot(
+    top_features, output_dir, id="pred_fig3_attribution",
+    model=best_model_name, estimand="feature_attribution",
+    sample="held-out test split", partition="test",
+    n=results["shap_sample_n"],        # rows the attribution was computed on
+    partition_n=len(test_y),           # plotted test partition size
+)
 ```
 
 Do **not** call `explainer.shap_values()` directly and do **not** call
@@ -108,6 +127,48 @@ The Critic must verify:
    warning is present and `shap_skipped: true` is set.
 
 Each violation is a major issue.
+
+## Phase 1d: certified SHAP handling and the failure rule (F23)
+
+### The (n, p, 2) return shape
+
+In the pinned sandbox (shap 0.46.0, scikit-learn 1.5.2) `TreeExplainer` on a
+binary scikit-learn forest returns an ndarray of shape `(n, p, 2)` — class 0
+and class 1 attributions on the last axis. Older shap returned a list of two
+arrays; XGBoost and linear explainers differ again. `safe_shap_values` now
+normalises ALL of these to the positive-class `(n, p)` matrix and raises a
+clear error on a multiclass 3-D array instead of returning it.
+
+Generated code MUST call the helper:
+
+```python
+shap_vals = analysis_helpers.safe_shap_values(explainer, X_shap)
+# always 2-D (n_samples, n_features); downstream mean/argsort/index is safe
+```
+
+Never call `explainer.shap_values(...)` directly, never index class 1 by
+hand, and never assume the return shape. The methods checker reports
+`SHAP_ARRAY_SHAPE_UNHANDLED` when a raw call is present or when the copied
+helper in the run directory lacks the 3-D branch.
+
+### When SHAP fails: classified retry, then drop
+
+1. Classify the failure (missing explainer for the model, array shape,
+   timeout).
+2. Retry once with the fix that matches the class: use the certified helper,
+   correct explainer family per the table above, sample cap for
+   KernelExplainer.
+3. If it still fails, DROP the interpretability secondary analysis:
+   - one sentence in Methods: "The feature-attribution analysis did not
+     complete and is not reported.";
+   - a note in `results.warnings` and the review packet;
+   - nothing in Limitations. It must never become "the most consequential
+     limitation". F23: that exact sentence turned a software bug into the
+     paper's headline limitation and cost the study its interpretability
+     contribution.
+
+If SHAP is absent because every model failed the quality gate, the existing
+rule stands: `shap_skipped: true` plus the warning.
 
 ## Source provenance
 

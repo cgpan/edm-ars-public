@@ -11,3 +11,15 @@ scipy==1.14.1
 joblib==1.4.2
 threadpoolctl==3.5.0
 imbalanced-learn==0.12.4
+statsmodels==0.14.4
+networkx==3.4.2
+# Phase 1f §3 (H7). The causal stack the declared analyses import:
+#   dowhy   -> G5 sensitivity refuters (random_common_cause, placebo_treatment_refuter)
+#   econml  -> M5 causal forest (CausalForestDML)
+# r3 shipped neither: twelve causal/ITR cells recorded "No module named 'dowhy'".
+# Both pinned and resolved against the existing pins (numpy 1.26.4,
+# pandas 2.2.3, scikit-learn 1.5.2); the resolution moved no existing pin.
+# The resolved versions and the pip dry-run report are recorded in
+# runs/phase1f_r4_versions.json.
+dowhy==0.13
+econml==0.16.0

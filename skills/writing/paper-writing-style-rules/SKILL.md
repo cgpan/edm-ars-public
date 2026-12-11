@@ -67,7 +67,7 @@ author-year citations.
 ## LaTeX font-declaration rule
 
 Declarations like `\small`, `\footnotesize`, `\large`, `\itshape` are
-*declarations*, not commands that take arguments. The declaration must
+*declarations*; they are never commands that take arguments. The declaration must
 be **inside** the group it scopes:
 
 - CORRECT: `{\small text}` or `\noindent{\small text}`

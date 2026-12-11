@@ -247,7 +247,9 @@ class TestEntryTypeClassification:
     def test_absent_venue_is_still_declared_not_invented(self) -> None:
         entry = build_bib_entry(_paper("p1"))
         assert "@misc{p1" in entry
-        assert "Venue metadata unavailable" in entry
+        # Phase 1e owner rule: no bracketed placeholder is ever printed; an
+        # absent venue is simply not declared (and is never invented).
+        assert "Venue metadata unavailable" not in entry
 
     def test_classify_entry_never_raises_on_junk(self) -> None:
         for junk in (

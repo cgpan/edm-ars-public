@@ -57,7 +57,11 @@ def _render(registry: SkillRegistry, prompt: str, task_type: str) -> str:
 
 class TestWriterSlimApplied:
     def test_line_count(self, slim_writer_prompt: str) -> None:
-        assert slim_writer_prompt.count("\n") + 1 <= 85  # V1 body was ~481
+        # Phase 1i section 3 (I37): the 1h supersession was undone. The Phase 1h
+        # H24b reader-word guidance moved into the Writer-facing skills
+        # (phase1e-manuscript-contract), so the ceiling is back to the original
+        # 95 lines and any further prompt growth still fails.
+        assert slim_writer_prompt.count("\n") + 1 <= 95  # original Phase 1b slim ceiling (I37)
 
     def test_no_v1_residue(self, slim_writer_prompt: str) -> None:
         for marker in (

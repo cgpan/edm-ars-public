@@ -12,6 +12,8 @@ findings_memory/*
 !findings_memory/.gitkeep
 
 # Python
+.venv/
+venv/
 __pycache__/
 *.py[cod]
 *.pyo
@@ -21,6 +23,8 @@ __pycache__/
 
 # Secrets
 .env
+.env.*
+!.env.example
 *.env
 set_env.ps1
 
@@ -32,6 +36,9 @@ set_env.ps1
 *.bbl
 *.blg
 texput.log
+
+# External API response caches (arXiv). Cheap to rebuild; never evidence.
+.cache/
 
 # IDE
 .vscode/
@@ -93,3 +100,12 @@ runs/fixtures/spec_3x3_*
 # Tier-1 header caches record the ABSOLUTE path of the source file on
 # the machine that built them. Regenerated on demand; never published.
 cache/
+
+# Phase 1f: generated run evidence, logs and reports (not source).
+# These carry machine-specific absolute paths by design (run directories,
+# PDF text, token ledgers); they stay on disk and are cited by the report.
+runs/p1*
+runs/phase1*
+work/
+docs/PHASE1F_INSTRUCTIONS.md
+docs/PHASE1F_REPORT.md

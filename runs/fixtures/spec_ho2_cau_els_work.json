@@ -1,0 +1,242 @@
+{
+  "task_id": "ho2_cau_els_work",
+  "task_type": "causal_soo",
+  "dataset": "els_2002",
+  "research_question": "Among ELS:2002 tenth graders, what is the average effect of having worked for pay during the 2001-2002 school year (versus not having worked) on ever dropping out by the 2004 first follow-up, after adjusting for base-year pre-treatment characteristics only? The exposure is a family/school choice, so the estimate is framed as a policy-relevant ATT under the identification assumptions stated in the spec, never as a randomised intervention.",
+  "treatment": {
+    "variable": "BYWORKSY",
+    "operationalization": "BYWORKSY = 1 if the student held a job for pay during the 2001-2002 school year; 0 if not. Codes -9 (inconclusive work history), -8 (survey component legitimate skip/NA) and -4 (nonrespondent) are missing and are never recoded to 0.",
+    "rationale_for_PF": "Paid work during the school year is an observed binary family/student choice that schools and families can change (work hours, work permits, after-school programs), so it is a manipulable exposure; the binary contrast is the treatment ELS records."
+  },
+  "outcome": {
+    "variable": "F1EVERDO",
+    "type": "binary",
+    "definition": "ever dropped out by the first follow-up (2004); 1 = evidence of a dropout episode, 0 = no available evidence"
+  },
+  "target_estimand_hint": "ATT: the average effect of having worked for pay during the 2001-2002 school year on ever dropping out by 2004 for students who worked, under consistency, no interference, positivity and conditional exchangeability given the base-year adjustment set",
+  "primary_method": "M2",
+  "comparator_method": "M1",
+  "secondary_methods": [
+    "M3",
+    "M4",
+    "M5"
+  ],
+  "exclude_methods": [],
+  "rationale_for_method_set": "M1 and M2 are the pair of canonical selection-on-observables estimators; M3 and M4 provide the doubly-robust and weighting alternatives; M5 (causal forest) is a labelled secondary heterogeneity probe. The estimator comparison is reported, never averaged.",
+  "adjustment_set": [
+    "BYTXMSTD",
+    "BYTXRSTD",
+    "BYSES1",
+    "BYSEX",
+    "BYRACE",
+    "BYPARED",
+    "BYSCHPRG"
+  ],
+  "sensitivity_adjustment_set": [
+    "BYSTEXP"
+  ],
+  "adjustment_set_rationale": "Every primary covariate is measured in the base year (spring 2002 or earlier): tenth-grade mathematics and reading achievement, SES, sex, race, parents' highest education and the student's high-school program. No first-follow-up variable enters the adjustment set. BYSTEXP (student educational expectation) is measured in the same school year as the exposure, so it is a labelled sensitivity covariate rather than a primary confounder.",
+  "primary_analysis": {
+    "method": "M2",
+    "label": "propensity-score-matched ATT of paid work during the 2001-2002 school year on ever dropping out by 2004, adjusted for base-year pre-treatment characteristics",
+    "result_keys": [
+      "estimates.M2.point_estimate",
+      "estimates.M2.se",
+      "estimates.M2.ci_lower",
+      "estimates.M2.ci_upper"
+    ],
+    "require_no_error": true
+  },
+  "manipulable_treatment": true,
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_weighted_estimate",
+    "state_identification_assumptions_for_policy_language",
+    "no_unconfoundedness_claim_beyond_stated_assumptions",
+    "no_intervention_claim_without_stating_the_assumptions"
+  ],
+  "additional_constraints": "State the identification assumptions explicitly in Methods: consistency (the observed work indicator is the treatment the estimand names), no interference between students, positivity, and conditional exchangeability given the base-year adjustment set (BYTXMSTD, BYTXRSTD, BYSES1, BYSEX, BYRACE, BYPARED, BYSCHPRG). Because paid work is a manipulable family/school choice, policy language is permitted only where the assumptions are restated. Report the common-support restriction: treated students outside the propensity support are discarded and the discarded n is reported. BYWORKSY missingness is not ignorable by construction: -9 is inconclusive work-history information and -4/-8 are nonresponse, so the analytic sample excludes those rows and the paper says so. Do not describe the estimate as nationally representative. Include BYSTEXP only in the labelled sensitivity analysis.",
+  "required_displays": [
+    {
+      "id": "cau_tab1_balance",
+      "kind": "table",
+      "title": "Baseline Characteristics by Treatment Group",
+      "file": "tables/cau_tab1_balance.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "cau_tab2_estimates",
+      "kind": "table",
+      "title": "Effect Estimates by Estimator",
+      "file": "tables/cau_tab2_estimates.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "cau_fig1_forest",
+      "kind": "figure",
+      "title": "Forest Plot of Effect Estimates",
+      "graphic": "cau_fig1_forest.pdf",
+      "sidecar": "fig_cau_fig1_forest.json",
+      "helper": "forest_plot",
+      "estimand": "average_treatment_effect",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "cau_fig2_love",
+      "kind": "figure",
+      "title": "Standardized Mean Differences Before and After Adjustment",
+      "graphic": "cau_fig2_love.pdf",
+      "sidecar": "fig_cau_fig2_love.json",
+      "helper": "love_plot",
+      "estimand": "standardized_mean_difference",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "cau_fig3_overlap",
+      "kind": "figure",
+      "title": "Propensity Score Overlap Before and After Trimming",
+      "graphic": "cau_fig3_overlap.pdf",
+      "sidecar": "fig_cau_fig3_overlap.json",
+      "helper": "overlap_plot",
+      "estimand": "propensity_score",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "cau_fig_a1_love_full",
+      "kind": "figure",
+      "title": "All Standardized Mean Differences Before and After Adjustment",
+      "required": false,
+      "main_text": false,
+      "graphic": "cau_fig_a1_love_full.pdf",
+      "sidecar": "fig_cau_fig_a1_love_full.json",
+      "helper": "love_plot",
+      "estimand": "standardized_mean_difference",
+      "order": 6
+    }
+  ],
+  "display_limit_main_text": 7,
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "unweighted_descriptives",
+    "source_row_key": "STU_ID",
+    "cluster_id_variable": "F1SCH_ID (752 real school IDs covering about 76% of students; cluster ID only, never a predictor)",
+    "representativeness_claim": "forbidden_unweighted_els_extract",
+    "recorded_limitation": "The ELS:2002 public-use extract's analysis weight (BYSTUWT) is excluded from the analytic variable pool by the registry's tier-3 rules and no replicate-weight file is present, so every estimate is unweighted and no population-representativeness claim is made. F1SCH_ID is carried as the partial school cluster identifier for cluster-aware inference; students without it are singleton clusters and the paper says so."
+  },
+  "spec_provenance": {
+    "phase": "1g",
+    "freeze_manifest": "runs/phase1g_heldout_specs_manifest.json",
+    "feasibility_evidence": "work/phase1g_ho2_feasibility.json",
+    "feasibility_report": "work/phase1g_ho2_feasibility.md",
+    "data_profile_command": ".venv/bin/python work/phase1g_ho2_feasibility.py",
+    "derived_variable_schema": "work/phase1g_derived_variable_schema.md",
+    "registry_additions": "work/phase1g_registry_additions.md",
+    "codebook_citations": [
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYWORKSY",
+        "position": 480,
+        "line_start": 39090,
+        "line_end": 39135,
+        "what_is_cited": "exposure: 1 worked for pay in 2001-2002, 0 did not, -9 inconclusive, -8 skip, -4 nonrespondent; 4,846 / 7,997"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "F1EVERDO",
+        "position": 751,
+        "line_start": 43157,
+        "line_end": 43189,
+        "what_is_cited": "outcome: 0 no evidence of dropout, 1 evidence; 15,007 / 1,190"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYTXMSTD",
+        "position": 259,
+        "line_start": 36399,
+        "line_end": 36431,
+        "what_is_cited": "adjustment: math T-score"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYTXRSTD",
+        "position": 332,
+        "line_start": 36856,
+        "line_end": 36888,
+        "what_is_cited": "adjustment: reading T-score"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSES1",
+        "position": 145,
+        "line_start": 34796,
+        "line_end": 34924,
+        "what_is_cited": "adjustment: SES composite"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSEX",
+        "position": 71,
+        "line_start": 32998,
+        "line_end": 33026,
+        "what_is_cited": "adjustment: sex"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYRACE",
+        "position": 75,
+        "line_start": 33169,
+        "line_end": 33235,
+        "what_is_cited": "adjustment: race/ethnicity"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYPARED",
+        "position": 131,
+        "line_start": 34317,
+        "line_end": 34356,
+        "what_is_cited": "adjustment: parents' highest education"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSCHPRG",
+        "position": 177,
+        "line_start": 35623,
+        "line_end": 35656,
+        "what_is_cited": "adjustment: high-school program"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSTEXP",
+        "position": 169,
+        "line_start": 35429,
+        "line_end": 35475,
+        "what_is_cited": "sensitivity: student educational expectation"
+      }
+    ]
+  },
+  "known_concerns_to_flag": [
+    "HO2-CAU-01 exposure prevalence: 37.73% of students with a known exposure worked for pay during 2001-2002 (4846 of 12843); the codebook also records 2,401 inconclusive (-9) and 953 nonresponse/skip (-4/-8) rows that the analytic sample excludes",
+    "HO2-CAU-02 the outcome is uncommon: 8.09% of the treated and 5.61% of the untreated ever dropped out in the complete-case sample; the ATT is a 2-3 percentage-point contrast and must not be presented as a large relative effect",
+    "HO2-CAU-03 balance: treated and untreated students differ descriptively (race composition differs most; the continuous covariates have small standardized mean differences in the complete-case sample), so the matching/weighting diagnostics must report balance before and after adjustment and the common-support loss; the profiled SES x achievement cells have at least 100 treated students each (max 537), so no cell is empty",
+    "HO2-CAU-04 complete-case analytic n = 12843 (treated 4846, control 7997) under the profiled adjustment set; that is the paper's reported n. The sensitivity analysis with BYSTEXP has n = 11634"
+  ]
+}

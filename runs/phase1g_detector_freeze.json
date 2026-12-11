@@ -1,0 +1,31 @@
+{
+  "schema": "phase1g-detector-freeze/1",
+  "phase": "1g",
+  "frozen_at": "2026-11-04T20:00:58.334527+00:00",
+  "detector_sha256": "b43d1a59a8f992d6f87a26386d46af5e49a553a1ba9f0df042c9eb921a83945b",
+  "files": {
+    "detector_code": {
+      "path": "src/prose_style.py",
+      "sha256": "b43d1a59a8f992d6f87a26386d46af5e49a553a1ba9f0df042c9eb921a83945b"
+    },
+    "calibration": {
+      "path": "runs/phase1g_detector_calibration.json",
+      "sha256": "baa97d86e33e8676a4bb110008b91ff24c4abf058b93b01bbde2514e26e79984"
+    },
+    "heldout_patterns": {
+      "path": "runs/phase1g_heldout_patterns.json",
+      "sha256": "ae4795fec3424fa5b06068174d817e2c92ee645b379af82a53526788f527cb20"
+    },
+    "style_prompt": {
+      "path": "src/style_pass.py",
+      "sha256": "5b9b9525ff79d8cd56f8f393dfa3c259730ec9d0c6453109c9eea79e4d6b8cfc"
+    },
+    "writer_prompt": {
+      "path": "agent_prompts/writer.yaml",
+      "sha256": "2fdf640101b5ff7bd8cace3d2086f76233a73b15555dcb909e59f7ad6ef3ba55"
+    }
+  },
+  "calibration_path": "runs/phase1g_detector_calibration.json",
+  "heldout_patterns_path": "runs/phase1g_heldout_patterns.json",
+  "note": "Frozen before the smoke gate; the runner refuses a smoke/full run without it.  The held-out pattern definitions and their absence evidence are in phase1g_heldout_patterns.json; the calibration is the 24 pre-2022 anchor detector."
+}

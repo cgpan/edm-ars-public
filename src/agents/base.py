@@ -12,6 +12,8 @@ from typing import Any
 import anthropic  # type: ignore[import-not-found]
 import yaml
 
+from src import dataset_texts
+from src import registry_resolver
 from src.cost import extract_usage, record_usage
 from src.skills import Skill, format_skills_for_prompt
 
@@ -23,6 +25,72 @@ _PROVIDER_ANTHROPIC = "anthropic"
 _PROVIDER_MINIMAX = "minimax"
 _PROVIDER_OPENAI = "openai"
 _PROVIDER_DEEPSEEK = "deepseek"
+
+#: Stop/finish reasons that mean "the model ran out of room". OpenAI and
+#: DeepSeek spell it 'length'; Anthropic and MiniMax spell it 'max_tokens'.
+_TRUNCATION_STOP_REASONS = frozenset({"length", "max_tokens", "MAX_TOKENS"})
+
+#: Prefix used on the ctx.errors entry a truncation writes, so a reader
+#: (and a grep) can tell this class of failure from every other one.
+TRUNCATION_ERROR_PREFIX = "TRUNCATED LLM RESPONSE"
+
+#: Prefix used on the log entry written when a later complete response
+#: supersedes an earlier truncation. Phase 1d §1: a truncation that was
+#: replaced by a successful retry is logged and does not block.
+TRUNCATION_REPLACED_LOG_PREFIX = "TRUNCATION REPLACED BY RETRY"
+
+
+class TruncatedResponseError(RuntimeError):
+    """A provider stopped because it hit the token ceiling.
+
+    The partial text is kept on :attr:'partial_text' and is usually worth
+    something -- the Writer's recovery path turns a cut-off manuscript into
+    the body it did write, rather than an empty paper. Callers that can
+    recover should catch this and read that attribute; callers that cannot
+    should let it propagate, because a truncated JSON object or a
+    half-written table is not an answer.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str,
+        model: str,
+        max_tokens: int,
+        stop_reason: str,
+        partial_text: str,
+    ) -> None:
+        super().__init__(message)
+        self.provider = provider
+        self.model = model
+        self.max_tokens = max_tokens
+        self.stop_reason = stop_reason
+        self.partial_text = partial_text
+
+
+def extract_stop_reason(response: Any, choice: Any = None) -> str | None:
+    """Return a provider stop/finish reason as a plain string, else None.
+
+    The two SDK families disagree about where the field lives (OpenAI and
+    DeepSeek put 'finish_reason' on the choice, Anthropic and MiniMax put
+    'stop_reason' on the message), and a test double may model neither.
+    Anything that is not a str is treated as *unknown* rather than
+    coerced, so a MagicMock attribute cannot impersonate a truncation.
+    """
+    for obj in (choice, response):
+        if obj is None:
+            continue
+        for attribute in ("finish_reason", "stop_reason"):
+            value = getattr(obj, attribute, None)
+            if isinstance(value, str):
+                return value
+    return None
+
+
+def is_truncated(reason: str | None) -> bool:
+    """True when a stop reason means the answer was cut off."""
+    return isinstance(reason, str) and reason in _TRUNCATION_STOP_REASONS
 
 
 def parse_llm_json(text: str) -> dict:
@@ -36,6 +104,8 @@ def load_prompt(
     agent_name: str,
     config: dict,
     task_type: str | None = None,
+    *,
+    dataset: str | None = None,
 ) -> dict:
     """Load agent prompt YAML, optionally selecting a task-type-keyed file.
 
@@ -55,6 +125,8 @@ def load_prompt(
     additive, not destructive, per the Option-A unblock contract.
     """
     prompts_dir = config["paths"]["agent_prompts"]
+    loaded_path: str | None = None
+    data: Any = None
 
     if task_type is not None:
         from src.task_template import _TASK_REGISTRY  # local import to avoid cycle
@@ -69,18 +141,29 @@ def load_prompt(
         )
         if os.path.exists(override_path):
             with open(override_path, encoding="utf-8") as f:
-                return yaml.safe_load(f) or {}
+                data = yaml.safe_load(f) or {}
+            loaded_path = override_path
 
-    path = os.path.join(prompts_dir, f"{agent_name}.yaml")
-    try:
-        # encoding="utf-8" is load-bearing: prompt YAMLs contain em dashes
-        # and typographic quotes; without it, Windows (cp1252) silently
-        # mojibakes every non-ASCII character in every rendered prompt
-        # (found in V2.1 Phase 3b.23 rendered-prompt verification).
-        with open(path, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
-    except FileNotFoundError:
-        return {}
+    if loaded_path is None:
+        path = os.path.join(prompts_dir, f"{agent_name}.yaml")
+        try:
+            # encoding="utf-8" is load-bearing: prompt YAMLs contain em dashes
+            # and typographic quotes; without it, Windows (cp1252) silently
+            # mojibakes every non-ASCII character in every rendered prompt
+            # (found in V2.1 Phase 3b.23 rendered-prompt verification).
+            with open(path, encoding="utf-8") as f:
+                data = yaml.safe_load(f) or {}
+            loaded_path = path
+        except FileNotFoundError:
+            return {}
+
+    if isinstance(data, dict) and isinstance(data.get("system_prompt"), str):
+        data["system_prompt"] = dataset_texts.substitute(
+            "prompt:" + os.path.basename(loaded_path),
+            data["system_prompt"],
+            dataset,
+        )
+    return data
 
 
 #: Media types DeepSeek and OpenAI accept as inline image parts.
@@ -167,6 +250,7 @@ class BaseAgent(ABC):
             agent_name.lower().replace(" ", "_"),
             config,
             task_type=self.task_template.get_name(),
+            dataset=getattr(context, "dataset_name", None),
         )
         self.system_prompt: str = prompt_data.get(
             "system_prompt",
@@ -246,7 +330,7 @@ class BaseAgent(ABC):
             base_url = provider_cfg.base_url or os.environ.get(
                 "DEEPSEEK_BASE_URL", "https://api.deepseek.com"
             )
-            self.model = provider_cfg.model or "deepseek-v4-pro"
+            self.model = provider_cfg.model or "deepseek-flash"
             self.client = openai.OpenAI(api_key=api_key, base_url=base_url)
         else:
             api_key = os.environ.get("ANTHROPIC_API_KEY")
@@ -299,8 +383,44 @@ class BaseAgent(ABC):
             return self.system_prompt
         if not self.skills:
             return self.system_prompt.replace(_SKILLS_PLACEHOLDER, "")
-        skills_block = format_skills_for_prompt(self.skills).rstrip()
+        skills_block = format_skills_for_prompt(
+            self.skills, max_total_chars=self._stage_skill_budget()
+        ).rstrip()
         return self.system_prompt.replace(_SKILLS_PLACEHOLDER, skills_block)
+
+    def _stage_skill_budget(self) -> int | None:
+        """Character budget for this stage's injected skill block.
+
+        Audit issue 10: mandatory skills bypass both the per-layer cap and
+        the per-tier size budget, so there was no per-stage ceiling at all
+        -- six of the thirty shipped stage x task combinations render over
+        100,000 characters of system prompt (max 140,985).
+
+        Read from config:
+
+            skills:
+              max_chars_per_stage:
+                default: 120000
+                Analyst: 90000
+
+        Absent config keeps the previous behaviour exactly (no budget), so
+        an old config_snapshot.yaml still runs. Exceeding the budget is
+        reported in the prompt and in the run log, never repaired by
+        dropping a rule (see src/skills/composer.py).
+        """
+        cfg = (self.config or {}).get("skills") or {}
+        block = cfg.get("max_chars_per_stage")
+        if block is None:
+            return None
+        if isinstance(block, int):
+            return block
+        if not isinstance(block, dict):
+            return None
+        value = block.get(self.agent_name) or block.get("default")
+        try:
+            return int(value) if value is not None else None
+        except (TypeError, ValueError):
+            return None
 
     def _default_temperature(self) -> float:
         temps = {
@@ -410,8 +530,161 @@ class BaseAgent(ABC):
                     "model": self.model,
                 }
             )
+            guard = getattr(self.ctx, "run_guard", None)
+            if guard is not None:
+                guard.observe(usage)
         except Exception:  # noqa: BLE001 — metering is never fatal
             pass
+
+    def _truncation_records(self) -> list:
+        """The run per-call truncation ledger (Phase 1d section 1).
+
+        Created lazily, so a test double (or a checkpoint from before this
+        field existed) cannot turn a provider truncation into an
+        AttributeError. An empty list means no truncation happened.
+        """
+        records = getattr(self.ctx, "truncation_records", None)
+        if records is None:
+            records = []
+            try:
+                self.ctx.truncation_records = records
+            except Exception:  # noqa: BLE001 - a ledger is never worth a crash
+                return []
+        return records
+
+    def _record_truncation(
+        self,
+        text: str,
+        stop_reason: str | None,
+        max_tokens: int,
+        on_truncation: str,
+    ) -> dict | None:
+        """Append one truncation record and return it.
+
+        The record carries what the release decision needs and nothing it
+        would have to infer: which call it was, whether the partial text was
+        used, and whether a later complete response replaced it. Used starts
+        True because both policies hand the partial text to a caller:
+        record returns it, raise puts it in the exception for a caller that
+        deliberately recovers it. A later complete response from the same
+        agent flips a record-policy entry to replaced; a raise-policy entry
+        is never flipped because its consumer asked for the partial text.
+        """
+        try:
+            records = self._truncation_records()
+            record = {
+                "record_id": self.agent_name + "-" + str(len(records) + 1),
+                "call_index": len(records) + 1,
+                "timestamp": datetime.utcnow().isoformat(),
+                "agent": self.agent_name,
+                "stage": str(getattr(self.ctx, "current_state", "") or ""),
+                "provider": self._provider,
+                "model": self.model,
+                "stop_reason": stop_reason,
+                "max_tokens": max_tokens,
+                "chars": len(text or ""),
+                "policy": on_truncation,
+                "used": True,
+                "disposition": "truncated_output_used",
+                "retried": False,
+                "replaced_by_retry": False,
+                "replaced_at": None,
+            }
+            records.append(record)
+            return record
+        except Exception:  # noqa: BLE001 - the ctx.errors entry still lands
+            return None
+    def _note_completed_response(self, stop_reason: str | None) -> None:
+        """Mark this agent earlier record-policy truncations as replaced.
+
+        Called after a response the provider reported as complete. The
+        granularity is the agent: a truncated response followed by a
+        successful response from the same agent is the retry case Phase 1d
+        section 1 approved as non-blocking. A raise-policy truncation is
+        never replaced -- its caller consumed the partial text deliberately
+        (the Writer recovery path).
+        """
+        if stop_reason is None or is_truncated(stop_reason):
+            return
+        try:
+            records = self._truncation_records()
+        except Exception:  # noqa: BLE001
+            return
+        replaced: list[dict] = []
+        for record in records:
+            if (
+                record.get("agent") != self.agent_name
+                or record.get("policy") != "record"
+                or record.get("replaced_by_retry")
+                or not record.get("used")
+            ):
+                continue
+            record["used"] = False
+            record["disposition"] = "truncated_output_replaced"
+            record["retried"] = True
+            record["replaced_by_retry"] = True
+            record["replaced_at"] = datetime.utcnow().isoformat()
+            record["replaced_by_stop_reason"] = stop_reason
+            replaced.append(record)
+        if replaced:
+            self.ctx.log.append(
+                {
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": self.agent_name,
+                    "message": (
+                        TRUNCATION_REPLACED_LOG_PREFIX
+                        + " (truncated_output_replaced): "
+                        + str(len(replaced))
+                        + " truncated response(s) from this agent were "
+                        "replaced by a successful retry "
+                        "(stop_reason="
+                        + repr(stop_reason)
+                        + "). The replaced content was not used, so it is "
+                        "logged but does not block the release."
+                    ),
+                }
+            )
+    def _guard_truncation(
+        self,
+        text: str,
+        stop_reason: str | None,
+        max_tokens: int,
+        on_truncation: str,
+    ) -> None:
+        """Record (and optionally raise on) a response cut off at the ceiling.
+
+        The record is written before the raise so a caller that catches the
+        exception does not have to reproduce it, and so an uncaught one
+        still leaves the reason in the run's own error list.
+        """
+        if not is_truncated(stop_reason):
+            return
+        self._record_truncation(text, stop_reason, max_tokens, on_truncation)
+        message = (
+            f"{TRUNCATION_ERROR_PREFIX}: {self._provider} model {self.model} "
+            f"stopped at the {max_tokens}-token ceiling after {len(text)} "
+            f"chars (stop_reason={stop_reason!r}). The output is incomplete "
+            "and must not be treated as a complete answer. Raise the"
+            " stage budget (per_stage_max_tokens / agent_prompts max_tokens)"
+            " or split the request."
+        )
+        self.ctx.log.append(
+            {
+                "timestamp": datetime.utcnow().isoformat(),
+                "agent": self.agent_name,
+                "message": message,
+            }
+        )
+        self.ctx.errors.append(message)
+        if on_truncation == "raise":
+            raise TruncatedResponseError(
+                message,
+                provider=self._provider,
+                model=self.model,
+                max_tokens=max_tokens,
+                stop_reason=stop_reason or "",
+                partial_text=text,
+            )
 
     def call_llm(
         self,
@@ -419,6 +692,7 @@ class BaseAgent(ABC):
         max_tokens: int | None = None,
         temperature_override: float | None = None,
         image_paths: list[str] | None = None,
+        on_truncation: str = "record",
     ) -> str:
         """Call the configured model.
 
@@ -427,7 +701,36 @@ class BaseAgent(ABC):
         anywhere else they are dropped with a warning rather than
         silently, because a vision check that quietly became a text check
         would report on figures it never saw.
+
+        ``on_truncation`` decides what happens when the provider reports that it
+        stopped at the token ceiling:
+
+        * ``"record"`` (default) -- write a precise entry to ``ctx.errors`` and
+          return the partial text, which is what every caller used to get,
+          except that the run now knows it happened.
+        * ``"raise"`` -- raise :class:`TruncatedResponseError` (still after
+          recording). The Writer opts into this because it has a real
+          recovery path and needs the partial text; every other caller
+          would only parse a truncation as if it were an answer.
+
+        Before this existed, no call in the repository read a stop reason at
+        all, and a 287-byte manuscript cut off at the 16,000-token ceiling
+        shipped as COMPLETED.
         """
+        if on_truncation not in ("record", "raise"):
+            raise ValueError(
+                f"on_truncation must be 'record' or 'raise', got {on_truncation!r}"
+            )
+        # Phase 1j T3: the per-run guard runs before every LLM call.  It
+        # raises RunGuardStop (a BaseException), which the broad
+        # except-Exception handlers around stages cannot swallow, so a
+        # budget stop is never reclassified as a recoverable stage failure.
+        guard = getattr(self.ctx, "run_guard", None)
+        if guard is not None:
+            guard.before_call(
+                stage=str(getattr(self.ctx, "current_state", "") or ""),
+                agent=self.agent_name,
+            )
         max_tokens = max_tokens if max_tokens is not None else self.max_tokens
         temperature = temperature_override if temperature_override is not None else self.temperature
         # Resolve {{SKILLS}} placeholder against the orchestrator-supplied
@@ -495,6 +798,14 @@ class BaseAgent(ABC):
                     )
                     full_text = response.choices[0].message.content or ""
                     self._meter(response)
+                    stop_reason = extract_stop_reason(
+                        response,
+                        response.choices[0] if response.choices else None,
+                    )
+                    self._guard_truncation(
+                        full_text, stop_reason, max_tokens, on_truncation
+                    )
+                    self._note_completed_response(stop_reason)
                     if capture_dir is not None:
                         try:
                             self._write_response_capture(capture_dir, full_text)
@@ -531,6 +842,14 @@ class BaseAgent(ABC):
                     )
                     full_text = response.choices[0].message.content or ""
                     self._meter(response)
+                    stop_reason = extract_stop_reason(
+                        response,
+                        response.choices[0] if response.choices else None,
+                    )
+                    self._guard_truncation(
+                        full_text, stop_reason, max_tokens, on_truncation
+                    )
+                    self._note_completed_response(stop_reason)
                     if capture_dir is not None:
                         try:
                             self._write_response_capture(capture_dir, full_text)
@@ -561,6 +880,11 @@ class BaseAgent(ABC):
                     if getattr(block, "type", None) == "text"
                 )
                 self._meter(final_message)
+                stop_reason = extract_stop_reason(final_message)
+                self._guard_truncation(
+                    full_text, stop_reason, max_tokens, on_truncation
+                )
+                self._note_completed_response(stop_reason)
                 if capture_dir is not None:
                     try:
                         self._write_response_capture(capture_dir, full_text)
@@ -606,13 +930,27 @@ class BaseAgent(ABC):
         )
 
     def load_registry(self) -> dict:
-        path = os.path.join(
-            self.config["paths"]["data_registry"],
-            "datasets",
-            f"{self.ctx.dataset_name}.yaml",
-        )
-        with open(path, encoding="utf-8") as f:
-            return yaml.safe_load(f)
+        # Phase 1j batch 54a (site 1): the run's own registry when one is
+        # active (checked once when it was activated, for this run's folder and
+        # this context); with none active, the hand-written file, as before.
+        registry = registry_resolver.registry_for_run(self.ctx)
+        if registry is None:
+            path = os.path.join(
+                self.config["paths"]["data_registry"],
+                "datasets",
+                f"{self.ctx.dataset_name}.yaml",
+            )
+            with open(path, encoding="utf-8") as f:
+                registry = yaml.safe_load(f) or {}
+        # Phase 1i section 4.2 I19 (K26): registry loaders expose response
+        # labels in one direction only (label -> code); the YAML is unchanged.
+        try:
+            from src import item_tables
+
+            registry = item_tables.canonical_registry(registry)
+        except Exception:  # noqa: BLE001 - a malformed bank never blocks a prompt
+            pass
+        return registry
 
     def load_task_template(self) -> dict:
         """Load the task-template YAML for this task type.
@@ -632,9 +970,16 @@ class BaseAgent(ABC):
         )
         try:
             with open(path, encoding="utf-8") as f:
-                return yaml.safe_load(f) or {}
+                raw_text = f.read()
         except FileNotFoundError:
             return {}
+        dataset_name = getattr(getattr(self, "ctx", None), "dataset_name", None)
+        raw_text = dataset_texts.substitute(
+            f"task-template:{task_name}.yaml",
+            raw_text,
+            dataset_name,
+        )
+        return yaml.safe_load(raw_text) or {}
 
     @abstractmethod
     def run(self, **kwargs) -> Any:

@@ -249,6 +249,13 @@ python -m src.main --dataset hsls09_public \
   --output-dir runs/my_run/output --resume
 ```
 
+A locked specification names its dataset, and the run reads that dataset's
+data: `--dataset` may be left out with `--research-spec`, may repeat the
+spec's dataset, and is refused when it names another one. Without a
+specification `--dataset` decides, and without the flag the default is
+`hsls09_public`. A resumed run must name the dataset its checkpoint records
+(through its specification or the flag); a resume on another dataset is refused.
+
 Set the study type in `config.yaml` (`pipeline.task_type`): `prediction`,
 `causal_soo`, `causal_itr`, `causal_did`, or `psychometrics`.
 
@@ -256,6 +263,17 @@ Each run writes `paper.tex`, `references.bib`, the compiled PDF, every
 intermediate artifact (`research_spec.json`, `data_report.json`, `results.json`,
 `review_report.json`), a full `pipeline.log`, a resumable `checkpoint.json`, and
 measured token usage (`token_usage.jsonl`, `run_cost.json`).
+
+A run also ends with `run_outcome.md`: one page, built from the run's own
+records without a model call, that says which of five things happened (a paper
+was released; a paper was written and is not released; the run stopped before
+a paper was written; the records disagree about a release; the start was
+refused and nothing ran), why, how far the run got and which files to look at.
+It is written when the pipeline returns, when it raises, and when a start is
+refused for missing raw data in a folder that holds no status of an earlier
+run. A run that is killed from outside, a start that is refused for its
+dataset or its specification or that fails while the pipeline is being set up,
+and a refused start in a folder with an earlier status leave none.
 
 ---
 
@@ -312,14 +330,16 @@ src/                    pipeline source
   manuscript_linter.py  deterministic post-compile checks
   review_gate.py        calibrated venue gate
   cost.py               token metering and cost accounting
+  release.py            the release decision (clean / advisory / blocked)
+  arxiv_client.py       the one rate-limited, cached arXiv client
 agent_prompts/          system prompts (YAML) — never hardcoded in Python
 skills/                 70 SKILL.md units across four layers
 data_registry/          dataset registries, task templates, venue norms
 templates/              LaTeX templates (ACM sigconf, APA 7 journal)
 r_helpers/              certified R scripts for psychometrics
 scripts/                onboarding, synthetic-DGP gates, diagnostics
-docs/                   design specifications, roadmaps, changelogs
-tests/                  ~2,100 tests
+docs/                   capability summary, issue audit, design, open questions
+tests/                  ~2,500 tests
 ```
 
 `SPEC.md` is the authoritative specification. `CLAUDE.md` records the working
@@ -331,6 +351,7 @@ rules the project holds itself to.
 
 ```bash
 pytest tests/ -q                       # full suite, offline, no API calls
+pytest tests/ -q -m "not slow"         # fast tier: skip the certification gates
 pytest tests/ -q -k "not integration"  # skip integration-marked tests
 ruff check src/ tests/                 # lint
 mypy src/                              # type check
@@ -338,6 +359,16 @@ mypy src/                              # type check
 
 The suite never makes a live API call — provider clients are faked in
 `tests/conftest.py`.
+
+The four full certification gates (psychometrics via R, the DiD/Arc-Q/ITR
+simulation batteries) are marked `slow` and still run by default; the fast
+tier deselects them. A full certification gate runs at its certified
+configuration on purpose — downscaling changes the statistics the thresholds
+were set against — so it is slow by construction, not by accident.
+
+Tests do not write to the repository's `findings_memory` store or its arXiv
+cache: both are redirected to a per-test scratch directory by
+`EDM_ARS_FINDINGS_MEMORY` and `EDM_ARS_CACHE_DIR`.
 
 ---
 

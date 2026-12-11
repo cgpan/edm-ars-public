@@ -462,20 +462,35 @@ class TestMethodBatteryScope:
 
 
 class TestRunWritesContractCheckedResults:
-    def _stub(self, agent: Analyst) -> None:
+    def _stub(self, agent: Analyst, results: dict | None = None) -> None:
+        """Stub the LLM, and let the executor behave like generated code.
+
+        The generated analysis code writes results.json and prints
+        something; Analyst.run() now CLEARS its stage outputs before
+        executing, so a test that pre-writes the file is simulating the
+        stale-file defect the clear exists to prevent (audit issue 6).
+        This stub writes the file the way the code does.
+        """
         agent.call_llm = MagicMock(return_value="```python\n# no-op\n```")
-        agent.execute_code = MagicMock(
-            return_value={"returncode": 0, "stdout": "", "stderr": ""}
-        )
+        if results is None:
+            agent.execute_code = MagicMock(
+                return_value={"returncode": 0, "stdout": "", "stderr": ""}
+            )
+            return
+
+        def _execute(code: str, **kwargs: object) -> dict:
+            (Path(agent.ctx.output_dir) / "results.json").write_text(
+                json.dumps(results), encoding="utf-8"
+            )
+            return {"returncode": 0, "stdout": "wrote results.json", "stderr": ""}
+
+        agent.execute_code = MagicMock(side_effect=_execute)
 
     def test_psychometrics_run_produces_clean_results_json(
         self, tmp_path: Path
     ) -> None:
         agent = _make_agent(tmp_path, PsychometricsTemplate())
-        self._stub(agent)
-        (tmp_path / "results.json").write_text(
-            json.dumps(_psychometrics_results()), encoding="utf-8"
-        )
+        self._stub(agent, _psychometrics_results())
 
         results = agent.run(
             data_report={"validation_passed": True, "analytic_n": 18240},
@@ -488,15 +503,12 @@ class TestRunWritesContractCheckedResults:
         assert on_disk["errors"] == []
 
     def test_psychometrics_run_records_scope_creep(self, tmp_path: Path) -> None:
-        agent = _make_agent(tmp_path, PsychometricsTemplate())
-        self._stub(agent)
         overrun = _psychometrics_results()
         overrun["measurement_results"] = _blocks(
             "P1_ctt", "P2_omega", "P3_cfa", "P7_cdm"
         )
-        (tmp_path / "results.json").write_text(
-            json.dumps(overrun), encoding="utf-8"
-        )
+        agent = _make_agent(tmp_path, PsychometricsTemplate())
+        self._stub(agent, overrun)
 
         results = agent.run(
             data_report={"validation_passed": True},
@@ -509,12 +521,7 @@ class TestRunWritesContractCheckedResults:
         assert any("SCOPE CREEP" in w for w in on_disk["warnings"])
 
     def test_prediction_run_unaffected(self, tmp_path: Path) -> None:
-        agent = _make_agent(tmp_path, PredictionTemplate())
-        self._stub(agent)
         prediction_results = _prediction_results()
-        (tmp_path / "results.json").write_text(
-            json.dumps(prediction_results), encoding="utf-8"
-        )
         # A1: figures_generated is checked against disk, so a healthy run
         # must actually have produced its figures. The fixture previously
         # declared shap_summary.png without creating it, which a real
@@ -522,6 +529,9 @@ class TestRunWritesContractCheckedResults:
         # by the same code.
         for figure in prediction_results.get("figures_generated", []):
             (tmp_path / Path(figure).name).write_bytes(b"\x89PNG\r\n")
+
+        agent = _make_agent(tmp_path, PredictionTemplate())
+        self._stub(agent, prediction_results)
 
         results = agent.run(
             data_report={"validation_passed": True},

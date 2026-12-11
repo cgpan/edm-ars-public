@@ -68,7 +68,7 @@ Pick the entry type by paper kind:
    need a citation you do not have, write the claim without one or
    attribute it in prose.
 7. **No orphan entries.** Do not pad `references.bib` with entries the
-   text never cites; a reference list is a record of engagement, not a
+   text never cites; a reference list is a record of engagement, and never a
    length target.
 
 ## Citation depth by venue

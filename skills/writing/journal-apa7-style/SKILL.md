@@ -27,7 +27,7 @@ Applies when the run targets a JOURNAL venue (config
 ## Length and depth (~8000 words)
 
 Target **7,000–9,000 words** of body text — roughly 3× a conference
-paper. The extra length is DEPTH, not padding:
+paper. The extra length is DEPTH and never padding:
 
 | Section | Words | Journal-depth expectations |
 |---|---|---|
@@ -55,5 +55,5 @@ paper. The extra length is DEPTH, not padding:
 Journal reviewers read for OVERCLAIM first: every quantitative claim
 carries its statistic and decision rule; measurement/causal claim
 licenses (invariance level, identification assumptions) are stated
-where the claim is made, not only in limitations. Use "we" active
+where the claim is made and never only in limitations. Use "we" active
 voice; students not subjects.

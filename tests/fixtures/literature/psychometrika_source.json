@@ -1,0 +1,14 @@
+{
+  "id": "https://openalex.org/S186480540",
+  "display_name": "Psychometrika",
+  "is_core": true,
+  "is_in_doaj": false,
+  "type": "journal",
+  "works_count": 4234,
+  "cited_by_count": 421823,
+  "summary_stats": {
+    "2yr_mean_citedness": 2.1666666666666665,
+    "h_index": 223,
+    "i10_index": 2729
+  }
+}

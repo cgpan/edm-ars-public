@@ -134,12 +134,38 @@ transcript-based GPA), it escalates to a critical issue.
       "auc_ci_lower": 0.798, "auc_ci_upper": 0.847
     }
   },
+  "roc_curves": {
+    "XGBoost": {
+      "fpr": [...], "tpr": [...], "auc": 0.823,
+      "auc_ci_lower": 0.798, "auc_ci_upper": 0.847,
+      "precision": [...], "recall": [...], "pr_auc": 0.61
+    }
+  },
+  "test_predictions": {
+    "y_true": [...],
+    "models": {"LogisticRegression": [...], "RandomForest": [...], "XGBoost": [...]},
+    "partition": "test"
+  },
   "figures_generated": [
     "roc_curves.png", "calibration_curve.png", "confusion_matrix.png",
     "shap_summary.png", "shap_importance.png", "pdp_X1TXMTSC.png", ...
   ]
 }
 ```
+
+### Required recording for the ROC/PR figure (round-1 ho_pred)
+
+`test_predictions` is the primary record: the true label and every model's
+score on the same held-out test rows (`{y_true, models: {model: [...]},
+partition: "test"}`). The pipeline computes every model's AUC, its 95% CI (one
+stated bootstrap method for all models) and its ROC/PR curve from it, and both
+the metric table and the `pred_fig1_roc_pr` figure print that one output; the
+recorded `all_models` AUC/CI are printed only when the per-model record is
+absent. `roc_curves` (the coordinates from
+`sklearn.metrics.roc_curve`/`precision_recall_curve`) remains the fallback
+record. Without either record the figure cannot be drawn and the run blocks
+with `required_display_missing` (that is what happened to ho_pred in round 1,
+whose results.json had only the `all_models` metrics).
 
 ## Source provenance
 

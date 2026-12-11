@@ -46,12 +46,40 @@ def _expand_env(value):
     return value
 
 
+def _require_lsar_home_when_gated(config: dict) -> None:
+    """Raise a message a human can act on when the gate cannot find LSAR."""
+    gate = config.get("review_gate") or {}
+    if not gate.get("enabled", False):
+        return
+    home = os.environ.get("LSAR_HOME", "")
+    expanded = os.path.expandvars(str(home))
+    if not expanded or not os.path.isdir(expanded):
+        raise ValueError(
+            "review_gate.enabled is true but LSAR_HOME does not point at an "
+            f"LSAR checkout (LSAR_HOME={home!r}). Set LSAR_HOME to the LSAR "
+            "project root, or set review_gate.enabled: false. The gate needs "
+            "the lsar package, its config and its calibration file."
+        )
+    if not os.path.isdir(os.path.join(expanded, "lsar")):
+        raise ValueError(
+            f"LSAR_HOME={expanded!r} does not look like the LSAR project "
+            "(no lsar/ package inside it)."
+        )
+
+
 def load_config(path: str = "config.yaml") -> dict:
     with open(path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     os.environ.setdefault("LSAR_HOME", DEFAULT_LSAR_HOME)
     config = _expand_env(config)
+
+    # Q9 (owner approval 2026-11-01): fail fast when the gate is enabled and
+    # the LSAR checkout is not there. Before this the gate imported nothing,
+    # logged "No module named 'lsar'" into pipeline.log, and recorded
+    # passed=False score=0.00 -- an absent reviewer indistinguishable from a
+    # paper that failed review.
+    _require_lsar_home_when_gated(config)
 
     missing_top = _REQUIRED_TOP_KEYS - set(config.keys())
     if missing_top:

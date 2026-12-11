@@ -8,6 +8,8 @@ match the script.
 """
 from __future__ import annotations
 
+import pytest
+
 from scripts.quasi_experimental_gates import (
     did_estimate,
     did_pretrend_check,
@@ -22,6 +24,7 @@ from scripts.quasi_experimental_gates import (
 
 
 class TestReplicatedGate:
+    @pytest.mark.slow
     def test_full_gate_passes(self) -> None:
         # Run at the CERTIFIED configuration — downscaling n/reps
         # changes the statistics the thresholds were set against

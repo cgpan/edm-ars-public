@@ -1,0 +1,273 @@
+{
+  "task_id": "ho2_psy_cal_els_english",
+  "task_type": "psychometrics",
+  "dataset": "els_2002",
+  "research_question": "How well does the ELS:2002 five-item English self-efficacy scale function as a measurement instrument - graded-response calibration, test information, marginal reliability, and differential item functioning by sex (BYSEX) and by school control (BYSCTRL, public vs Catholic or other private)? The five items are the codebook inputs to the BYENGLSE composite; this study calibrates the items directly rather than using the composite.",
+  "scale_name": "ELS:2002 English self-efficacy",
+  "item_columns": [
+    "BYS89C",
+    "BYS89F",
+    "BYS89I",
+    "BYS89K",
+    "BYS89M"
+  ],
+  "reverse_items": [],
+  "response_labels": {
+    "Almost always": 4,
+    "Often": 3,
+    "Sometimes": 2,
+    "Almost never": 1
+  },
+  "factor_model": "ENG =~ BYS89C + BYS89F + BYS89I + BYS89K + BYS89M",
+  "grouping_vars": [
+    "BYSEX",
+    "els_public_school"
+  ],
+  "grouping_notes": "BYSEX: 1 Male / 2 Female. els_public_school: BYSCTRL recode - 1 Public, 2 Catholic and 3 Other private -> 0; unit non-response and missing excluded. The recipe is data_registry/datasets/els_2002.yaml#derived_variables.els_public_school.",
+  "method_battery": [
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5"
+  ],
+  "target_population": "ELS:2002 tenth graders who answered all five English self-efficacy items",
+  "estimator_plan": {
+    "primary": "WLSMV",
+    "ordinal_items": true,
+    "grm": "graded response model (P4) on the five four-category items",
+    "numeric_sensitivity": "MLR",
+    "declaration": "The graded-response model is the calibration of record; ordinal CFA with WLSMV provides the fit statistics; MLR on numeric-scored items is a labelled sensitivity. Items are never imputed."
+  },
+  "primary_analysis": {
+    "method": "P4",
+    "label": "graded-response calibration of the five-item English self-efficacy scale with test information and marginal reliability",
+    "result_keys": [
+      "measurement_results.P4_grm.params",
+      "measurement_results.P4_grm.test_information",
+      "measurement_results.P4_grm.marginal_reliability"
+    ],
+    "require_no_error": true
+  },
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "unweighted_descriptives",
+    "source_row_key": "STU_ID",
+    "cluster_id_variable": "F1SCH_ID (752 real school IDs covering about 76% of students; cluster ID only, never a predictor)",
+    "representativeness_claim": "forbidden_unweighted_els_extract",
+    "recorded_limitation": "The ELS:2002 public-use extract's analysis weight (BYSTUWT) is excluded from the analytic variable pool by the registry's tier-3 rules and no replicate-weight file is present, so every estimate is unweighted and no population-representativeness claim is made. F1SCH_ID is carried as the partial school cluster identifier for cluster-aware inference; students without it are singleton clusters and the paper says so."
+  },
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_weighted_estimate",
+    "no_dif_claim_without_effect_size"
+  ],
+  "additional_constraints": "Fit the graded-response model on the five four-category items; report discrimination and threshold parameters, test information and marginal reliability. DIF is estimated by BYSEX and by the derived binary els_public_school (public vs Catholic/other private) with the certified decision rule: flagged iff p_overall < .01 AND McFadden Delta-R2 >= .02; never a p-value alone. Report the DIF cell counts and the group n; the private group has sparse extreme categories and that is a precision limitation to state. Items are never imputed; the GRM uses native NA and reports the analyzed n. The population is students who answered all five items; state it.",
+  "required_displays": [
+    {
+      "id": "psy_tab1_items",
+      "kind": "table",
+      "title": "Item Descriptions and Response Distributions",
+      "file": "tables/psy_tab1_items.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "psy_tab2_fit",
+      "kind": "table",
+      "title": "Model Fit Statistics",
+      "file": "tables/psy_tab2_fit.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "psy_tab3_loadings",
+      "kind": "table",
+      "title": "Standardized Loadings and Reliability",
+      "file": "tables/psy_tab3_loadings.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "psy_tab4_dif",
+      "kind": "table",
+      "title": "Differential Item Functioning by Item",
+      "file": "tables/psy_tab4_dif.tex",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "psy_fig1_information",
+      "kind": "figure",
+      "title": "Test Information and Conditional Standard Error",
+      "graphic": "psy_fig1_information.pdf",
+      "sidecar": "fig_psy_fig1_information.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "psy_fig2_dif",
+      "kind": "figure",
+      "title": "DIF Effect Sizes Against Flagging Thresholds",
+      "graphic": "psy_fig2_dif.pdf",
+      "sidecar": "fig_psy_fig2_dif.json",
+      "helper": "dif_dotplot",
+      "estimand": "dif_effect_size",
+      "required": true,
+      "main_text": true,
+      "order": 6
+    },
+    {
+      "id": "psy_fig_a1_loadings",
+      "kind": "figure",
+      "title": "Standardized Loadings With Confidence Intervals",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig_a1_loadings.pdf",
+      "sidecar": "fig_psy_fig_a1_loadings.json",
+      "helper": "loadings_dotplot",
+      "estimand": "standardized_loading",
+      "order": 7
+    },
+    {
+      "id": "psy_fig_a2_information_by_group",
+      "kind": "figure",
+      "title": "Test Information by Group",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig_a2_information_by_group.pdf",
+      "sidecar": "fig_psy_fig_a2_information_by_group.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "order": 8
+    }
+  ],
+  "display_limit_main_text": 7,
+  "derived_variables": [
+    {
+      "name": "els_public_school",
+      "type": "binary",
+      "source_columns": [
+        "BYSCTRL"
+      ],
+      "source": "ELS:2002 BYSCTRL (School control)",
+      "registry_recipe": "data_registry/datasets/els_2002.yaml#derived_variables.els_public_school",
+      "codebook": "data/raw/els_2002/Codebook_ELS_02_12.txt lines 1601-1637 (File: BYF1SCH, Name: BYSCTRL, position 100; 1 Public, 2 Catholic, 3 Other private, -9 Missing)",
+      "recipe": {
+        "version": 1,
+        "kind": "recode",
+        "input_values": {
+          "1": 1,
+          "2": 0,
+          "3": 0
+        },
+        "sentinels": [
+          -9,
+          -8,
+          -4
+        ],
+        "output_labels": {
+          "0": "Catholic or other private",
+          "1": "Public"
+        },
+        "missing_rule": "NA when BYSCTRL is NA or a sentinel"
+      }
+    }
+  ],
+  "spec_provenance": {
+    "phase": "1g",
+    "freeze_manifest": "runs/phase1g_heldout_specs_manifest.json",
+    "feasibility_evidence": "work/phase1g_ho2_feasibility.json",
+    "feasibility_report": "work/phase1g_ho2_feasibility.md",
+    "data_profile_command": ".venv/bin/python work/phase1g_ho2_feasibility.py",
+    "derived_variable_schema": "work/phase1g_derived_variable_schema.md",
+    "registry_additions": "work/phase1g_registry_additions.md",
+    "codebook_citations": [
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYS89C",
+        "position": 5764,
+        "line_start": 94661,
+        "line_end": 94694,
+        "what_is_cited": "item: I'm certain I can understand the most difficult material presented in English texts"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYS89F",
+        "position": 5770,
+        "line_start": 94771,
+        "line_end": 94804,
+        "what_is_cited": "item: I'm confident I can understand the most complex material presented by my English teacher"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYS89I",
+        "position": 5776,
+        "line_start": 94881,
+        "line_end": 94914,
+        "what_is_cited": "item: I'm confident I can do an excellent job on my English assignments"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYS89K",
+        "position": 5780,
+        "line_start": 94954,
+        "line_end": 94986,
+        "what_is_cited": "item: I'm confident I can do an excellent job on my English tests"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYS89M",
+        "position": 5784,
+        "line_start": 95027,
+        "line_end": 95060,
+        "what_is_cited": "item: I'm certain I can master the skills being taught in my English class"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYENGLSE",
+        "position": 361,
+        "line_start": 37083,
+        "line_end": 37142,
+        "what_is_cited": "composite whose inputs are these five items: *INPUTS ARE BYS89C F I K M at line 37098; alpha .93"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSEX",
+        "position": 71,
+        "line_start": 32998,
+        "line_end": 33026,
+        "what_is_cited": "DIF grouping: 1 Male / 2 Female"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF1SCH",
+        "variable": "BYSCTRL",
+        "position": 100,
+        "line_start": 1601,
+        "line_end": 1637,
+        "what_is_cited": "DIF grouping source: 1 Public, 2 Catholic, 3 Other private, -9 Missing"
+      }
+    ],
+    "item_bank": "data_registry/datasets/els_2002.yaml#item_banks.english_self_efficacy"
+  },
+  "known_concerns_to_flag": [
+    "HO2-CAL-01 the English items are one series within the item set a-v; reserve codes include -7 (not administered or breakoff, n=580), -6 (multiple response, n=6-12), -8 (skip, 305) and -4 (nonrespondent, 648); the analytic sample is the 10672 students who answered all five items",
+    "HO2-CAL-02 category sparsity: the smallest category share is 5.25% overall, but within groups it falls to 4.78% for female students and 4.07% for the private group; DIF is reported with effect sizes and cell counts, never p-values alone, and the sparse-cell precision limitation is stated",
+    "HO2-CAL-03 grouping n: BYSEX 5067 male / 5605 female; els_public_school 8265 public / 2407 private (Catholic or other private); the private group is the smaller DIF group and its estimates carry wider intervals",
+    "HO2-CAL-04 the five items are the codebook inputs to the BYENGLSE composite, and the study calibrates the items directly (not the composite); the paper states that the item set is not the BYENGLSE scale as released by NCES"
+  ]
+}

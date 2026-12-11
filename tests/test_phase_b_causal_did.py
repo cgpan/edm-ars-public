@@ -360,6 +360,7 @@ class TestCriticJsonRetry:
 # ---------------------------------------------------------------------------
 
 class TestDidV2Certification:
+    @pytest.mark.slow
     def test_certification_gate_passes_at_certified_defaults(self) -> None:
         # Standing rule (Arc R/Q): tests run the gate itself, no downscaling.
         import warnings

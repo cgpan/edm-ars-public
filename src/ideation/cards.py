@@ -445,6 +445,15 @@ def _facts(
         reg, reg_path = _feas.load_registry(dataset, registry_dir)
     elif dataset:
         reg_path = f"{dataset}.yaml (caller-supplied registry)"
+    # Phase 1i section 4.2 I19 (K26): a caller-supplied registry gets the same
+    # canonical response-label direction the shared loader applies.
+    if isinstance(reg, dict) and reg:
+        try:
+            from src import item_tables
+
+            reg = item_tables.canonical_registry(reg)
+        except Exception:  # noqa: BLE001 - a malformed bank never blocks the screen
+            pass
 
     variables = (reg.get("variables") or {}) if isinstance(reg, dict) else {}
     outcomes = [o for o in (variables.get("outcomes") or []) if isinstance(o, dict)]
@@ -1050,7 +1059,27 @@ def _complete_psychometrics(
             spec["item_columns"] = items
             spec.setdefault("scale_name", f"{facts.dataset} {bank_name}")
             if bank.get("response_labels"):
-                spec.setdefault("response_labels", bank["response_labels"])
+                # Phase 1h 4.1: the canonical response_labels direction is
+                # label -> code (the frozen HO-3 psychometric specs use it).
+                # A bank that still maps code -> label is not accepted: the
+                # reader raises, and the spec is left without that map rather
+                # than carrying the wrong direction into the DataEngineer.
+                from src import item_tables
+
+                try:
+                    spec.setdefault(
+                        "response_labels",
+                        item_tables.canonical_response_labels(
+                            bank["response_labels"],
+                            where=f"item_banks.{bank_name}.response_labels",
+                        ),
+                    )
+                except ValueError:
+                    _note(
+                        notes,
+                        f"item bank {bank_name!r} response_labels not copied",
+                        "canonical direction is label -> code; convert the registry bank",
+                    )
             if bank.get("reverse"):
                 spec.setdefault(
                     "reverse_items", [str(i) for i in bank["reverse"]]

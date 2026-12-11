@@ -1,0 +1,14 @@
+{
+  "schema": "literature_filter_v1_fallback",
+  "n_in": 3,
+  "n_kept": 1,
+  "n_dropped": 1,
+  "dropped": [
+    {
+      "title": "Autism rating scale psychometrics in a clinical sample",
+      "relevance": "off-domain",
+      "reason": "clinical psychometrics, not school self-efficacy"
+    }
+  ],
+  "venue_quality": {}
+}

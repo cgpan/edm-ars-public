@@ -103,19 +103,23 @@ Each predictor entry has at minimum `name`, `label`, `type`, `wave`,
 `protected_attribute: true` (drives subgroup analysis), `note`,
 `temporal_warning` (later-wave warning), or `derived: true`.
 
-## NCES missing codes (treat all of these as missing)
+## NCES missing codes (per variable, not one list for all)
 
-Numeric sentinels: `-1` (legitimate skip), `-4` (nonrespondent),
-`-5` (data suppressed), `-6` (component not applicable),
-`-7` (item legitimate skip / NA), `-8` (unit non-response),
-`-9` (missing).
+Numeric codes that occur in the file: `-1` (legitimate skip), `-4`
+(nonrespondent), `-5` (data suppressed), `-6` (component not applicable),
+`-7` (item legitimate skip / NA), `-8` (unit non-response), `-9`
+(missing). Only `-8` and `-9` are reserved in every numeric variable. Any
+other code is reserved only where it is a whole negative number below the
+variable's `range`, or where the variable's own entry lists it
+(`codebook.missing_codes`): `-1.00` and `-4.00` are real scores of several
+standardised scales.
 
 Text labels (the public-use CSV stores labels, not numeric codes — see
 `hsls09-csv-format-quirks`): `"Missing"`, `"Unit non-response"`,
 `"Item legitimate skip/NA"`, `"Data suppressed"`,
 `"Component not applicable"`, `"Don't know"`.
 
-The full sentinel list is in `registry["missingness"]["sentinel_codes_or_labels"]`.
+The union of all codes and labels is in `registry["missingness"]["sentinel_codes_or_labels"]`. It is not a list to apply to every column. In `analytic_input.csv` the host's extraction has already read as empty: `-8` and `-9` in every continuous variable, every whole negative number below a continuous variable's `range`, and the codes a variable's own entry lists.
 
 ## Related skills
 

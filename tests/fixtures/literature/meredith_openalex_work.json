@@ -1,0 +1,42 @@
+{
+  "id": "https://openalex.org/W1963742443",
+  "doi": "https://doi.org/10.1007/bf02294825",
+  "title": "Measurement Invariance, Factor Analysis and Factorial Invariance",
+  "display_name": "Measurement Invariance, Factor Analysis and Factorial Invariance",
+  "publication_year": 1993,
+  "language": "en",
+  "type": "article",
+  "cited_by_count": 4538,
+  "authorships": [
+    {
+      "author": {
+        "display_name": "William Meredith"
+      }
+    }
+  ],
+  "abstract_inverted_index": {
+    "Measurement": [
+      0
+    ],
+    "invariance": [
+      1
+    ],
+    "is": [
+      2
+    ],
+    "defined.": [
+      3
+    ]
+  },
+  "primary_location": {
+    "source": {
+      "id": "https://openalex.org/S186480540",
+      "display_name": "Psychometrika",
+      "is_core": true,
+      "is_in_doaj": false,
+      "type": "journal",
+      "issn_l": "0033-3123"
+    }
+  },
+  "locations": []
+}

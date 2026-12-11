@@ -1,0 +1,33 @@
+# Venue profile: EDM: International Conference on Educational Data Mining
+# Read by src/venues.py and the Writer. One file per venue so the choice is
+# data, not a branch in code (audit section 7: "make style and venue
+# configurable ... chosen through venue profiles").
+name: EDM
+full_name: "EDM: International Conference on Educational Data Mining"
+# conference -> ACM sigconf; journal -> APA 7 (apa7 document class)
+style: conference
+template: templates/paper_template_v2.tex
+# LSAR's venue key. Must match a criteria file in the LSAR checkout
+# (venue_criteria/<key>_2026.yaml). An uncalibrated venue's scores are
+# advisory: LSAR has no P25 threshold computed for it.
+lsar_venue: EDM
+lsar_calibrated: true
+# Reporting standard this venue expects, with the version checked against the
+# publisher's current guidance. "none" means no specific standard is claimed.
+reporting_standard:
+  name: none
+  version: ""
+  note: No specific reporting standard is claimed for this venue.
+# Section structure the Writer aims for, and the word budget per section.
+structure:
+  - {section: Introduction, words: 900}
+  - {section: Related Work, words: 700}
+  - {section: Methods, words: 1200}
+  - {section: Results, words: 1000}
+  - {section: Discussion, words: 800}
+  - {section: Limitations, words: 400}
+# Body length target. p25/min come from data_registry/venue_norms.yaml where a
+# corpus exists; a venue with no corpus states so rather than guessing.
+length:
+  body_words_target: 7200
+  source: "venue_norms"

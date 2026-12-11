@@ -2,22 +2,26 @@
   "task_id": "v3_1_itr_smoketest_mtheff_college_r3",
   "task_type": "causal_itr",
   "dataset": "hsls09_public",
-  "research_question": "For whom does high (>= median) 9th-grade math self-efficacy change the probability of ever attending college by Wave 4 - learn and evaluate an interpretable targeting rule over baseline SES, prior math achievement, and sex, under the no-unmeasured-confounding assumption, in the HSLS:09 analytic sample?",
+  "research_question": "How does the probability of ever attending college by Wave 4 vary across students observed above versus below the median of ninth-grade math self-efficacy, and how does a simple decision rule built on pre-treatment student characteristics compare with constant-assignment rules in held-out data? The treatment contrast is an observed between-student difference and never a manipulable intervention; the study describes effect heterogeneity and makes no policy-value claim.",
   "treatment": {
     "variable": "X1MTHEFF",
     "operationalization": "median_split_binary",
-    "rationale_for_PF": "median split chosen for first-pass smoke test; auditing whether PF flags this as ESC-07 (continuous treatment, undefined contrast) is part of the test"
+    "rationale_for_PF": "The median split is of an OBSERVED attitude and never a manipulable exposure. The contrast is an associational comparison of students observed above vs below the median; the analysis plan therefore reframes the study as a description of effect heterogeneity and declares that no policy value is claimed as a causal quantity."
   },
   "outcome": {
     "variable": "X4EVRATNDCLG",
     "type": "binary",
     "definition": "ever attended any postsecondary institution by Wave 4"
   },
-  "target_estimand_hint": "policy value of a learned rule vs best constant policy",
+  "target_estimand_hint": "Associational comparison of college-attendance probability for students observed above vs below the median of X1MTHEFF, conditional on pre-treatment characteristics; no intervention or policy-value estimand is claimed.",
   "primary_method": "M6",
   "comparator_method": "M1",
   "secondary_methods": [
-    "M5"
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M7"
   ],
   "exclude_methods": [],
   "rationale_for_method_set": "M1+M2+M3+M4 cover the four canonical SOO methods at fixed-treatment level; M5 (causal forest) added in 3b.7 to exercise the CATE pathway and test the M5 skill body for the first time. Subgroup-of-interest for M5: X1SEX (binary).",
@@ -27,12 +31,7 @@
     "X1TXMTSCOR",
     "X1SEX",
     "X1RACE",
-    "X1SCHOOLBEL",
-    "X1MTHID",
-    "X1MTHUTI",
-    "X1MTHINT",
     "X1PAREDU",
-    "X1STUEDEXPCT",
     "X1LOCALE",
     "X1CONTROL"
   ],
@@ -40,5 +39,103 @@
     "X1SES",
     "X1TXMTSCOR",
     "X1SEX"
-  ]
+  ],
+  "primary_analysis": {
+    "method": "M1",
+    "label": "ATT for students above the median of ninth-grade math self-efficacy: the covariate-adjusted average difference in college attendance for above- vs below-median students, averaged over the treated (above-median) group (descriptive heterogeneity, no policy claim)",
+    "result_keys": [
+      "estimates.M1.att",
+      "estimates.M1.ci_lower",
+      "estimates.M1.ci_upper"
+    ],
+    "require_no_error": true
+  },
+  "sensitivity_adjustment_set": [
+    "X1SCHOOLBEL",
+    "X1MTHID",
+    "X1MTHUTI",
+    "X1MTHINT",
+    "X1STUEDEXPCT"
+  ],
+  "adjustment_set_rationale": "Primary adjustment set holds PRE-TREATMENT variables only. Same-wave attitudes (belonging; math identity, interest and utility; educational expectations) are plausibly post-treatment/mediators and move to a labelled sensitivity analysis.",
+  "manipulable_treatment": false,
+  "claim_constraints": [
+    "no_policy_value_language",
+    "no_intervention_claim",
+    "report_as_descriptive_heterogeneity",
+    "no_policy_implication_sentence"
+  ],
+  "evaluation_design": {
+    "primary": "analytic_sample",
+    "n_primary_sample_key": "data_report.analytic_n",
+    "declaration": "The headline associational contrast uses the analytic sample; its n is recorded in results/evaluation_design. Five-fold cross-fitting is a labelled secondary evaluation for the descriptive rule comparison.",
+    "folds_secondary": 5,
+    "bootstrap_unit": "cluster"
+  },
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "sensitivity": "brr_replicate_wave_matched",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The primary estimate stays the unweighted analytic-sample one, but the analytic input carries STU_ID and the base-year BRR replicate family, so Table 1 population descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate.",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year_student",
+    "source_row_key": "STU_ID",
+    "source_row_key_survives_to": "analytic_input.csv (data_manifest.json brr block)"
+  },
+  "required_displays": [
+    {
+      "id": "itr_tab1_sample",
+      "kind": "table",
+      "title": "Sample and Evaluation Split",
+      "required": true,
+      "main_text": true,
+      "order": 1,
+      "file": "tables/itr_tab1_sample.tex"
+    },
+    {
+      "id": "itr_tab2_policy_values",
+      "kind": "table",
+      "title": "College-Attendance Probabilities for Alternative Assignment Rules",
+      "required": true,
+      "main_text": true,
+      "order": 2,
+      "file": "tables/itr_tab2_policy_values.tex",
+      "estimand": "assignment_rule_probability"
+    },
+    {
+      "id": "itr_tab3_subgroups",
+      "kind": "table",
+      "title": "Subgroup Differences in College-Attendance Probabilities",
+      "required": true,
+      "main_text": true,
+      "order": 3,
+      "file": "tables/itr_tab3_subgroups.tex"
+    },
+    {
+      "id": "itr_fig1_policy_values",
+      "kind": "figure",
+      "title": "Estimated College-Attendance Probabilities by Assignment Rule",
+      "required": true,
+      "main_text": true,
+      "order": 4,
+      "graphic": "itr_fig1_policy_values.pdf",
+      "sidecar": "fig_itr_fig1_policy_values.json",
+      "helper": "policy_values_plot",
+      "estimand": "assignment_rule_probability"
+    },
+    {
+      "id": "itr_fig2_policy_tree",
+      "kind": "figure",
+      "title": "Learned Treatment Rule",
+      "required": true,
+      "main_text": true,
+      "order": 5,
+      "graphic": "itr_fig2_policy_tree.pdf",
+      "sidecar": "fig_itr_fig2_policy_tree.json",
+      "helper": "policy_tree_plot",
+      "estimand": "policy_rule"
+    }
+  ],
+  "display_limit_main_text": 7,
+  "primary_method_role": "primary_method M6/M7 are the policy-learning machinery, reported as a DESCRIPTIVE heterogeneity analysis; the primary estimate is primary_analysis.method M1 (associational contrast). No policy-value claim."
 }

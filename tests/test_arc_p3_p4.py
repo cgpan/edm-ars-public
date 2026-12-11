@@ -55,7 +55,10 @@ class TestBibHonesty:
     def test_absent_venue_is_declared_not_invented(self) -> None:
         entry = build_bib_entry(_paper("p1"))
         assert "@misc{p1" in entry
-        assert "Venue metadata unavailable" in entry
+        # Phase 1e owner rule: the bibliography never prints a placeholder.
+        # An absent venue prints no venue (author/year/title/DOI only) and is
+        # still never invented.
+        assert "Venue metadata unavailable" not in entry
         assert "Educational Data Mining" not in entry
 
     def test_journal_venue_becomes_article(self) -> None:
@@ -94,17 +97,22 @@ class TestBibHonesty:
 
 class TestReconciliation:
     TEX = (
-        r"\documentclass{article}\begin{document}"
-        r"Prior work \cite{real1} and \parencite{ghost99} agree."
-        r"\end{document}"
+        "\\documentclass{article}\\begin{document}\n"
+        "Background holds \\cite{real1}. "
+        "Prior work \\cite{real1} and \\parencite{ghost99} agree.\n"
+        "\\end{document}"
     )
 
     def test_invented_key_is_stripped(self) -> None:
+        """Phase 1j WP2: the invented key leaves with its whole sentence; taking
+        out only \\parencite{ghost99} would leave "Prior work ... and agree"."""
         bib = build_bibtex([_paper("real1")])
         tex, out_bib, stats = reconcile_citations(self.TEX, bib, [_paper("real1")])
         assert "ghost99" not in tex
-        assert "real1" in tex
+        assert "Prior work" not in tex and "agree" not in tex
+        assert "Background holds \\cite{real1}." in tex
         assert stats["stripped"] == 1
+        assert stats["sentences_deleted"] == 1
         assert stats["invented_keys"] == ["ghost99"]
 
     def test_pool_key_is_backfilled_not_stripped(self) -> None:
@@ -120,9 +128,9 @@ class TestReconciliation:
         """The F-E2A-SECTIONWISE-BIB-DRIFT contract, stated directly."""
         papers = [_paper(f"p{i}") for i in range(6)]
         tex = (
-            r"\begin{document}"
-            + " ".join(rf"\parencite{{p{i}}}" for i in range(6))
-            + r"\cite{invented2020}\end{document}"
+            "\\begin{document}\n"
+            + " ".join(rf"Claim {i} \parencite{{p{i}}}." for i in range(6))
+            + " A made-up claim \\cite{invented2020}.\n\\end{document}"
         )
         out_tex, out_bib, _ = reconcile_citations(tex, "", papers)
         from src.manuscript_linter import _BIB_ENTRY
@@ -140,7 +148,7 @@ class TestReconciliation:
 
     def test_placeholder_keys_stripped_when_real_papers_exist(self) -> None:
         papers = [_paper("real1")]
-        tex = r"\begin{document}A \cite{placeholder_1} B \cite{real1}.\end{document}"
+        tex = "\\begin{document}\nA \\cite{placeholder_1} B. C \\cite{real1}.\n\\end{document}"
         out_tex, _, stats = reconcile_citations(tex, build_bibtex(papers), papers)
         assert "placeholder_1" not in out_tex
         assert "real1" in out_tex
@@ -164,7 +172,7 @@ class TestReconciliation:
 
     def test_stripping_tidies_space_before_punctuation(self) -> None:
         papers = [_paper("real1")]
-        tex = r"\begin{document}Claim \cite{real1} and more \cite{ghost1} .\end{document}"
+        tex = "\\begin{document}\nClaim \\cite{real1}. And more \\cite{ghost1} .\n\\end{document}"
         out_tex, _, _ = reconcile_citations(tex, build_bibtex(papers), papers)
         assert "  " not in out_tex.replace(r"\begin", "")
         assert " ." not in out_tex
@@ -183,6 +191,7 @@ class TestStrippedCitationStillCompiles:
         papers = [_paper("real1", venue="Journal of Learning Analytics")]
         tex = (
             "\\documentclass{article}\n\\begin{document}\n"
+            "Background holds \\cite{real1}.\n"
             "Prior work \\cite{real1} and \\cite{ghost1} agree, as others "
             "note \\cite{ghost2} .\n"
             "\\bibliographystyle{plain}\n\\bibliography{references}\n"
@@ -344,7 +353,7 @@ class TestWriterProducesConsistentArtifacts:
         writer = self._writer(tmp_path)
         tex = (
             "\\documentclass[sigconf]{acmart}\n\\begin{document}\n"
-            "A \\cite{real1} B \\cite{nope99}\n"
+            "A \\cite{real1}. B \\cite{nope99}.\n"
             "\\bibliography{references}\n\\end{document}\n"
         )
         writer.call_llm = lambda *a, **k: f"```latex\n{tex}\n```"

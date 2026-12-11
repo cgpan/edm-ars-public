@@ -514,6 +514,32 @@ class TestOrchestratorPreflightWiring:
             _inject_skills=MagicMock(),
             data_engineer=MagicMock(),
         )
+        # _run_engineering runs the post-DataEngineer guards through
+        # self._validate_de_outputs (audit issue 6: one implementation shared
+        # with the revision path). A SimpleNamespace stand-in has to carry it,
+        # bound to itself, or _run_engineering would raise AttributeError and
+        # the catch-all would report an abort that never happened.
+        fake._validate_de_outputs = Orchestrator._validate_de_outputs.__get__(fake)
+        # Batch 31 (2026-11-18): the stand-in carries the real methods the
+        # pre-flight calls after its contract checks. It lacked
+        # _record_positivity_guard, so test_preflight_passes_good_matrix ended
+        # in the function's last handler on an AttributeError ("treated as
+        # pass") and never reached the line behind it, which read a name that
+        # did not exist. The test that should have caught that line was dead.
+        for name in (
+            "_record_positivity_guard",
+            "_record_design_check",
+            "_remove_earlier_design_record",
+            "_note_swallowed_error",
+            "_host_check_could_not_run",
+        ):
+            # Bound where the class has it, so that on the code before batch
+            # 31 (which has only the first) the six other tests of this class
+            # run as they did and the two changed ones fail for their own
+            # reasons, not on this helper.
+            method = getattr(Orchestrator, name, None)
+            if method is not None:
+                setattr(fake, name, method.__get__(fake))
         return fake
 
     def test_preflight_returns_none_for_prediction(self, tmp_path: Path) -> None:
@@ -535,14 +561,32 @@ class TestOrchestratorPreflightWiring:
         fake = self._fake_self(tmp_path)
         fake.data_engineer.load_registry.return_value = _registry()
         assert Orchestrator._run_post_de_preflight(fake) is None
+        # Batch 31: it passed because every check ran, not because an error
+        # was caught. The design check's record is there and no log line says
+        # that an error was treated as a pass or swallowed.
+        logged = " | ".join(str(call.args[-1]) for call in fake._log.call_args_list)
+        assert "treated as pass" not in logged and "SWALLOWED HOST ERROR" not in logged
+        assert "Design check: 4 columns" in logged
+        assert (tmp_path / "design_rank_check.json").exists()
+        assert not fake._abort.called and fake.ctx.errors == []
 
-    def test_probe_error_is_nonfatal(self, tmp_path: Path) -> None:
-        """A crashed probe (e.g. unreadable CSV) must be treated as a
-        pass, not kill a healthy run."""
+    def test_a_missing_design_file_is_a_violation_not_a_pass(self, tmp_path: Path) -> None:
+        """Batch 31 (class B: this test's expected value is reversed).
+
+        It was test_probe_error_is_nonfatal and held the rule "a crashed
+        probe (e.g. unreadable CSV) must be treated as a pass, not kill a
+        healthy run". Under that rule a NameError in the host's own code was
+        a pass for 148 recorded passes. A design file that is missing or
+        cannot be read is the data stage's fault: it is returned as a
+        violation, which grants the one targeted retry. Any other error stops
+        the run (tests/test_phase1j_b31_design_check.py).
+        """
         fake = self._fake_self(tmp_path)  # no train_X.csv written at all
         fake.data_engineer.load_registry.return_value = _registry()
-        assert Orchestrator._run_post_de_preflight(fake) is None
-        assert fake._log.called
+        violation = Orchestrator._run_post_de_preflight(fake)
+        assert violation is not None
+        assert "train_X.csv" in violation and "could not be read" in violation
+        assert not fake._abort.called and fake.ctx.errors == []
 
     def test_engineering_retry_flow(self, tmp_path: Path) -> None:
         """Violation on first pre-flight -> ONE targeted DE retry with

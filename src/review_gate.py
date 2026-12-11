@@ -63,6 +63,77 @@ DIMENSION_SECTION_MAP: dict[str, tuple[str, ...]] = {
 }
 
 
+#: Dimensions whose failure is an ANALYSIS problem, not a prose problem.
+#: Audit issue 4: these were routed to the Limitations section, so the cheapest
+#: way to clear a Rigor finding was to add a caveat -- the failure Kirgis et al.
+#: (2026) document in research agents.
+_REANALYSIS_DIMENSIONS: frozenset[str] = frozenset(
+    {
+        "Methodological Rigor",
+        "Empirical Support / Results",
+        "Empirical Support/Results",
+    }
+)
+
+
+def build_reanalysis_request(
+    focus_areas: list[dict[str, str]],
+    *,
+    passed: bool,
+    cycles_used: int,
+    max_cycles: int,
+) -> dict[str, Any]:
+    """A structured request to re-run analysis, instead of a Limitations edit.
+
+    Pure and side-effect free so the decision is testable on its own. This
+    records WHAT should be re-analysed; acting on it is the orchestrator's
+    call, and is a separate, config-gated change -- a state-machine loop that
+    no measurement has justified yet is worse than a recorded request.
+    """
+    rigour = [
+        area
+        for area in focus_areas
+        if area.get("dimension") in _REANALYSIS_DIMENSIONS
+    ]
+    if passed or not rigour:
+        return {
+            "required": False,
+            "reason": (
+                "the gate passed"
+                if passed
+                else "no failing dimension is an analysis problem"
+            ),
+        }
+    if cycles_used >= max_cycles:
+        return {
+            "required": True,
+            "actionable": False,
+            "reason": (
+                "the revision budget is exhausted; the finding is recorded "
+                "rather than answered with more prose"
+            ),
+            "dimensions": [area["dimension"] for area in rigour],
+            "target_agent": "Analyst",
+        }
+    return {
+        "required": True,
+        "actionable": True,
+        "reason": (
+            "a failing dimension is an analysis problem: re-analyse rather "
+            "than add a caveat"
+        ),
+        "dimensions": [area["dimension"] for area in rigour],
+        "target_agent": DIMENSION_AGENT_MAP.get(rigour[0]["dimension"], "Analyst"),
+        "instruction": (
+            "Re-examine the analysis for: "
+            + "; ".join(area["dimension"] for area in rigour)
+            + ". If the criticism is correct, fix the analysis. If it is not, "
+            "say so with the artifact that shows it. Do not convert it into a "
+            "limitations sentence."
+        ),
+    }
+
+
 # ---------------------------------------------------------------------------
 # Section-scoped revision
 # ---------------------------------------------------------------------------
@@ -198,15 +269,41 @@ class ReviewGate:
         config: dict,
         output_dir: Path,
         log_fn: Any = None,
+        run_guard: Any = None,
     ) -> None:
         self.config = config
         self.output_dir = Path(output_dir)
         self._log_fn = log_fn
+        #: Phase 1j T3: the run's per-run guard, checked before the revision
+        #: call. None for a gate constructed outside a guarded run (tests,
+        #: replay scripts).
+        self.run_guard = run_guard
 
         rg_cfg = config.get("review_gate", {})
         self.lsar_project_path = Path(rg_cfg.get("lsar_project_path", ""))
         self.lsar_config_path = Path(rg_cfg.get("lsar_config_path", ""))
         self.venue: str = rg_cfg.get("venue", "EDM")
+        # 2026-11-01: the MANUSCRIPT's venue decides who reviews it. A journal
+        # paper written for AERA Open must not be scored against the EDM
+        # conference criteria, and the profile already carries the matching
+        # LSAR venue -- so the two cannot drift apart. review_gate.venue stays
+        # the answer only for a config that names no manuscript venue.
+        try:
+            from src.venues import resolve_venue
+
+            _profile = resolve_venue(config)
+        except Exception:  # noqa: BLE001 - an absent profile is not an error here
+            _profile = None
+        if (
+            _profile is not None
+            and _profile.lsar_venue
+            and _profile.lsar_venue != self.venue
+        ):
+            self._log(
+                f"review gate venue {self.venue!r} -> {_profile.lsar_venue!r} "
+                f"(manuscript venue profile {_profile.name})"
+            )
+            self.venue = _profile.lsar_venue
         # V4 wave-2: the P25 threshold is anchored on EDM-conference
         # papers ONLY. Reviews for any other venue (the journal
         # profiles) run in ADVISORY mode: the score and full report are
@@ -217,6 +314,9 @@ class ReviewGate:
             rg_cfg.get("calibrated_venues", ["EDM"]))
         self.advisory_mode: bool = self.venue not in self.calibrated_venues
         self.max_cycles: int = rg_cfg.get("max_cycles", 2)
+        #: The cycle currently being evaluated; set by run_gate so the
+        #: re-analysis request can state whether budget remains.
+        self._current_cycle: int = 1
         self.pass_threshold: float = rg_cfg.get("pass_threshold", 5.5)
         self.dimension_floor: float = rg_cfg.get("dimension_floor", 3)
         # V3.7 Arc L (user decision 2026-07-03): calibrated P25 gate.
@@ -572,7 +672,8 @@ class ReviewGate:
         """
         lsar_root = str(self.lsar_project_path)
         if not os.path.isdir(lsar_root):
-            self._log(f"LSAR project path does not exist: {lsar_root}")
+            self._last_lsar_error = f"LSAR project path does not exist: {lsar_root}"
+            self._log(self._last_lsar_error)
             return None
 
         cycle_dir = self.output_dir / "lsar_review" / f"cycle_{cycle}"
@@ -615,7 +716,11 @@ class ReviewGate:
             return report_json
 
         except Exception as exc:
-            self._log(f"LSAR pipeline failed (cycle {cycle}): {exc}")
+            # Recorded, not merely logged: an unavailable reviewer must reach
+            # the release decision as review_gate_error, never as a score of
+            # 0.00 that looks like a paper which failed review.
+            self._last_lsar_error = f"LSAR pipeline failed (cycle {cycle}): {exc}"
+            self._log(self._last_lsar_error)
             return None
         finally:
             if added_to_path and lsar_root in sys.path:
@@ -736,6 +841,12 @@ class ReviewGate:
             "threshold_source": self.calibration_source,
             "below_calibrated_p25_advisory": below_calibrated_p25,
             "review_health_problem": review_health,
+            "reanalysis_request": build_reanalysis_request(
+                focus_areas,
+                passed=passed,
+                cycles_used=self._current_cycle,
+                max_cycles=self.max_cycles,
+            ),
         }
         return passed, diagnosis
 
@@ -833,7 +944,18 @@ class ReviewGate:
     )
 
     def _call_revision_llm(self, prompt: str) -> Optional[str]:
-        """Send *prompt* to the configured provider. ``None`` on failure."""
+        """Send *prompt* to the configured provider. ``None`` on failure.
+
+        Audit issue 11: this call goes straight to the SDK and used to leave
+        no trace in the cost ledger. Every run's review-gate revision spend
+        was therefore invisible -- to ``run_cost.json``, to the
+        ``cost_budget_usd` check, and to anyone quoting a $/paper figure.
+        The usage is now recorded through src.cost like every other call, and
+        Phase 1j T3's per-run guard checks the limits before it.
+        """
+        guard = getattr(self, "run_guard", None)
+        if guard is not None:
+            guard.before_call(stage="REVIEWING", agent="review_gate_revision")
         try:
             if self._llm_provider in ("deepseek", "openai"):
                 response = self._llm_client.chat.completions.create(
@@ -845,6 +967,7 @@ class ReviewGate:
                         {"role": "user", "content": prompt},
                     ],
                 )
+                self._record_gate_usage(response)
                 return response.choices[0].message.content or ""
             with self._llm_client.messages.stream(
                 model=self._llm_model,
@@ -853,10 +976,40 @@ class ReviewGate:
                 system=self._REVISION_SYSTEM_TEXT,
                 messages=[{"role": "user", "content": prompt}],
             ) as stream:
-                return stream.get_final_text()
+                final_message = stream.get_final_message()
+                self._record_gate_usage(final_message)
+                return "".join(
+                    getattr(block, "text", "") or ""
+                    for block in final_message.content
+                    if getattr(block, "type", None) == "text"
+                )
         except Exception as exc:
             self._log(f"LLM revision call failed: {exc}")
             return None
+
+    def _record_gate_usage(self, response: Any) -> None:
+        """Write this gate call's measured tokens to the run's cost ledger.
+
+        Phase 1j T3: the row now carries its timestamp and stage (so the
+        guard prices it at the hour it ran and records the stage of a stop),
+        and the per-run guard counts it like every other billed call.
+        """
+        try:
+            from src.cost import record_response_usage
+
+            usage = record_response_usage(
+                str(self.output_dir),
+                response,
+                agent="review_gate_revision",
+                model=self._llm_model,
+                provider=self._llm_provider,
+                stage="REVIEWING",
+            )
+            guard = getattr(self, "run_guard", None)
+            if guard is not None and usage is not None:
+                guard.observe(usage)
+        except Exception as exc:  # noqa: BLE001 — metering is never fatal
+            self._log(f"Could not record gate revision usage: {exc}")
 
     # -- budget arithmetic ---------------------------------------------
 
@@ -1528,17 +1681,41 @@ Overall: {diagnosis.get('overall_score', '?')}/10
         samples: list[tuple[float, dict, int]] = [
             (first_score, first_report, cycle)
         ]
+        failures = 0
         for extra in range(2, k + 1):
             sample_id = cycle * 100 + extra
             rep = self.run_lsar(pdf_path, cycle=sample_id)
             score = ((rep or {}).get("scores") or {}).get("overall_score")
             if rep is not None and score is not None:
                 samples.append((score, rep, sample_id))
+            else:
+                failures += 1
+
+        # Audit issue 12(d): samples[len // 2] is the median only for an ODD
+        # count. With k=3 and one failed sample the list has two entries and
+        # index 1 is the HIGHER of the two -- so a failed review silently
+        # raised the score that gated the paper, in exactly the case where
+        # the measurement is least reliable. Take the median of what
+        # actually came back (the mean of the two middle values when the
+        # count is even) and gate on the sample closest to it.
         samples.sort(key=lambda triple: triple[0])
-        median_score, median_report, median_id = samples[len(samples) // 2]
+        gating_scores = [s for s, _, _ in samples]
+        n = len(gating_scores)
+        if n % 2:
+            median_score = gating_scores[n // 2]
+        else:
+            median_score = (gating_scores[n // 2 - 1] + gating_scores[n // 2]) / 2.0
+        # The report must be one that actually ran, and its own score must be
+        # the closest to the median -- ties go to the LOWER score, because a
+        # tie means the sample set cannot distinguish them and the
+        # conservative reading of an ambiguous score is the lower one.
+        median_score, median_report, median_id = min(
+            samples,
+            key=lambda triple: (abs(triple[0] - median_score), triple[0]),
+        )
         self._log(
             f"Median sampling: scores={[round(s, 2) for s, _, _ in samples]} "
-            f"→ gating on median {median_score}"
+            f"({failures} sample(s) failed) → gating on {median_score}"
         )
         # I5 (AERA_OPEN audit): record WHICH sample the gate used — the
         # old summary attributed the median score to cycle_1 while
@@ -1546,6 +1723,8 @@ Overall: {diagnosis.get('overall_score', '?')}/10
         # and the sample set survived only in pipeline.log.
         median_report.setdefault("scores", {})["median_sampling"] = {
             "n_samples": len(samples),
+            "n_samples_requested": k,
+            "n_failed": failures,
             "all_scores": [s for s, _, _ in samples],
             "gated_sample_dir": f"cycle_{median_id}",
         }
@@ -1563,12 +1742,15 @@ Overall: {diagnosis.get('overall_score', '?')}/10
         )
 
         per_cycle_scores: list[dict] = []
+        self._last_lsar_error = getattr(self, "_last_lsar_error", None)
+        gate_error: Optional[str] = None
         final_passed = False
         final_score: float = 0.0
         final_recommendation: str = "Unknown"
         final_review_path: Optional[str] = None
 
         for cycle in range(1, self.max_cycles + 1):
+            self._current_cycle = cycle
             self._log(f"--- Review gate cycle {cycle}/{self.max_cycles} ---")
 
             # 1. Prepare PDF
@@ -1585,7 +1767,13 @@ Overall: {diagnosis.get('overall_score', '?')}/10
             # median-score report.)
             report_json = self.run_lsar(pdf_path, cycle)
             if report_json is None:
-                self._log("LSAR returned no result; skipping review gate")
+                gate_error = (
+                    self._last_lsar_error or "LSAR returned no result"
+                )
+                self._log(
+                    "LSAR returned no result; recording review_gate_error "
+                    f"({gate_error})"
+                )
                 break
             report_json = self._maybe_median_sample(report_json, pdf_path, cycle)
 
@@ -1744,7 +1932,7 @@ Overall: {diagnosis.get('overall_score', '?')}/10
                         else ""
                     )
                     revised_tex, revised_bib, cstats = reconcile_citations(
-                        revised_tex, current_bib, papers
+                        revised_tex, current_bib, papers, log=self._log
                     )
                     if revised_bib != current_bib:
                         bib_path.write_text(revised_bib, encoding="utf-8")
@@ -1778,6 +1966,11 @@ Overall: {diagnosis.get('overall_score', '?')}/10
             "venue": self.venue,
             "dimension_floor": self.dimension_floor,
         }
+        if gate_error:
+            # src/release.py reads "error" before "passed": an unavailable
+            # reviewer is a different fact from a failed review.
+            summary["error"] = gate_error
+            summary["reviewer_available"] = False
 
         # Persist summary
         summary_path = self.output_dir / "lsar_review" / "gate_summary.json"

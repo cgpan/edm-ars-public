@@ -136,3 +136,45 @@ Writer reports Brier score and calibration slope/intercept alongside AUC
 | `rig_06` | Comparands named | **critical** | `results.model_comparison_test.model_a` and `.model_b` are non-null and `comparands_unnamed` is absent. Any prose naming the compared models must match `contrast` exactly. An unnamed comparison cannot be written up. |
 | `rig_04` | Calibration reported | major | `results.calibration.brier` present; Writer reports it. |
 | `rig_05` | Reference-category sentence | minor | Paper explains dummy SHAP signs relative to the reference category. |
+
+## Phase 1d additions (F20, F21, F23)
+
+### Calibration section replaced: Brier skill score and recalibration
+
+The `compute_calibration_metrics` call above still returns brier/ece/slope/
+intercept, but it now also returns `brier_skill_score`, `brier_base_rate` and
+`base_rate`. Report the skill score beside the Brier score: `1 - Brier /
+Brier(base rate)`. A Brier score that is worse than the base-rate predictor
+is a result and must be said (F21).
+
+When class weights were used (see the class-imbalance-parity skill), raw
+probabilities are distorted. Use the fuller block instead and report BOTH
+raw and calibrated metrics, with the calibrator fitted on training
+predictions only:
+
+```python
+results["calibration"] = analysis_helpers.calibration_report(
+    y_true=test_y_arr, y_prob=prob_best,
+    y_train=train_y_arr, y_prob_train=prob_best_train,
+    class_weights_used=True, method="platt",   # or "isotonic"
+)
+```
+
+Critic row `rig_04` is upgraded: Brier present is no longer enough;
+`brier_skill_score` must be present and the base rate stated.
+
+### Imbalance parity is part of rigor
+
+An imbalanced model battery must use one mechanism per family and state it:
+`analysis_helpers.imbalance_parity_plan(models, train_y_arr)`, then pass
+`plan["models"][name]["params"]` to every constructor. An unweighted XGBoost
+beside weighted scikit-learn models invalidates the model comparison (F20).
+Critic row: any unweighted family in an imbalanced battery is major; if the
+Methods sentence claims parity that the code does not deliver, critical.
+
+### Failed secondary analyses are dropped, not lamented
+
+If SHAP (or any secondary analysis) fails after the classified retry, drop it
+with one Methods sentence and a packet note. It never becomes a Limitations
+item and never "the most consequential limitation" (F23). Critic row `rig_07`:
+a failed secondary analysis described in Limitations is a major issue.

@@ -23,7 +23,7 @@ rule_severity: mandatory
 
 # Narrative Archetypes (Arc S)
 
-A paper's structure should follow its FINDINGS, not a fixed template.
+A paper's structure should follow its FINDINGS and never a fixed template.
 Pick ONE archetype using the deterministic selection rule, name it in
 the outline's `narrative_hook`, and let it drive section emphasis.
 
@@ -37,7 +37,7 @@ the outline's `narrative_hook`, and let it drive section emphasis.
    spread is substantial, or an ITR rule with a positive gain. The
    average is the backdrop; the WHO-differs question is the spine.
 3. **Methods-comparison paper** — estimators/models materially
-   disagree (beyond 2 SE) or a robustness battery is the most
+   disagree (beyond 2 SE) or planned robustness analyses are the most
    informative output. The disagreement is the finding; explain WHY
    the methods diverge on this data.
 4. **Effect-with-implications paper** — a clear, robust effect.

@@ -52,7 +52,12 @@ def _render(registry: SkillRegistry, prompt: str, task_type: str) -> str:
 
 class TestAnalystSlimApplied:
     def test_line_count(self, slim_analyst_prompt: str) -> None:
-        assert slim_analyst_prompt.count("\n") + 1 <= 125  # V1 body ~601
+        # Phase 1i section 3 (I37): the 1h supersession was undone. The Phase 1h
+        # H25 calibrated-probability policy block moved into
+        # skills/methodology/calibration-reporting (mandatory, Analyst stage), so
+        # the ceiling is back to the original 125 lines and any further prompt
+        # growth still fails.
+        assert slim_analyst_prompt.count("\n") + 1 <= 125  # original Phase 1d slim ceiling (I37)
 
     def test_no_v1_residue(self, slim_analyst_prompt: str) -> None:
         for marker in (

@@ -1,0 +1,37 @@
+{
+  "search_query": "fixture",
+  "papers": [
+    {
+      "paperId": "smith2020",
+      "title": "A study of things",
+      "authors": [
+        "Smith, A."
+      ],
+      "year": 2020,
+      "venue": "Journal of Things",
+      "doi": "10.1000/smith",
+      "abstract": "We estimate a large effect of X on Y in a national sample."
+    },
+    {
+      "paperId": "jones2021",
+      "title": "Another study",
+      "authors": [
+        "Jones, B."
+      ],
+      "year": 2021,
+      "venue": "Journal of Other Things",
+      "doi": "10.1000/jones",
+      "abstract": "We describe a small association between A and B in a local sample."
+    },
+    {
+      "paperId": "missingabstract2020",
+      "title": "A study without an abstract",
+      "authors": [
+        "Nobody, C."
+      ],
+      "year": 2020,
+      "venue": "Journal of Nothing",
+      "doi": "10.1000/nothing"
+    }
+  ]
+}

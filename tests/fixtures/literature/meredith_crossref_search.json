@@ -1,0 +1,37 @@
+{
+  "status": "ok",
+  "message-type": "work-list",
+  "message-version": "1.0.0",
+  "message": {
+    "total-results": 1,
+    "items": [
+      {
+        "DOI": "10.1007/BF02294825",
+        "title": [
+          "Measurement Invariance, Factor Analysis and Factorial Invariance"
+        ],
+        "author": [
+          {
+            "family": "Meredith",
+            "given": "William"
+          }
+        ],
+        "issued": {
+          "date-parts": [
+            [
+              1993,
+              12
+            ]
+          ]
+        },
+        "type": "journal-article",
+        "container-title": [
+          "Psychometrika"
+        ],
+        "publisher": "Springer Science and Business Media LLC",
+        "is-referenced-by-count": 4538,
+        "abstract": "<jats:p>Several concepts are introduced and defined: measurement invariance and factorial invariance.</jats:p>"
+      }
+    ]
+  }
+}

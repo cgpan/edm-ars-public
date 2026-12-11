@@ -118,11 +118,16 @@ runs (`fit_on_all = 0` in all five audited papers). Preserve it.
 {
   "missingness_summary": {
     "X1TXMTSC": {"pct_missing": 1.2, "imputation_method": "median"},
-    "X1MTHEFF": {"pct_missing": 14.7, "imputation_method": "IterativeImputer"}
+    "X1SCHOOLBEL": {"pct_missing": 14.7, "imputation_method": "IterativeImputer"}
   },
-  "warnings": ["High missingness: X1MTHEFF has 27.3% ..."]
+  "warnings": ["High missingness: X1PAREDU has 27.3% ..."]
 }
 ```
+
+**This protocol is for covariates and predictors. The outcome is never
+imputed, and in a causal run neither is the treatment:** a row with no
+treatment value is dropped (see the causal data contract and the count the
+host gives in the user message).
 
 The Critic verifies the recorded `imputation_method` matches the protocol
 for the recorded `pct_missing` and flags any mismatch as a major issue.

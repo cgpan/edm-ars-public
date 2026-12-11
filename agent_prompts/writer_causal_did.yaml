@@ -44,10 +44,10 @@ system_prompt: |
        attribution);
      - there is NO pre-period, so parallel trends is NOT testable; the
        follow-wave probe is a stability check and must be called that.
-  5. Methods — M8 gap-in-gaps with stratified bootstrap (cells resampled
+  5. Methods — M8 gap-in-gaps with stratified bootstrap (subgroups resampled
      independently); cite the estimator conventionally (DiD literature).
   6. Results — in this order:
-     (a) the 2x2 cell-mean table WITH cell sizes and the RAW gap change
+     (a) the 2x2 group-mean table with group sizes and the RAW gap change
          (M8) with its CI;
      (b) the composition-adjusted gap change (M9) with its CI, the
          within-group adjusted changes, and the propensity-clipping

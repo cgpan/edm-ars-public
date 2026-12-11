@@ -1,0 +1,1139 @@
+{
+ "schema": "phase1g-pre2022-anchor-profile-v1",
+ "purpose": "PHASE1G_INSTRUCTIONS section 6.6: profile of the 24 pre-2022 open-access human anchors; E4's age criterion is p10-p90 of this profile on both measures (median reference age and last-2-year share), each measured relative to the anchor's own publication year",
+ "generated_at": "2026-11-04 08:41:34 EST",
+ "git_head": "67781bd22170afe4a8d8688a6bf77c2d3e541e02",
+ "command": ".venv/bin/python scripts/reference_profile_phase1g.py",
+ "inputs": {
+  "anchor_manifest": {
+   "path": "work/anchors_pre2022/manifest.json",
+   "sha256": "5db698933d8591b90827da5e9b76a5ecfece497ef053f95dcf3a5a9401f240c6",
+   "n_anchors": 24,
+   "date_window": {
+    "from": "2015-01-01",
+    "to": "2022-11-30"
+   },
+   "by_venue": {
+    "AERA Open": 6,
+    "EDM proceedings": 7,
+    "JEDM": 6,
+    "JLA": 5
+   },
+   "by_topic": {
+    "psychometrics": 6,
+    "causal_itr": 4,
+    "prediction": 14
+   },
+   "generator": "work/anchors_pre2022/download_anchors.py",
+   "purpose": "pre-2022 open-access human anchor corpus for the prose-style detector (Phase 1f section 5.3, H24): AERA Open, JEDM, JLA and the EDM proceedings, published 2015-01-01 .. 2022-11-30"
+  },
+  "pdf_sha256_verified": 24,
+  "pdf_sha256_total": 24
+ },
+ "parser": {
+  "path": "scripts/reference_profile_phase1g.py",
+  "sha256": "9f710290ef28fb0ffea567be593a220faf43cce75c755f2008479e9f78cb7f23",
+  "reused_helpers": {
+   "module": "scripts/reference_profile.py",
+   "sha256": "bde665c6bed8ee52fe3b925307d37cf8212d3d11da23dd431be252191830a69e",
+   "functions": [
+    "_extract_pdf_text",
+    "extract_reference_section",
+    "parse_reference_entries_text",
+    "_entry_year"
+   ]
+  },
+  "pdf_text": "PyMuPDF page text (the same extraction the 1e/1f anchor profile used)",
+  "heading_rule": "text after the last References/Bibliography/Works Cited/Literature Cited heading (scripts.reference_profile.py)",
+  "entry_splitters": {
+   "parenthetical": "APA year-in-parentheses entries (Phase 1e/1f rule)",
+   "bracketed": "numbered EDM-proceedings entries split on [n] markers",
+   "author_year_acm": "ACM author-year entries: a line opens a new entry when it matches an author-start pattern and the next three lines carry a year followed by a period"
+  },
+  "splitter_selection": "per anchor: the splitter recovering the most dated entries; ties prefer parenthetical",
+  "entry_year_rule": "first 1900..anchor_year+1 year token in the entry (scripts.reference_profile._entry_year)",
+  "percentile_method": "linear-interpolated true percentiles (src.literature_quality.true_percentile)"
+ },
+ "anchors": [
+  {
+   "venue": "AERA Open",
+   "title": "Measuring Collaborative Problem Solving Using Mathematics-Based Tasks",
+   "doi": "10.1177/2332858417728046",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1194184.pdf",
+   "publication_date": "2017-07-01",
+   "year": 2017,
+   "pdf": "work/anchors_pre2022/pdfs/10.1177_2332858417728046.pdf",
+   "sha256_manifest": "40d1886fba0815ab5e6368278cbdd939f73daae95890c017ee2e06e9e2bf42b4",
+   "sha256_actual": "40d1886fba0815ab5e6368278cbdd939f73daae95890c017ee2e06e9e2bf42b4",
+   "topic": "psychometrics",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 34,
+    "author_year_acm": 1
+   },
+   "n_entries": 35,
+   "n_dated": 34,
+   "n_undated": 1,
+   "median_age": 3.5,
+   "last_2y_share": 0.4706,
+   "share_older_than_10y": 0.3235,
+   "age_bin_shares": {
+    "le2": 0.4706,
+    "3_5": 0.1765,
+    "6_10": 0.0294,
+    "11_20": 0.1471,
+    "gt20": 0.1765
+   },
+   "min_reference_year": 1973,
+   "max_reference_year": 2017,
+   "sample_entries": [
+    "E. (2015). Automatic coding procedures. In P. Griffin, & E. Care (Eds.), Assessment and teaching of 21st century skills: Methods and approach (pp. 115–132): Dordrecht, Netherlands: Springer.",
+    "Adams, R. J., & Khoo, S. T. (1995). Quest: An interactive item analysis program. Melbourne, Australia: Australian Council for Educational Research."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 8216,
+   "pdf_text_chars": 74109
+  },
+  {
+   "venue": "AERA Open",
+   "title": "Validating and Adapting the Motivated Strategies for Learning Questionnaire (MSLQ) for STEM Courses at an HBCU",
+   "doi": "10.1177/2332858418809346",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1201173.pdf",
+   "publication_date": "2018-10-01",
+   "year": 2018,
+   "pdf": "work/anchors_pre2022/pdfs/10.1177_2332858418809346.pdf",
+   "sha256_manifest": "66d0637fdf547d1298218365727879c31bf4dbab1f9743e3896a7dff2bb52050",
+   "sha256_actual": "66d0637fdf547d1298218365727879c31bf4dbab1f9743e3896a7dff2bb52050",
+   "topic": "psychometrics",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 59,
+    "author_year_acm": 2
+   },
+   "n_entries": 59,
+   "n_dated": 59,
+   "n_undated": 0,
+   "median_age": 10.0,
+   "last_2y_share": 0.0847,
+   "share_older_than_10y": 0.4915,
+   "age_bin_shares": {
+    "le2": 0.0847,
+    "3_5": 0.1186,
+    "6_10": 0.3051,
+    "11_20": 0.339,
+    "gt20": 0.1525
+   },
+   "min_reference_year": 1988,
+   "max_reference_year": 2017,
+   "sample_entries": [
+    "Al-Harthy, I. S., Was, C. A., & Isaacson, R. M. (2010). Goals, efficacy and metacognitive self-regulation a path analysis. International Journal of Education, 2(1).",
+    "Azevedo, R., & Cromley, J. G. (2004). Does training on self-reg- ulated learning facilitate students’ learning with hypermedia? Journal of Educational Psychology, 96(3), 523–535."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 12490,
+   "pdf_text_chars": 76878
+  },
+  {
+   "venue": "AERA Open",
+   "title": "Early Childhood Education at Scale: Lessons From Research for Policy and Practice",
+   "doi": "10.1177/2332858419828690",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1210496.pdf",
+   "publication_date": "2019-01-01",
+   "year": 2019,
+   "pdf": "work/anchors_pre2022/pdfs/10.1177_2332858419828690.pdf",
+   "sha256_manifest": "7d1a69dc83dea45284e2a9d5190d0807f83762adae14f62e52b0b4a1bddfa103",
+   "sha256_actual": "7d1a69dc83dea45284e2a9d5190d0807f83762adae14f62e52b0b4a1bddfa103",
+   "topic": "causal_itr",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 48,
+    "author_year_acm": 3
+   },
+   "n_entries": 48,
+   "n_dated": 48,
+   "n_undated": 0,
+   "median_age": 4.5,
+   "last_2y_share": 0.3542,
+   "share_older_than_10y": 0.125,
+   "age_bin_shares": {
+    "le2": 0.3542,
+    "3_5": 0.2292,
+    "6_10": 0.2917,
+    "11_20": 0.125,
+    "gt20": 0.0
+   },
+   "min_reference_year": 2000,
+   "max_reference_year": 2018,
+   "sample_entries": [
+    "The Atlantic. (2013). Obama’s 2013 State of the Union speech: full text. Retrieved from https://www.theatlantic.com/politics /archive/2013/02/obamas-2013-state-of-the-union-speech-full -text/273089/",
+    "Baker, M., Gruber, J., & Milligan, K. (2017). Long run impacts of a universal child care program. Retrieved from http://faculty .arts.ubc.ca/kmilligan/research/papers/BGM-Final.pdf. Barnett, W. S., Jung, K., Friedman-Krauss, A., Frede, E. C"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 10938,
+   "pdf_text_chars": 42025
+  },
+  {
+   "venue": "AERA Open",
+   "title": "The Impact of Teachers Unions on Teachers’ Well-Being Under Various Legal Institutions: Evidence From District–Teacher Matched Data",
+   "doi": "10.1177/2332858419867291",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1229688.pdf",
+   "publication_date": "2019-07-01",
+   "year": 2019,
+   "pdf": "work/anchors_pre2022/pdfs/10.1177_2332858419867291.pdf",
+   "sha256_manifest": "bee7c0268d4558109a64ea4cdb5120a46edfc92f5836da8e6428e9b978873fb9",
+   "sha256_actual": "bee7c0268d4558109a64ea4cdb5120a46edfc92f5836da8e6428e9b978873fb9",
+   "topic": "causal_itr",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 39,
+    "author_year_acm": 1
+   },
+   "n_entries": 39,
+   "n_dated": 39,
+   "n_undated": 0,
+   "median_age": 24.0,
+   "last_2y_share": 0.0513,
+   "share_older_than_10y": 0.7179,
+   "age_bin_shares": {
+    "le2": 0.0513,
+    "3_5": 0.0769,
+    "6_10": 0.1538,
+    "11_20": 0.1282,
+    "gt20": 0.5897
+   },
+   "min_reference_year": 1969,
+   "max_reference_year": 2018,
+   "sample_entries": [
+    "Abood v. Detroit Board of Education, 431 U.S. 209 (1977).",
+    "Arnesen, E. (2007). Encyclopedia of U.S. labor and working-class history (Vol. 1). New York, NY: Routledge."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 6882,
+   "pdf_text_chars": 89794
+  },
+  {
+   "venue": "AERA Open",
+   "title": "Bringing Transparency to Predictive Analytics: A Systematic Comparison of Predictive Modeling Methods in Higher Education",
+   "doi": "10.1177/23328584211037630",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1324034.pdf",
+   "publication_date": "2021-01-01",
+   "year": 2021,
+   "pdf": "work/anchors_pre2022/pdfs/10.1177_23328584211037630.pdf",
+   "sha256_manifest": "992be296c0c0647f875061f6a94d7ab52f007b73700e81251fef0446be8a213f",
+   "sha256_actual": "992be296c0c0647f875061f6a94d7ab52f007b73700e81251fef0446be8a213f",
+   "topic": "prediction",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 31,
+    "author_year_acm": 3
+   },
+   "n_entries": 31,
+   "n_dated": 31,
+   "n_undated": 0,
+   "median_age": 5.0,
+   "last_2y_share": 0.2903,
+   "share_older_than_10y": 0.1613,
+   "age_bin_shares": {
+    "le2": 0.2903,
+    "3_5": 0.2258,
+    "6_10": 0.3226,
+    "11_20": 0.0968,
+    "gt20": 0.0645
+   },
+   "min_reference_year": 1984,
+   "max_reference_year": 2020,
+   "sample_entries": [
+    "Abu-Mostafa, Y. S., Magdon-Ismail, M., & Lin, H. T. (2012). Learning from data. http://amlbook.com/ Alamuddin, R., Rossman, D., & Kurzweil, M. (2019, June 27). Interim findings report: MAAPS advising experiment. Ithaka S+R. https://sr.ithak",
+    "Association of Public & Land-Grant Universities. (2016). Congress should lift the ban on student level data in HEA reauthorization (Policy Brief). https://www.aplu.org/library/congress-should- lift-the-ban-on-student-level-data-in-hea-reaut"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 8513,
+   "pdf_text_chars": 81543
+  },
+  {
+   "venue": "AERA Open",
+   "title": "Broadband Access, District Policy, and Student Opportunities for Remote Learning During COVID-19 School Closures",
+   "doi": "10.1177/23328584211064298",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1323565.pdf",
+   "publication_date": "2021-01-01",
+   "year": 2021,
+   "pdf": "work/anchors_pre2022/pdfs/10.1177_23328584211064298.pdf",
+   "sha256_manifest": "4a77754bf1d9731f287720a185ec54a29d7edccb0b7db0ca2ee5823e49b1eafa",
+   "sha256_actual": "4a77754bf1d9731f287720a185ec54a29d7edccb0b7db0ca2ee5823e49b1eafa",
+   "topic": "prediction",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 58,
+    "author_year_acm": 2
+   },
+   "n_entries": 58,
+   "n_dated": 58,
+   "n_undated": 0,
+   "median_age": 2.0,
+   "last_2y_share": 0.6552,
+   "share_older_than_10y": 0.1379,
+   "age_bin_shares": {
+    "le2": 0.6552,
+    "3_5": 0.069,
+    "6_10": 0.1379,
+    "11_20": 0.0862,
+    "gt20": 0.0517
+   },
+   "min_reference_year": 1995,
+   "max_reference_year": 2021,
+   "sample_entries": [
+    "Adamson, F., & Darling-Hammond, L. (2012). Funding disparities and the inequitable distribution of teachers: Evaluating sources and solutions. Education Policy Analysis Archives, 20, Article 37. https://doi.org/10.14507/epaa.v20n37.2012",
+    "Albuquerque, S., & Santos, A. R. (2021). “In the same storm, but not on the same boat”: Children grief during the COVID-19 pandemic. Frontiers in Psychiatry, 12, Article 638866. https:// doi.org/10.3389/fpsyt.2021.638866"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 15386,
+   "pdf_text_chars": 101711
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "Variations in Learning Rate: Student Classification Based on Systematic Residual Error Patterns across Practice Opportunities.",
+   "doi": "",
+   "url": "http://files.eric.ed.gov/fulltext/ED560874.pdf",
+   "publication_date": "2015-06-01",
+   "year": 2015,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2465743429.pdf",
+   "sha256_manifest": "4eda17b2783f56021e406b33a111fc2be61d15aa937aa4876fa2aaa5424e87f9",
+   "sha256_actual": "4eda17b2783f56021e406b33a111fc2be61d15aa937aa4876fa2aaa5424e87f9",
+   "topic": "prediction",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "bracketed": 14,
+    "parenthetical": 14,
+    "author_year_acm": 1
+   },
+   "n_entries": 14,
+   "n_dated": 14,
+   "n_undated": 0,
+   "median_age": 5.0,
+   "last_2y_share": 0.1429,
+   "share_older_than_10y": 0.0714,
+   "age_bin_shares": {
+    "le2": 0.1429,
+    "3_5": 0.4286,
+    "6_10": 0.3571,
+    "11_20": 0.0714,
+    "gt20": 0.0
+   },
+   "min_reference_year": 1995,
+   "max_reference_year": 2013,
+   "sample_entries": [
+    "[1] Beck, J.E., & Gong, Y. (2013). Wheel-spinning: Students who fail to master a skill. AIED, 431-440. [2] Baker, R.S.J.d., Corbett, A.T., Roll, I., & Koedinger, K.R.",
+    "(2008). Developing a generalizable detector of when students game the system. User Modeling and User-Adapted Interaction, 18(3), 287-314. [3] Baker, R.S.J.d., D'Mello, S.K., Rodrigo, M.M.T., &"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 2937,
+   "pdf_text_chars": 25744
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "A Comparative Study of Classification and Regression Algorithms for Modelling Students' Academic Performance.",
+   "doi": "",
+   "url": "http://files.eric.ed.gov/fulltext/ED560769.pdf",
+   "publication_date": "2015-06-01",
+   "year": 2015,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2465020480.pdf",
+   "sha256_manifest": "6c46e37e27ab8fe97529995c6f08f8ad7be915924ee4092db54929a91fb32efc",
+   "sha256_actual": "6c46e37e27ab8fe97529995c6f08f8ad7be915924ee4092db54929a91fb32efc",
+   "topic": "prediction",
+   "splitter": "bracketed",
+   "candidate_dated_counts": {
+    "bracketed": 24,
+    "parenthetical": 1,
+    "author_year_acm": 1
+   },
+   "n_entries": 24,
+   "n_dated": 24,
+   "n_undated": 0,
+   "median_age": 12.0,
+   "last_2y_share": 0.1667,
+   "share_older_than_10y": 0.5833,
+   "age_bin_shares": {
+    "le2": 0.1667,
+    "3_5": 0.0417,
+    "6_10": 0.2083,
+    "11_20": 0.3333,
+    "gt20": 0.25
+   },
+   "min_reference_year": 1951,
+   "max_reference_year": 2015,
+   "sample_entries": [
+    "R. Asif, A. Merceron, and M. Pathan. Predicting student academic performance at degree level: A case study. 2015.",
+    "L. Breiman. Random forests. Machine learning, 45(1):5–32, 2001."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 3900,
+   "pdf_text_chars": 20085
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "Toward a Real-Time (Day) Dreamcatcher: Sensor-Free Detection of Mind Wandering during Online Reading.",
+   "doi": "",
+   "url": "http://files.eric.ed.gov/fulltext/ED560533.pdf",
+   "publication_date": "2015-06-01",
+   "year": 2015,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2465451462.pdf",
+   "sha256_manifest": "09b197adc924b826396b59d44be405ce96309196f4df437a5f88f0bdcad834c5",
+   "sha256_actual": "09b197adc924b826396b59d44be405ce96309196f4df437a5f88f0bdcad834c5",
+   "topic": "prediction",
+   "splitter": "bracketed",
+   "candidate_dated_counts": {
+    "bracketed": 43,
+    "parenthetical": 36,
+    "author_year_acm": 43
+   },
+   "n_entries": 43,
+   "n_dated": 43,
+   "n_undated": 0,
+   "median_age": 4.0,
+   "last_2y_share": 0.2791,
+   "share_older_than_10y": 0.1395,
+   "age_bin_shares": {
+    "le2": 0.2791,
+    "3_5": 0.3721,
+    "6_10": 0.2093,
+    "11_20": 0.0698,
+    "gt20": 0.0698
+   },
+   "min_reference_year": 1960,
+   "max_reference_year": 2015,
+   "sample_entries": [
+    "Arroyo, I. et al. 2007. Repairing disengagement with non- invasive interventions. AIED (2007), 195–202.",
+    "Baker, R.S.J. et al. 2006. Adapting to when students game an intelligent tutoring system. Intelligent Tutoring Systems (2006), 392–401."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 7233,
+   "pdf_text_chars": 48917
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "Exploring Dynamical Assessments of Affect, Behavior, and Cognition and Math State Test Achievement.",
+   "doi": "",
+   "url": "http://files.eric.ed.gov/fulltext/ED560540.pdf",
+   "publication_date": "2015-06-01",
+   "year": 2015,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2466244477.pdf",
+   "sha256_manifest": "46788c437ecc4d80d695c9907b4d66e323d1631f1530adad6b33e2159c76b886",
+   "sha256_actual": "46788c437ecc4d80d695c9907b4d66e323d1631f1530adad6b33e2159c76b886",
+   "topic": "prediction",
+   "splitter": "bracketed",
+   "candidate_dated_counts": {
+    "bracketed": 38,
+    "parenthetical": 3,
+    "author_year_acm": 15
+   },
+   "n_entries": 38,
+   "n_dated": 38,
+   "n_undated": 0,
+   "median_age": 5.0,
+   "last_2y_share": 0.3421,
+   "share_older_than_10y": 0.2368,
+   "age_bin_shares": {
+    "le2": 0.3421,
+    "3_5": 0.1842,
+    "6_10": 0.2368,
+    "11_20": 0.1316,
+    "gt20": 0.1053
+   },
+   "min_reference_year": 1951,
+   "max_reference_year": 2015,
+   "sample_entries": [
+    "Baker, R.S.J.d. 2007. Modeling and Understanding Students' Off-Task Behavior in Intelligent Tutoring Systems. In Proceedings of ACM CHI 2007: Computer-Human Interaction, 1059-1068.",
+    "Baker R.S.J.d., Corbett A.T., Gowda S.M., Wagner A.Z., MacLaren B.M., Kauffman L.R., Mitchell A.P., and Giguere S. 2010. Contextual Slip and Prediction of Student Performance after Use of an Intelligent Tutor. In Proc. UMAP 2010, 52-63."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 8920,
+   "pdf_text_chars": 45645
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "Accounting for Slipping and Other False Negatives in Logistic Models of Student Learning.",
+   "doi": "",
+   "url": "http://files.eric.ed.gov/fulltext/ED560525.pdf",
+   "publication_date": "2015-06-01",
+   "year": 2015,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2467881409.pdf",
+   "sha256_manifest": "cd2d51bfe9ea62f7a0ee8067390c9f5dbbaaa2ce037a4047f0d5f4fbd5101567",
+   "sha256_actual": "cd2d51bfe9ea62f7a0ee8067390c9f5dbbaaa2ce037a4047f0d5f4fbd5101567",
+   "topic": "prediction",
+   "splitter": "bracketed",
+   "candidate_dated_counts": {
+    "bracketed": 22,
+    "parenthetical": 1,
+    "author_year_acm": 2
+   },
+   "n_entries": 23,
+   "n_dated": 22,
+   "n_undated": 1,
+   "median_age": 6.0,
+   "last_2y_share": 0.2273,
+   "share_older_than_10y": 0.1364,
+   "age_bin_shares": {
+    "le2": 0.2273,
+    "3_5": 0.2273,
+    "6_10": 0.4091,
+    "11_20": 0.1364,
+    "gt20": 0.0
+   },
+   "min_reference_year": 1995,
+   "max_reference_year": 2014,
+   "sample_entries": [
+    "R. S. J. d. Baker, A. T. Corbett, and V. Aleven. More Accurate Student Modeling through Contextual Estimation of Slip and Guess Probabilities in Bayesian Knowledge Tracing. In B. P. Woolf, E. Aimeur, R. Nkambou, and L. S, editors, ITS ’08, ",
+    "J. E. Beck and K.-M. Chang. Identiﬁability: A Fundamental Problem of Student Modeling. In C. Conati, K. McCoy, and G. Paliouras, editors, UM ’07, pages 137–146, 2007."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 6963,
+   "pdf_text_chars": 42539
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "Student Usage Predicts Treatment Effect Heterogeneity in the Cognitive Tutor Algebra I Program.",
+   "doi": "",
+   "url": "http://files.eric.ed.gov/fulltext/ED592734.pdf",
+   "publication_date": "2016-01-01",
+   "year": 2016,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2577188767.pdf",
+   "sha256_manifest": "56380116409fc477c70bc9309cd6af3daa50477405ff8033b3d810f46be51ca1",
+   "sha256_actual": "56380116409fc477c70bc9309cd6af3daa50477405ff8033b3d810f46be51ca1",
+   "topic": "causal_itr",
+   "splitter": "bracketed",
+   "candidate_dated_counts": {
+    "bracketed": 18,
+    "parenthetical": 2,
+    "author_year_acm": 1
+   },
+   "n_entries": 18,
+   "n_dated": 18,
+   "n_undated": 0,
+   "median_age": 2.5,
+   "last_2y_share": 0.5,
+   "share_older_than_10y": 0.1111,
+   "age_bin_shares": {
+    "le2": 0.5,
+    "3_5": 0.2222,
+    "6_10": 0.1667,
+    "11_20": 0.0556,
+    "gt20": 0.0556
+   },
+   "min_reference_year": 1978,
+   "max_reference_year": 2016,
+   "sample_entries": [
+    "A. Feller, T. Grindal, L. W. Miratrix, and L. Page. Compared to what? variation in the impact of early childhood education by alternative care-type settings. Annals of Applied Statistics, 2016. in press.",
+    "C. E. Frangakis and D. B. Rubin. Principal stratiﬁca- tion in causal inference. Biometrics, 58(1):21–29, 2002."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 3084,
+   "pdf_text_chars": 47905
+  },
+  {
+   "venue": "EDM proceedings",
+   "title": "Estimating Individual Treatment Effect from Educational Studies with Residual Counterfactual Networks.",
+   "doi": "",
+   "url": "http://educationaldatamining.org/EDM2017/proc_files/papers/paper_113.pdf",
+   "publication_date": "2017-06-01",
+   "year": 2017,
+   "pdf": "work/anchors_pre2022/pdfs/https_openalex.org_W2805534537.pdf",
+   "sha256_manifest": "c10009e778e0b890ed46158919d1e2ec990c9a113e569a6d47115391eea73611",
+   "sha256_actual": "c10009e778e0b890ed46158919d1e2ec990c9a113e569a6d47115391eea73611",
+   "topic": "causal_itr",
+   "splitter": "bracketed",
+   "candidate_dated_counts": {
+    "bracketed": 17,
+    "parenthetical": 2,
+    "author_year_acm": 2
+   },
+   "n_entries": 17,
+   "n_dated": 17,
+   "n_undated": 0,
+   "median_age": 3.0,
+   "last_2y_share": 0.4706,
+   "share_older_than_10y": 0.1176,
+   "age_bin_shares": {
+    "le2": 0.4706,
+    "3_5": 0.1176,
+    "6_10": 0.2941,
+    "11_20": 0.0588,
+    "gt20": 0.0588
+   },
+   "min_reference_year": 1974,
+   "max_reference_year": 2016,
+   "sample_entries": [
+    "S. Athey and G. Imbens. Recursive partitioning for heterogeneous causal eﬀects. Proceedings of the National Academy of Sciences, 113(27):7353–7360, 5 July 2016.",
+    "K. He, X. Zhang, S. Ren, and J. Sun. Deep residual learning for image recognition. pages 770–778, 2016."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 2815,
+   "pdf_text_chars": 30291
+  },
+  {
+   "venue": "JEDM",
+   "title": "Random Forests for Evaluating Pedagogy and Informing Personalized Learning",
+   "doi": "10.5281/zenodo.3554595",
+   "url": "http://files.eric.ed.gov/fulltext/EJ1125805.pdf",
+   "publication_date": "2016-12-25",
+   "year": 2016,
+   "pdf": "work/anchors_pre2022/pdfs/10.5281_zenodo.3554595.pdf",
+   "sha256_manifest": "bcc68322c5841340b26b0fd46c760a8f0ef7a594f6e5113b7faa9bf4e3cbda19",
+   "sha256_actual": "bcc68322c5841340b26b0fd46c760a8f0ef7a594f6e5113b7faa9bf4e3cbda19",
+   "topic": "prediction",
+   "splitter": "author_year_acm",
+   "candidate_dated_counts": {
+    "parenthetical": 1,
+    "author_year_acm": 31
+   },
+   "n_entries": 31,
+   "n_dated": 31,
+   "n_undated": 0,
+   "median_age": 6.0,
+   "last_2y_share": 0.1613,
+   "share_older_than_10y": 0.2258,
+   "age_bin_shares": {
+    "le2": 0.1613,
+    "3_5": 0.3226,
+    "6_10": 0.2903,
+    "11_20": 0.1935,
+    "gt20": 0.0323
+   },
+   "min_reference_year": 1995,
+   "max_reference_year": 2014,
+   "sample_entries": [
+    "ADAMIC, L. A., LUKOSE, R. M., PUNIYANI, A. R., AND HUBERMAN, B. A. 2001. Search in power-law networks. Physical Review E 64, 4.",
+    "ARNOLD, K.E. AND PISTILLI, M.D. 2012. Course Signals at Purdue: Using Learning Analytics to In- crease Student Success. In Proceedings of the 2nd International Conference on Learning Analytics and Knowledge LAK’12 , 267-270."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 5572,
+   "pdf_text_chars": 78160
+  },
+  {
+   "venue": "JEDM",
+   "title": "Using a Latent Class Forest to Identify At-Risk Students in Higher Education",
+   "doi": "10.5281/zenodo.3554747",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1220497.pdf",
+   "publication_date": "2019-06-16",
+   "year": 2019,
+   "pdf": "work/anchors_pre2022/pdfs/10.5281_zenodo.3554747.pdf",
+   "sha256_manifest": "759c6ef5c75544da37447783718f285521eb29bfbb7bf20262dad5c6b2ec959a",
+   "sha256_actual": "759c6ef5c75544da37447783718f285521eb29bfbb7bf20262dad5c6b2ec959a",
+   "topic": "prediction",
+   "splitter": "author_year_acm",
+   "candidate_dated_counts": {
+    "parenthetical": 1,
+    "author_year_acm": 41
+   },
+   "n_entries": 41,
+   "n_dated": 41,
+   "n_undated": 0,
+   "median_age": 10.0,
+   "last_2y_share": 0.0488,
+   "share_older_than_10y": 0.4878,
+   "age_bin_shares": {
+    "le2": 0.0488,
+    "3_5": 0.1951,
+    "6_10": 0.2683,
+    "11_20": 0.439,
+    "gt20": 0.0488
+   },
+   "min_reference_year": 1979,
+   "max_reference_year": 2017,
+   "sample_entries": [
+    "BAKER, R. S. AND YACEF, K. 2009. The state of educational data mining in 2009: A review and future visions. Journal of Educational Data Mining 1, 1, 3–17.",
+    "BRAXTON, J. M. 2000. Reworking the student departure puzzle. Vanderbilt University Press, 2000."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 18893,
+   "pdf_text_chars": 82031
+  },
+  {
+   "venue": "JEDM",
+   "title": "When is Deep Learning the Best Approach to Knowledge Tracing?",
+   "doi": "10.5281/zenodo.4143613",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1273917.pdf",
+   "publication_date": "2020-10-24",
+   "year": 2020,
+   "pdf": "work/anchors_pre2022/pdfs/10.5281_zenodo.4143613.pdf",
+   "sha256_manifest": "2f4333c8b32aa25b660fb0b76ce2715f477edca9b1acded8e89570ab2cab4ee6",
+   "sha256_actual": "2f4333c8b32aa25b660fb0b76ce2715f477edca9b1acded8e89570ab2cab4ee6",
+   "topic": "prediction",
+   "splitter": "author_year_acm",
+   "candidate_dated_counts": {
+    "parenthetical": 2,
+    "author_year_acm": 45
+   },
+   "n_entries": 45,
+   "n_dated": 45,
+   "n_undated": 0,
+   "median_age": 7.0,
+   "last_2y_share": 0.1556,
+   "share_older_than_10y": 0.1333,
+   "age_bin_shares": {
+    "le2": 0.1556,
+    "3_5": 0.2889,
+    "6_10": 0.4222,
+    "11_20": 0.0889,
+    "gt20": 0.0444
+   },
+   "min_reference_year": 1985,
+   "max_reference_year": 2019,
+   "sample_entries": [
+    "ANDERSON, J. R., BOYLE, C. F., AND REISER, B. J. 1985. Intelligent tutoring systems. Sci- ence 228, 4698, 456–462.",
+    "BULL, S. AND KAY, J. 2010. Open learner models. In Advances in Intelligent Tutoring Systems, R. Nkambou, J. Bourdeau, and R. Mizoguchi, Eds. Springer, 301–322."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 11981,
+   "pdf_text_chars": 76550
+  },
+  {
+   "venue": "JEDM",
+   "title": "LogCF: Deep Collaborative Filtering with Process Data for Enhanced Learning Outcome Modeling",
+   "doi": "10.5281/zenodo.4399684",
+   "url": "https://files.eric.ed.gov/fulltext/EJ1298436.pdf",
+   "publication_date": "2020-12-29",
+   "year": 2020,
+   "pdf": "work/anchors_pre2022/pdfs/10.5281_zenodo.4399684.pdf",
+   "sha256_manifest": "1722aee65d8afacfb6400efaafda3134e63e81a384c8d79240ad1150bb8f7651",
+   "sha256_actual": "1722aee65d8afacfb6400efaafda3134e63e81a384c8d79240ad1150bb8f7651",
+   "topic": "psychometrics",
+   "splitter": "author_year_acm",
+   "candidate_dated_counts": {
+    "parenthetical": 2,
+    "author_year_acm": 66
+   },
+   "n_entries": 66,
+   "n_dated": 66,
+   "n_undated": 0,
+   "median_age": 6.0,
+   "last_2y_share": 0.1818,
+   "share_older_than_10y": 0.303,
+   "age_bin_shares": {
+    "le2": 0.1818,
+    "3_5": 0.2879,
+    "6_10": 0.2273,
+    "11_20": 0.2424,
+    "gt20": 0.0606
+   },
+   "min_reference_year": 1980,
+   "max_reference_year": 2020,
+   "sample_entries": [
+    "ALMUTAIRI, F. M., SIDIROPOULOS, N. D., AND KARYPIS, G. 2017. Context-aware recommendation- based learning analytics using tensor and coupled matrix factorization. IEEE Journal of Selected Topics in Signal Processing 11, 5, 729–741.",
+    "BAKER, R. S. AND YACEF, K. 2009. The state of educational data mining in 2009: A review and future visions. Journal of Educational Data Mining 1, 1, 3–17. BERGNER, Y., DR ¨OSCHLER, S., KORTEMEYER, G., RAYYAN, S., SEATON, D. T., AND PRITCHAR"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 14929,
+   "pdf_text_chars": 104884
+  },
+  {
+   "venue": "JEDM",
+   "title": "Stacked Ensemble Learning for Propensity Score Methods in Observational Studies",
+   "doi": "10.5281/zenodo.5048424",
+   "url": "https://jedm.educationaldatamining.org/index.php/JEDM/article/download/525/131",
+   "publication_date": "2021-06-30",
+   "year": 2021,
+   "pdf": "work/anchors_pre2022/pdfs/10.5281_zenodo.5048424.pdf",
+   "sha256_manifest": "fc241ec805fa70fa248d0f9dd61dbc0acf7c07276d5875d4a4ed2a23e855da43",
+   "sha256_actual": "fc241ec805fa70fa248d0f9dd61dbc0acf7c07276d5875d4a4ed2a23e855da43",
+   "topic": "prediction",
+   "splitter": "author_year_acm",
+   "candidate_dated_counts": {
+    "parenthetical": 9,
+    "author_year_acm": 76
+   },
+   "n_entries": 76,
+   "n_dated": 76,
+   "n_undated": 0,
+   "median_age": 11.0,
+   "last_2y_share": 0.0395,
+   "share_older_than_10y": 0.5132,
+   "age_bin_shares": {
+    "le2": 0.0395,
+    "3_5": 0.1447,
+    "6_10": 0.3026,
+    "11_20": 0.4079,
+    "gt20": 0.1053
+   },
+   "min_reference_year": 1983,
+   "max_reference_year": 2020,
+   "sample_entries": [
+    "Alcott, B. 2017. Does teacher encouragement inﬂuence students’ educational progress? A propensity- score matching analysis. Research in Higher Education 58, 7, 773–804.",
+    "Ali, M. S., Groenwold, R. H., Pestman, W. R., Belitser, S. V., Roes, K. C., Hoes, A. W., de Boer, A., and Klungel, O. H. 2014. Propensity score balance measures in pharmacoepidemiology: A simulation study. Pharmacoepidemiology and Drug Safe"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 155822,
+   "pdf_text_chars": 268261
+  },
+  {
+   "venue": "JEDM",
+   "title": "Applying Psychometric Modeling to aid Feature Engineering in Predictive Log-Data Analytics: The NAEP EDM Competition",
+   "doi": "10.5281/zenodo.5275316",
+   "url": "https://jedm.educationaldatamining.org/index.php/JEDM/article/download/503/136",
+   "publication_date": "2021-08-26",
+   "year": 2021,
+   "pdf": "work/anchors_pre2022/pdfs/10.5281_zenodo.5275316.pdf",
+   "sha256_manifest": "1eb3a4d10dad2700677ebe942c3357c32c36b74c7f12d82586ee5e6f4c465ea2",
+   "sha256_actual": "1eb3a4d10dad2700677ebe942c3357c32c36b74c7f12d82586ee5e6f4c465ea2",
+   "topic": "prediction",
+   "splitter": "author_year_acm",
+   "candidate_dated_counts": {
+    "parenthetical": 1,
+    "author_year_acm": 39
+   },
+   "n_entries": 39,
+   "n_dated": 39,
+   "n_undated": 0,
+   "median_age": 5.0,
+   "last_2y_share": 0.3077,
+   "share_older_than_10y": 0.3846,
+   "age_bin_shares": {
+    "le2": 0.3077,
+    "3_5": 0.2051,
+    "6_10": 0.1026,
+    "11_20": 0.1795,
+    "gt20": 0.2051
+   },
+   "min_reference_year": 1960,
+   "max_reference_year": 2020,
+   "sample_entries": [
+    "AERA/APA/NCME. 2014. Standards for Educational and Psychological Testing. American Educa- tional Research Association, Washington, DC. BAKER, R., WOOLF, B., KATZ, I., FORSYTH, C., AND",
+    "OCUMPAUGH, J. 2019. Na- tion’s Report Card Data Mining Competition 2019. https://sites.google.com/view/ dataminingcompetition2019/home."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 6888,
+   "pdf_text_chars": 90325
+  },
+  {
+   "venue": "JLA",
+   "title": "Understanding Learning and Learning Design in MOOCs: A Measurement-Based Interpretation",
+   "doi": "10.18608/jla.2016.32.5",
+   "url": "https://learning-analytics.info/journals/index.php/JLA/article/download/4571/5629",
+   "publication_date": "2016-09-16",
+   "year": 2016,
+   "pdf": "work/anchors_pre2022/pdfs/10.18608_jla.2016.32.5.pdf",
+   "sha256_manifest": "566e5e7b47e20ed6a420c4acbcb269be690008d4905490765c663205ce95191a",
+   "sha256_actual": "566e5e7b47e20ed6a420c4acbcb269be690008d4905490765c663205ce95191a",
+   "topic": "psychometrics",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 66,
+    "author_year_acm": 6
+   },
+   "n_entries": 66,
+   "n_dated": 66,
+   "n_undated": 0,
+   "median_age": 4.0,
+   "last_2y_share": 0.2879,
+   "share_older_than_10y": 0.2273,
+   "age_bin_shares": {
+    "le2": 0.2879,
+    "3_5": 0.3636,
+    "6_10": 0.1212,
+    "11_20": 0.1364,
+    "gt20": 0.0909
+   },
+   "min_reference_year": 1955,
+   "max_reference_year": 2016,
+   "sample_entries": [
+    "Ahn, J., Butler, B. S., Alam, A., & Webster, S. A. (2013). Learner participation and engagement in open online courses: Insights from the Peer 2 Peer University. Journal of Online Learning & Teaching, 9(2), 160–171. Retrieved from http://jo",
+    "(2016). Understanding learning and learning design in MOOCs: A measurement-based interpretation. Journal of Learning Analytics, 3(2), 88– 115. http://dx.doi.org/10.18608/jla.2016.32.5 ISSN 1929-7750 (online). The Journal of Learning Analyti"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 17914,
+   "pdf_text_chars": 86230
+  },
+  {
+   "venue": "JLA",
+   "title": "Learning As It Happens: A Decade of Analyzing and Shaping a Large-Scale Online Learning System",
+   "doi": "10.18608/jla.2018.52.3",
+   "url": "https://learning-analytics.info/index.php/JLA/article/download/5796/6478",
+   "publication_date": "2018-08-05",
+   "year": 2018,
+   "pdf": "work/anchors_pre2022/pdfs/10.18608_jla.2018.52.3.pdf",
+   "sha256_manifest": "1f746eaf0fe32fea77a09a7a54e46b07a4f5d2bd01a5ed654c9f3ce5a1c2bfb6",
+   "sha256_actual": "1f746eaf0fe32fea77a09a7a54e46b07a4f5d2bd01a5ed654c9f3ce5a1c2bfb6",
+   "topic": "psychometrics",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 43,
+    "author_year_acm": 5
+   },
+   "n_entries": 43,
+   "n_dated": 43,
+   "n_undated": 0,
+   "median_age": 8.0,
+   "last_2y_share": 0.093,
+   "share_older_than_10y": 0.4186,
+   "age_bin_shares": {
+    "le2": 0.093,
+    "3_5": 0.3023,
+    "6_10": 0.186,
+    "11_20": 0.1395,
+    "gt20": 0.2791
+   },
+   "min_reference_year": 1951,
+   "max_reference_year": 2018,
+   "sample_entries": [
+    "Ashcraft, M. H. (1982). The development of mental arithmetic: A chronometric approach. Developmental Review, 2(3), 213– 236. http://dx.doi.org/10.1016/0273-2297(82)90012-0",
+    "Batchelder, W. H., & Bershad, N. J. (1979). The statistical analysis of a Thurstonian model for rating chess players. Journal of Mathematical Psychology, 19(1), 39–60. http://dx.doi.org/10.1016/0022-2496(79)90004-X"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 10093,
+   "pdf_text_chars": 72972
+  },
+  {
+   "venue": "JLA",
+   "title": "Using Instruction-Embedded Formative Assessment to Predict State Summative Test Scores and Achievement Levels in Mathematics",
+   "doi": "10.18608/jla.2019.62.11",
+   "url": "https://learning-analytics.info/index.php/JLA/article/download/6131/7150",
+   "publication_date": "2019-08-05",
+   "year": 2019,
+   "pdf": "work/anchors_pre2022/pdfs/10.18608_jla.2019.62.11.pdf",
+   "sha256_manifest": "020e69ccb7995546f5b7422e8a486ba326ccd9744bc9974b66fe167176ef7620",
+   "sha256_actual": "020e69ccb7995546f5b7422e8a486ba326ccd9744bc9974b66fe167176ef7620",
+   "topic": "prediction",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 62,
+    "author_year_acm": 11
+   },
+   "n_entries": 62,
+   "n_dated": 62,
+   "n_undated": 0,
+   "median_age": 11.5,
+   "last_2y_share": 0.129,
+   "share_older_than_10y": 0.5323,
+   "age_bin_shares": {
+    "le2": 0.129,
+    "3_5": 0.129,
+    "6_10": 0.2097,
+    "11_20": 0.2419,
+    "gt20": 0.2903
+   },
+   "min_reference_year": 1909,
+   "max_reference_year": 2018,
+   "sample_entries": [
+    "Anozie, N. O., & Junker, B. W. (2006). Predicting end-of-year accountability assessment scores from monthly student records in an online tutoring system. AAAI Workshop on Educational Data Mining (AAAI-06), 17 July 2006, Boston, MA, USA. htt",
+    "Ayers, E., & Junker, B. W. (2008). IRT modeling of tutor performance to predict end-of-year exam scores. Educational and Psychological Measurement, 68(6), 972–987. http://dx.doi.org/ 10.1177/0013164408318758"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 15690,
+   "pdf_text_chars": 101803
+  },
+  {
+   "venue": "JLA",
+   "title": "Moving Forward with Learning Analytics: Expert Views",
+   "doi": "10.18608/jla.2019.63.8",
+   "url": "https://learning-analytics.info/index.php/JLA/article/download/6162/7303",
+   "publication_date": "2019-12-13",
+   "year": 2019,
+   "pdf": "work/anchors_pre2022/pdfs/10.18608_jla.2019.63.8.pdf",
+   "sha256_manifest": "9b278722b39f176818bba71d04992f5b9a35a9a672c143ab445cca77e46ad071",
+   "sha256_actual": "9b278722b39f176818bba71d04992f5b9a35a9a672c143ab445cca77e46ad071",
+   "topic": "psychometrics",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 55,
+    "author_year_acm": 14
+   },
+   "n_entries": 55,
+   "n_dated": 55,
+   "n_undated": 0,
+   "median_age": 4.0,
+   "last_2y_share": 0.2727,
+   "share_older_than_10y": 0.2545,
+   "age_bin_shares": {
+    "le2": 0.2727,
+    "3_5": 0.3273,
+    "6_10": 0.1455,
+    "11_20": 0.1455,
+    "gt20": 0.1091
+   },
+   "min_reference_year": 1949,
+   "max_reference_year": 2019,
+   "sample_entries": [
+    "Adams Becker, S., Freeman, A., Giesinger Hall, C., Cummins, M., & Yuhnke, B. (2016). NMC/CoSN Horizon Report: 2016 K-12 Edition. Austin, TX: NMC. https://www.nmc.org/publication/nmc-cosn-horizon-report-2016-k-12-edition/.",
+    "ADL. (2018). An organized list of ADL’s resources available on github. http://adlnet.github.io/."
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 12303,
+   "pdf_text_chars": 85318
+  },
+  {
+   "venue": "JLA",
+   "title": "Utilizing Student Time Series Behaviour in Learning Management Systems for Early Prediction of Course Performance",
+   "doi": "10.18608/jla.2020.72.1",
+   "url": "https://learning-analytics.info/index.php/JLA/article/download/6777/7515",
+   "publication_date": "2020-09-19",
+   "year": 2020,
+   "pdf": "work/anchors_pre2022/pdfs/10.18608_jla.2020.72.1.pdf",
+   "sha256_manifest": "bb3a68a356d67313119c56d1d4db7fa4ac4a6b19c1c62f378ef641f75b9b6b91",
+   "sha256_actual": "bb3a68a356d67313119c56d1d4db7fa4ac4a6b19c1c62f378ef641f75b9b6b91",
+   "topic": "prediction",
+   "splitter": "parenthetical",
+   "candidate_dated_counts": {
+    "parenthetical": 59,
+    "author_year_acm": 20
+   },
+   "n_entries": 59,
+   "n_dated": 59,
+   "n_undated": 0,
+   "median_age": 5.0,
+   "last_2y_share": 0.1864,
+   "share_older_than_10y": 0.2373,
+   "age_bin_shares": {
+    "le2": 0.1864,
+    "3_5": 0.339,
+    "6_10": 0.2373,
+    "11_20": 0.1186,
+    "gt20": 0.1186
+   },
+   "min_reference_year": 1987,
+   "max_reference_year": 2019,
+   "sample_entries": [
+    "Al-Shabandar, R., Hussain, A., Laws, A., Keight, R., Lunn, J., & Radi, N. (2017). Machine learning approaches to predict learning outcomes in massive open online courses. Proceedings of the 2017 International Joint Conference on Neural Netw",
+    "Amrieh, E. A., Hamtini, T., & Aljarah, I. (2016). Mining educational data to predict student’s academic performance using ensemble methods. International Journal of Database Theory and Application, 9(8), 119–136. https://dx.doi.org/10.14257"
+   ],
+   "parse_ok": true,
+   "reference_section_chars": 15962,
+   "pdf_text_chars": 84542
+  }
+ ],
+ "calibration_set": {
+  "rule": "anchors with at least 5 dated reference entries",
+  "n": 24,
+  "n_total": 24,
+  "excluded": []
+ },
+ "profile": {
+  "median_age": {
+   "n": 24,
+   "p10": 3.15,
+   "p50": 5.0,
+   "p90": 11.35,
+   "median": 5.0,
+   "min": 2.0,
+   "max": 24.0,
+   "mean": 6.8333
+  },
+  "last_2y_share": {
+   "n": 24,
+   "p10": 0.0613,
+   "p50": 0.2069,
+   "p90": 0.4706,
+   "median": 0.2069,
+   "min": 0.0395,
+   "max": 0.6552,
+   "mean": 0.2458
+  },
+  "share_older_than_10y": {
+   "n": 24,
+   "p10": 0.1198,
+   "p50": 0.2371,
+   "p90": 0.5266,
+   "median": 0.2371,
+   "min": 0.0714,
+   "max": 0.7179,
+   "mean": 0.2946
+  },
+  "age_bin_shares": {
+   "le2": {
+    "n": 24,
+    "p10": 0.0613,
+    "p50": 0.2069,
+    "p90": 0.4706,
+    "median": 0.2069,
+    "min": 0.0395,
+    "max": 0.6552,
+    "mean": 0.2458
+   },
+   "3_5": {
+    "n": 24,
+    "p10": 0.0891,
+    "p50": 0.224,
+    "p90": 0.3562,
+    "median": 0.224,
+    "min": 0.0417,
+    "max": 0.4286,
+    "mean": 0.2248
+   },
+   "6_10": {
+    "n": 24,
+    "p10": 0.1262,
+    "p50": 0.2321,
+    "p90": 0.3467,
+    "median": 0.2321,
+    "min": 0.0294,
+    "max": 0.4222,
+    "mean": 0.2348
+   },
+   "11_20": {
+    "n": 24,
+    "p10": 0.0703,
+    "p50": 0.1364,
+    "p90": 0.3373,
+    "median": 0.1364,
+    "min": 0.0556,
+    "max": 0.439,
+    "mean": 0.1713
+   },
+   "gt20": {
+    "n": 24,
+    "p10": 0.0097,
+    "p50": 0.0804,
+    "p90": 0.2704,
+    "median": 0.0804,
+    "min": 0.0,
+    "max": 0.5897,
+    "mean": 0.1233
+   }
+  },
+  "definition": {
+   "median_age": "median over dated references of (anchor_year - reference_year)",
+   "last_2y_share": "share of dated references with age <= 2 years (reference_year >= anchor_year - 2); the same definition scripts/reference_profile.py uses",
+   "share_older_than_10y": "share of dated references with age > 10 years",
+   "percentiles": "linear-interpolated true percentiles (src.literature_quality.true_percentile); I7's correction"
+  }
+ },
+ "phase1f_1e_80_anchor_profile_secondary": {
+  "role": "secondary anchor set (I7: the old profile used the 80 1e anchors; Q38's .238 is its parsed-ok P90)",
+  "source_artifact": "runs/phase1f_reference_profile.json",
+  "source_artifact_sha256": "ca524d246ada35fe11dc64dd6beb54241d5d71b9869b7f2511e0248df3e52257",
+  "n_anchors": 80,
+  "n_parsed_ok": 67,
+  "n_parse_failures": 13,
+  "parse_failures_reason": "13 of 80 anchors parsed fewer than 5 reference entries from the PDF (all 10 JEDM, 2 JEM, 1 JREE); the anchor PDF text extraction does not recover their reference sections",
+  "parsed_ok_67": {
+   "median_age": {
+    "p10": 5.0,
+    "p90": 15.4
+   },
+   "last_2y_share": {
+    "p10": 0.01212,
+    "p90": 0.23848
+   }
+  },
+  "all_80_anchors_including_parse_failures": {
+   "last_2y_share": {
+    "p10": 0.0,
+    "p90": 0.2509
+   },
+   "canon_count": {
+    "p10": 0.0,
+    "p90": 1.0
+   },
+   "median_age": {
+    "p10": 4.4,
+    "p90": 16.0
+   },
+   "share_older_than_10y": {
+    "p10": 0.08888000000000008,
+    "p90": 0.6829
+   }
+  }
+ },
+ "notes": [
+  "The stock Phase 1f parenthetical parser recovered fewer than 5 dated entries on 10 of these 24 anchors (all EDM proceedings and most JEDM, which use numbered or ACM author-year reference styles); the two additional splitters recover every anchor with at least 14 dated entries, so the calibration set is all 24 anchors.",
+  "The 24 anchors are 2015-2022 papers, so their own recency profile is not the same as the 1e 80-anchor corpus (which contains 2024-2026 papers); both sets are reported, pre-2022 first."
+ ]
+}

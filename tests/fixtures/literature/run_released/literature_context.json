@@ -1,0 +1,15 @@
+{
+  "search_query": "fixture",
+  "papers": [
+    {
+      "paperId": "kept1",
+      "title": "A kept paper on school self-efficacy",
+      "authors": [
+        "Kept, K."
+      ],
+      "year": 2020,
+      "venue": "Review of Educational Research",
+      "abstract": "Kept."
+    }
+  ]
+}

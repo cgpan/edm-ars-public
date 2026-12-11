@@ -186,12 +186,18 @@ _ABORT_REVIEW: dict = {
     },
 }
 
+#: A stub manuscript that actually compiles. Phase 1b made a LaTeX error
+#: after the repair loop release-blocking, so a stub that acmart rejects
+#: ("No \title given", "Abstract must be defined before maketitle") turned
+#: every happy-path test into an INCOMPLETE run. The stub now follows the
+#: class's own order: title, abstract, then \maketitle.
 _PAPER_TEX = (
     r"\documentclass[sigconf]{acmart}" + "\n"
     r"\usepackage{booktabs}" + "\n"
+    r"\title{A mock manuscript}" + "\n"
     r"\begin{document}" + "\n"
-    r"\maketitle" + "\n"
     r"\begin{abstract}Mock abstract.\end{abstract}" + "\n"
+    r"\maketitle" + "\n"
     r"\section{Introduction}Mock introduction." + "\n"
     r"\end{document}" + "\n"
 )

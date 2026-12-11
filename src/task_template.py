@@ -9,6 +9,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING
 
+from src import dataset_texts
+
 if TYPE_CHECKING:
     from src.dataset_adapter import DatasetAdapter
 
@@ -99,7 +101,8 @@ class PredictionTemplate(TaskTemplate):
           1. Temporal ordering — all predictor waves precede the outcome
              wave, with each wave resolved FROM THE REGISTRY (the spec's
              own ``wave`` field is a claim, not evidence).
-          2. Feasibility — estimated analytic_n >= 10,000.
+          2. Feasibility — estimated analytic_n >= 10,000 (or >= 1,000 for
+             generated runs with their own registry).
           3. Novelty score — novelty_score_self_assessment >= 3.
         """
         from src.agents.problem_formulator import _build_registry_var_map
@@ -233,7 +236,7 @@ class PredictionTemplate(TaskTemplate):
                             f"idx={outcome_idx}). This predictor should be removed."
                         )
 
-        # --- 2. Feasibility: estimated analytic_n >= 10,000 ---
+        # --- 2. Feasibility: estimated analytic_n >= 10,000 (1,000 for generated runs) ---
         n_full: int = registry.get("levels", {}).get(
             "student", dataset_adapter.get_sample_size()
         )
@@ -249,7 +252,15 @@ class PredictionTemplate(TaskTemplate):
             1.0 - outcome_pct_missing - total_predictor_missing,
         )
         estimated_n = n_full * retention
-        if estimated_n < 10_000:
+        if dataset_texts.is_generated(dataset_adapter.get_name()):
+            if estimated_n < 1_000:
+                warnings.append(
+                    f"Estimated analytic_n ({estimated_n:.0f}) may fall below 1,000 "
+                    f"(this run's subset holds {n_full:,} students; the 10,000-student "
+                    "floor does not apply) based on registry missingness. Consider "
+                    "swapping high-missingness predictors or relaxing the predictor set."
+                )
+        elif estimated_n < 10_000:
             warnings.append(
                 f"Estimated analytic_n ({estimated_n:.0f}) may fall below 10,000 "
                 "based on registry missingness. Consider swapping high-missingness "
@@ -736,6 +747,18 @@ class PsychometricsTemplate(TaskTemplate):
             warnings.append(f"unknown method IDs: {bad} (known: sorted P1-P6)")
         if any(m in battery for m in ("P5", "P6")) and not spec.get("grouping_vars"):
             warnings.append("P5/P6 require grouping_vars")
+        if spec.get("response_labels") is not None:
+            # Phase 1h 4.1: response_labels is read as label -> code (the
+            # direction the locked psychometric specs use). A code -> label map
+            # is rejected instead of being silently mis-read.
+            from src import item_tables
+
+            try:
+                item_tables.canonical_response_labels(
+                    spec.get("response_labels"), where="research_spec.response_labels"
+                )
+            except ValueError as exc:
+                warnings.append("response_labels must be label -> code: " + str(exc))
         return warnings
 
 

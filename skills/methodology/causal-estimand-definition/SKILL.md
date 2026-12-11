@@ -50,9 +50,10 @@ corruption — `rule_severity: mandatory`.
 **HSLS-grounded ATT example:** for treatment `T = 1{X1MTHEFF >= median}`
 and outcome `Y = X4EVRATNDCLG`,
 
-> ATT = expected change in `X4EVRATNDCLG` if every above-median student
-> had instead been below-median (and every below-median had stayed
-> below-median).
+> ATT = among students with above-median `X1MTHEFF` (`T = 1`), the expected
+> difference between their `X4EVRATNDCLG` outcome under above-median
+> `X1MTHEFF` and what it would have been under below-median `X1MTHEFF`:
+> `E[Y(1) - Y(0) | T=1]`.
 
 ## Target-population taxonomy
 

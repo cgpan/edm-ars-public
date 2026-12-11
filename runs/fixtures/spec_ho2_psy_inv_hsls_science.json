@@ -1,0 +1,293 @@
+{
+  "task_id": "ho2_psy_inv_hsls_science",
+  "task_type": "psychometrics",
+  "dataset": "hsls09_public",
+  "research_question": "Do the HSLS:09 science self-efficacy scale (S1STESTS, S1STEXTBOOK, S1SSKILLS, S1SASSEXCL) and the science identity scale (S1SPERSON1, S1SPERSON2) measure the same two constructs equivalently across student sex (X1SEX) and across first-generation status (X1PAREDU recode: no parent with a bachelor's degree vs at least one)? Specifically: is the two-factor self-efficacy/identity structure supported by ordinal CFA, are the scales internally consistent, do the items function differentially, and at what level of measurement invariance (configural, metric, scalar) do the scales hold across the two grouping variables - and therefore which group mean comparisons are licensed?",
+  "scale_name": "HSLS:09 science self-efficacy + science identity",
+  "item_columns": [
+    "S1STESTS",
+    "S1STEXTBOOK",
+    "S1SSKILLS",
+    "S1SASSEXCL",
+    "S1SPERSON1",
+    "S1SPERSON2"
+  ],
+  "reverse_items": [],
+  "response_labels": {
+    "Strongly agree": 4,
+    "Agree": 3,
+    "Disagree": 2,
+    "Strongly disagree": 1
+  },
+  "factor_model": "SCI_EFF =~ S1STESTS + S1STEXTBOOK + S1SSKILLS + S1SASSEXCL\nSCI_ID =~ S1SPERSON1 + S1SPERSON2",
+  "grouping_vars": [
+    "X1SEX",
+    "first_gen_derived"
+  ],
+  "grouping_notes": "X1SEX: Male/Female. first_gen_derived: 1 = no parent with a bachelor's degree (less than high school, high school diploma or GED, associate's degree), 0 = at least one parent with a bachelor's degree or higher (bachelor's, master's, Ph.D/M.D/Law/other high-level professional degree); unit non-response and missing are excluded. The recipe is data_registry/datasets/hsls09_public.yaml#derived_variables.first_gen_derived.",
+  "method_battery": [
+    "P1",
+    "P2",
+    "P3",
+    "P5",
+    "P6"
+  ],
+  "target_population": "HSLS:09 ninth graders enrolled in a fall 2009 science course who answered all six science self-efficacy and science identity items",
+  "estimator_plan": {
+    "primary": "WLSMV",
+    "ordinal_items": true,
+    "numeric_sensitivity": "MLR",
+    "declaration": "Ordinal CFA with WLSMV is the primary estimator for the four-category items; MLR on numeric-scored items is a labelled sensitivity analysis. Items are never imputed."
+  },
+  "primary_analysis": {
+    "method": "P6",
+    "label": "measurement invariance ladder (configural -> metric -> scalar) for the science self-efficacy and science identity factors by sex and by first-generation status",
+    "result_keys": [
+      "measurement_results.P6_invariance.X1SEX",
+      "measurement_results.P6_invariance.first_gen_derived"
+    ],
+    "require_no_error": true
+  },
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year (W1STUDENT and the W1 replicate weights): the wave the 9th-grade descriptors are measured on",
+    "source_row_key": "STU_ID",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The public-use extract carries the analysis weight and 200 BRR replicate weights. The analytic input carries STU_ID and the base-year replicate family so that Table 1 descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  },
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate",
+    "no_group_mean_comparison_below_scalar_invariance"
+  ],
+  "additional_constraints": "Report the full configural -> metric -> scalar ladder for each grouping variable with the decision rule recorded in the skill (a step HOLDS iff Delta-CFI >= -.01 and Delta-RMSEA <= .015). No group mean comparison is licensed below scalar invariance; if the ladder stops earlier, the paper says which comparisons are not licensed - that is a finding, not a failure. The identity factor has two indicators and is identified only jointly with the self-efficacy factor in the two-factor model; loadings and reliability for that factor are interpreted with corresponding caution. Items are never imputed. The self-efficacy items are skipped by students not enrolled in a fall 2009 science course (-7, n=3,610); the analytic population is the enrolled subgroup and every measurement claim is about it.",
+  "required_displays": [
+    {
+      "id": "psy_tab0_invariance",
+      "kind": "table",
+      "title": "Measurement Invariance Tests by Grouping Variable",
+      "file": "tables/psy_tab0_invariance.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "psy_tab2_fit",
+      "kind": "table",
+      "title": "Model Fit Statistics",
+      "file": "tables/psy_tab2_fit.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "psy_tab3_loadings",
+      "kind": "table",
+      "title": "Standardized Loadings and Reliability",
+      "file": "tables/psy_tab3_loadings.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "psy_tab4_dif",
+      "kind": "table",
+      "title": "Differential Item Functioning by Item",
+      "file": "tables/psy_tab4_dif.tex",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "psy_tab1_items",
+      "kind": "table",
+      "title": "Item Descriptions and Response Distributions",
+      "file": "tables/psy_tab1_items.tex",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "psy_fig1_loadings",
+      "kind": "figure",
+      "title": "Standardized Loadings With Confidence Intervals",
+      "graphic": "psy_fig1_loadings.pdf",
+      "sidecar": "fig_psy_fig1_loadings.json",
+      "helper": "loadings_dotplot",
+      "estimand": "standardized_loading",
+      "required": true,
+      "main_text": true,
+      "order": 6
+    },
+    {
+      "id": "psy_fig2_dif",
+      "kind": "figure",
+      "title": "DIF Effect Sizes Against Flagging Thresholds",
+      "graphic": "psy_fig2_dif.pdf",
+      "sidecar": "fig_psy_fig2_dif.json",
+      "helper": "dif_dotplot",
+      "estimand": "dif_effect_size",
+      "required": true,
+      "main_text": true,
+      "order": 7
+    },
+    {
+      "id": "psy_fig1_information",
+      "kind": "figure",
+      "title": "Test Information and Conditional Standard Error",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig1_information.pdf",
+      "sidecar": "fig_psy_fig1_information.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "order": 8
+    },
+    {
+      "id": "psy_fig_a2_information_by_group",
+      "kind": "figure",
+      "title": "Test Information by Group",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig_a2_information_by_group.pdf",
+      "sidecar": "fig_psy_fig_a2_information_by_group.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "order": 9
+    }
+  ],
+  "display_limit_main_text": 7,
+  "derived_variables": [
+    {
+      "name": "first_gen_derived",
+      "type": "binary",
+      "source_columns": [
+        "X1PAREDU"
+      ],
+      "source": "HSLS:09 X1PAREDU (Parents'/guardians' highest level of education)",
+      "registry_recipe": "data_registry/datasets/hsls09_public.yaml#derived_variables.first_gen_derived",
+      "codebook": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB); X1PAREDU position 392-393; local extract work/external/cache/nces/2015036_student.txt:959",
+      "recipe": {
+        "version": 1,
+        "kind": "recode",
+        "input_values": {
+          "Less than high school": 1,
+          "High school diploma or GED": 1,
+          "Associate's degree": 1,
+          "Bachelor's degree": 0,
+          "Master's degree": 0,
+          "Ph.D/M.D/Law/other high lvl prof degree": 0
+        },
+        "sentinels": [
+          "Unit non-response",
+          "Missing",
+          "-8",
+          "-9"
+        ],
+        "output_labels": {
+          "0": "At least one parent with a bachelor's degree",
+          "1": "No parent with a bachelor's degree"
+        },
+        "missing_rule": "NA when X1PAREDU is NA or a sentinel"
+      }
+    }
+  ],
+  "spec_provenance": {
+    "phase": "1g",
+    "freeze_manifest": "runs/phase1g_heldout_specs_manifest.json",
+    "feasibility_evidence": "work/phase1g_ho2_feasibility.json",
+    "feasibility_report": "work/phase1g_ho2_feasibility.md",
+    "data_profile_command": ".venv/bin/python work/phase1g_ho2_feasibility.py",
+    "derived_variable_schema": "work/phase1g_derived_variable_schema.md",
+    "registry_additions": "work/phase1g_registry_additions.md",
+    "codebook_citations": [
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "S1STESTS",
+        "position": "2317-2318",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:11139",
+        "what_is_cited": "item: S1 D08A 9th grader confident can do excellent job on fall 2009 science tests"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "S1STEXTBOOK",
+        "position": "2319-2320",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:11169",
+        "what_is_cited": "item: S1 D08B 9th grader certain can understand fall 2009 science textbook"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "S1SSKILLS",
+        "position": "2321-2322",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:11169",
+        "what_is_cited": "item: S1 D08C 9th grader certain can master skills in fall 2009 science course"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "S1SASSEXCL",
+        "position": "2323-2324",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:11200",
+        "what_is_cited": "item: S1 D08D 9th grader confident can do excellent job on fall 09 science assignments"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "S1SPERSON1",
+        "position": "2233-2234",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:10373",
+        "what_is_cited": "item: S1 D01A 9th grader sees himself/herself as a science person"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "S1SPERSON2",
+        "position": "2235-2236",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:10394",
+        "what_is_cited": "item: S1 D01B Others see 9th grader as a science person"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1SCIEFF",
+        "position": "498-502",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:1617",
+        "what_is_cited": "scale: inputs S1STESTS, S1STEXTBOOK, S1SSKILLS, S1SASSEXCL; valid n=17,264"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1SCIID",
+        "position": "488-492",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:1576",
+        "what_is_cited": "scale: inputs S1SPERSON1, S1SPERSON2; valid n=21,109"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1SEX",
+        "position": "253-254",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:230",
+        "what_is_cited": "grouping variable: 1 Male / 2 Female"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1PAREDU",
+        "position": "392-393",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:959",
+        "what_is_cited": "grouping source: parents' highest education; used by first_gen_derived"
+      }
+    ],
+    "item_banks": "data_registry/datasets/hsls09_public.yaml#item_banks.science_self_efficacy and item_banks.science_identity"
+  },
+  "known_concerns_to_flag": [
+    "HO2-INV-01 identity has two indicators. The identification check in the feasibility profile gives configural df = 16, metric df = 22 and scalar df = 40 for the two-group ladder, so the model is identified at every step, but the identity factor's loadings and reliability are interpreted with corresponding caution",
+    "HO2-INV-02 the self-efficacy items are skipped by students not enrolled in a fall 2009 science course (-7, n=3,610) and the identity items have unit non-response (2,059); the analytic population is the enrolled group and the paper says so",
+    "HO2-INV-03 sparse category: S1SASSEXCL 'Strongly disagree' has only 100 students (1.6%) in the continuing-generation group; no category is empty in the complete-case sample, so no pre-run collapse is needed, and any collapse a helper does apply is recorded in the item-table note",
+    "HO2-INV-04 the profiled complete-case n is 17099 (sex groups 8509/8590; first-generation groups 7117/6177)"
+  ]
+}

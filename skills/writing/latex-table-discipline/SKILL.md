@@ -51,10 +51,10 @@ causes a compile failure with an unhelpful error message.
 
 1. Write out a sample data row first: `Model & AUC & CI & Accuracy & F1 \\`
 2. Count the `&` characters: 4 ampersands → **5 columns**
-3. Write the tabular spec with exactly that many letters: `{lrrrr}` (1 + 4 = 5)
+3. Write the column specification with exactly that many letters: `{lrrrr}` (1 + 4 = 5)
 4. Verify every other row in the table also has exactly 4 `&` characters
 
-Never write the spec before counting. One `r` too many or too few causes
+Never write the specification before counting. One `r` too many or too few causes
 a compile error.
 
 ## CRITICAL: wide tables (5+ columns) MUST use `\resizebox`
@@ -131,8 +131,7 @@ NEVER place a footnote as `\noindent{\small ...}` after `\end{table}`.
 
 ## Font/size declarations (CRITICAL — declaration must be inside braces)
 
-`\small`, `\footnotesize`, `\large`, `\itshape`, etc. are *declarations*,
-not commands that take arguments. The declaration must be **inside** the
+`\small`, `\footnotesize`, `\large`, `\itshape`, etc. are *declarations*; they are never commands that take arguments. The declaration must be **inside** the
 group it scopes:
 
 - CORRECT: `{\small text}` or `

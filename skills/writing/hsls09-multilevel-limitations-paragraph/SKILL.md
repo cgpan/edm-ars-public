@@ -65,7 +65,7 @@ acceptable — the reviewer needs to see the tradeoff is understood.
 
    `data_report.school_reconstruction` already carries everything needed:
 
-   - `n_clusters` **against the expected 944**, as a ratio, not just a count
+   - `n_clusters` **against the expected 944**, as a ratio, as distinct from just a count
    - `cluster_size_min` / `median` / `mean` / `max`
    - the **share of singleton clusters** — this is the decisive number.
      One observed run recovered clusters of which roughly 80% held a
@@ -98,7 +98,7 @@ If `data_report.school_reconstruction` or `results.icc` is missing
 (the DataEngineer step that produces school clusters did not run), fall
 back to the generic multilevel limitation statement that
 `data_report.warnings` already contains and note that cluster
-reconstruction was not available for this run.
+reconstruction was not available for this analysis.
 
 ## Methods/Data subsection — short companion paragraph
 

@@ -1,0 +1,242 @@
+{
+  "task_id": "ho2_itr_hsls_apsci",
+  "task_type": "causal_itr",
+  "dataset": "hsls09_public",
+  "research_question": "How does the effect of earning any AP/IB science credit in high school on attending college by February 2016 vary with ninth-grade science self-efficacy, mathematics achievement and socioeconomic status, and how does a decision rule built on pre-treatment characteristics compare with constant-assignment rules in held-out data? The exposure is manipulable course-taking, so policy-value language is permitted where the identification assumptions are stated; the study never claims that the observed contrast is an intervention that was randomly assigned.",
+  "treatment": {
+    "variable": "apsci_credit_any_derived",
+    "operationalization": "X3TCREDAPSCI > 0: 1 if the student earned any AP/IB science credit in high school; 0 if the recorded credit count is exactly 0. Sentinel codes -8 (unit non-response) and -9 (missing) are never recoded to 0. Recipe: data_registry/datasets/hsls09_public.yaml#derived_variables.apsci_credit_any_derived",
+    "rationale_for_PF": "AP/IB science credit is an ordered, observed course-taking quantity (0 and 0.5-4 credits in the extract). The binary contrast is manipulable: a school or district can change whether it offers and encourages AP/IB science."
+  },
+  "outcome": {
+    "variable": "X4EVRATNDCLG",
+    "type": "binary",
+    "definition": "ever attended any postsecondary institution by the end of February 2016"
+  },
+  "target_estimand_hint": "Conditional average treatment effects (CATE) of the AP/IB science credit contrast given ninth-grade science self-efficacy, mathematics achievement and SES, plus the policy value of a pre-treatment assignment rule, under the stated identification assumptions",
+  "primary_method": "M6",
+  "comparator_method": "M1",
+  "secondary_methods": [
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M7"
+  ],
+  "exclude_methods": [],
+  "rationale_for_method_set": "M6 learns the policy rule; M1 to M4 give the constant-contrast baselines the rule is compared with; M5 gives the causal-forest CATE surface and M7 the doubly-robust score used in the comparison. The contrast is reported descriptively per stratum.",
+  "adjustment_set": [
+    "X1SES",
+    "X1TXMTSCOR",
+    "X1SCIEFF",
+    "X1SEX",
+    "X1RACE",
+    "X1PAREDU"
+  ],
+  "sensitivity_adjustment_set": [
+    "X1STUEDEXPCT"
+  ],
+  "adjustment_set_rationale": "Every primary covariate is measured in the 2009 ninth-grade base year, before the eleventh/twelfth-grade transcript exposure. X1SCIEFF (science self-efficacy) is a pre-treatment confounder of AP/IB science course-taking and of college attendance; its legitimate-skip code (-7, n=3,610, not enrolled in a fall 2009 science course) makes the estimand population the science-enrolled subgroup, and the paper states that. X1STUEDEXPCT (educational expectation) is a strong attainment predictor measured in the same base year; it enters the labelled sensitivity analysis only.",
+  "heterogeneity_subgroups": [
+    "X1SCIEFF",
+    "X1TXMTSCOR",
+    "X1SES"
+  ],
+  "rule_covariates": [
+    "X1SES",
+    "X1TXMTSCOR",
+    "X1SCIEFF",
+    "X1SEX",
+    "X1PAREDU"
+  ],
+  "primary_analysis": {
+    "method": "M7",
+    "label": "cross-fitted policy-value evaluation of the learned pre-treatment assignment rule: value gain versus the best constant assignment rule, with its cluster-bootstrap confidence interval",
+    "result_keys": [
+      "estimates.M7.value_gain_vs_best_constant",
+      "estimates.M7.gain_ci_lower",
+      "estimates.M7.gain_ci_upper"
+    ],
+    "require_no_error": true
+  },
+  "manipulable_treatment": true,
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate",
+    "state_identification_assumptions_for_policy_language",
+    "no_unconfoundedness_claim_beyond_stated_assumptions"
+  ],
+  "additional_constraints": "Restate the identification assumptions (consistency, no interference, positivity, conditional exchangeability given the ninth-grade adjustment set) in the section where policy value is discussed, not only in Methods. The estimand population is students enrolled in a fall 2009 science course who answered the science self-efficacy items; state that restriction and do not generalise beyond it. Report the heterogeneous contrast as a CATE surface on the continuous moderators at the analytic sample's 25th, 50th and 75th percentiles; make no subgroup claim for a stratum with fewer than 30 treated students and report the treated n per reported stratum. Policy value is reported alongside the constant-assignment baselines, never as a stand-alone causal claim. Earning AP/IB science credit is a school/student course-taking choice framed as manipulable, not as a randomly assigned intervention.",
+  "required_displays": [
+    {
+      "id": "itr_tab1_sample",
+      "kind": "table",
+      "title": "Sample and Evaluation Split",
+      "file": "tables/itr_tab1_sample.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "itr_tab2_policy_values",
+      "kind": "table",
+      "title": "College-Attendance Probabilities for Alternative Assignment Rules",
+      "file": "tables/itr_tab2_policy_values.tex",
+      "estimand": "assignment_rule_probability",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "itr_tab3_subgroups",
+      "kind": "table",
+      "title": "Subgroup Average Treatment Effects",
+      "file": "tables/itr_tab3_subgroups.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "itr_fig1_policy_values",
+      "kind": "figure",
+      "title": "Policy Values for Alternative Assignment Rules",
+      "graphic": "itr_fig1_policy_values.pdf",
+      "sidecar": "fig_itr_fig1_policy_values.json",
+      "helper": "policy_values_plot",
+      "estimand": "policy_value",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "itr_fig2_policy_tree",
+      "kind": "figure",
+      "title": "Learned Policy Tree",
+      "graphic": "itr_fig2_policy_tree.pdf",
+      "sidecar": "fig_itr_fig2_policy_tree.json",
+      "helper": "policy_tree_plot",
+      "estimand": "policy_tree",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    }
+  ],
+  "display_limit_main_text": 7,
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year (W1STUDENT and the W1 replicate weights): the wave the 9th-grade descriptors are measured on",
+    "source_row_key": "STU_ID",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The public-use extract carries the analysis weight and 200 BRR replicate weights. The analytic input carries STU_ID and the base-year replicate family so that Table 1 descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  },
+  "derived_variables": [
+    {
+      "name": "apsci_credit_any_derived",
+      "type": "binary",
+      "source_columns": [
+        "X3TCREDAPSCI"
+      ],
+      "source": "HSLS:09 X3TCREDAPSCI (X3 Credits earned in: AP/IB science courses)",
+      "registry_recipe": "data_registry/datasets/hsls09_public.yaml#derived_variables.apsci_credit_any_derived",
+      "codebook": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB); X3TCREDAPSCI position 1408-1413; local extract work/external/cache/nces/2015036_student.txt:6421",
+      "recipe": {
+        "version": 1,
+        "kind": "threshold",
+        "operator": "gt",
+        "value": 0,
+        "sentinels": [
+          -8,
+          -9
+        ],
+        "output_labels": {
+          "0": "No AP/IB science credit",
+          "1": "Any AP/IB science credit"
+        },
+        "missing_rule": "NA when X3TCREDAPSCI is NA or a sentinel"
+      }
+    }
+  ],
+  "spec_provenance": {
+    "phase": "1g",
+    "freeze_manifest": "runs/phase1g_heldout_specs_manifest.json",
+    "feasibility_evidence": "work/phase1g_ho2_feasibility.json",
+    "feasibility_report": "work/phase1g_ho2_feasibility.md",
+    "data_profile_command": ".venv/bin/python work/phase1g_ho2_feasibility.py",
+    "derived_variable_schema": "work/phase1g_derived_variable_schema.md",
+    "registry_additions": "work/phase1g_registry_additions.md",
+    "codebook_citations": [
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X3TCREDAPSCI",
+        "position": "1408-1413",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:6421",
+        "what_is_cited": "treatment source: total AP/IB science Carnegie credits; 0 = Zero (18,572), C 0.5-4 = credit (3,356), -8 unit non-response (1,575)"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X4EVRATNDCLG",
+        "position": "n/a",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:0",
+        "what_is_cited": "outcome: 0 No / 1 Yes / -8 unit non-response; extract Yes 13,054, No 4,281, unit non-response 6,168 (registry variables.outcomes entry)"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1SES",
+        "position": "n/a",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:0",
+        "what_is_cited": "adjustment: SES composite"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1TXMTSCOR",
+        "position": "n/a",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:0",
+        "what_is_cited": "adjustment and moderator: math standardized T-score"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1SCIEFF",
+        "position": "498-502",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:1617",
+        "what_is_cited": "adjustment, moderator and population boundary: inputs S1STESTS, S1STEXTBOOK, S1SSKILLS, S1SASSEXCL; valid n=17,264; -7 skip 3,610"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1SEX",
+        "position": "253-254",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:230",
+        "what_is_cited": "adjustment and rule covariate: sex"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1RACE",
+        "position": "n/a",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:0",
+        "what_is_cited": "adjustment: race/ethnicity composite"
+      },
+      {
+        "document": "NCES 2015-036, HSLS:09 2013 Update and High School Transcript Data File Documentation (student ECB)",
+        "url": "https://nces.ed.gov/pubs2015/2015036_student.pdf",
+        "variable": "X1PAREDU",
+        "position": "392-393",
+        "local_extract": "work/external/cache/nces/2015036_student.txt:959",
+        "what_is_cited": "adjustment: parents' highest education"
+      }
+    ],
+    "item_banks": "data_registry/datasets/hsls09_public.yaml#item_banks.science_self_efficacy"
+  },
+  "known_concerns_to_flag": [
+    "HO2-ITR-01 exposure prevalence: 15.30% of students with a known credit value earned any AP/IB science credit (3356 of 21928); the treated group is the smaller arm and its outcome is near-saturated (97.00% attended college vs 77.07% of the untreated in the complete-case sample), so the ATT is a bounded contrast and the policy-value gains are small by construction",
+    "HO2-ITR-02 positivity is thin in the lowest achievement quartile: 52 of the 2131 treated students are in Q1 of the complete-case achievement distribution, and the lowest SES quartile holds 196 treated; CATEs are reported on continuous moderators at sample percentiles and no claim is made for a stratum under 30 treated students",
+    "HO2-ITR-03 X1SCIEFF is spiky (its mode holds a large share of students), so its quartile bins are uneven (Q3 n=181 in the complete-case sample); quartile-subgroup claims are not pre-registered and the moderator is reported continuously",
+    "HO2-ITR-04 complete-case analytic n = 10213 (treated 2131, control 8082) under the profiled adjustment set; the population is students enrolled in a fall 2009 science course (X1SCIEFF valid n = 17,264), so the paper states that restriction",
+    "HO2-ITR-05 sparse treated cells in four race levels (Amer. Indian/Alaska Native 8, Native Hawaiian/Pacific Islander 7, Black 105, Hispanic race specified 194); report the counts, never drop a race group silently, and do not claim subgroup effects for them"
+  ]
+}

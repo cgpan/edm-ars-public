@@ -20,7 +20,25 @@ from pathlib import Path
 
 # LSAR project location. Override with the LSAR_HOME environment variable;
 # the default assumes LSAR is checked out beside this repository.
-LSAR_ROOT = Path(os.environ.get("LSAR_HOME", "../LSAR")).expanduser()
+#: LSAR_HOME wins. The fallbacks cover the two ways the mirror is checked out
+#: beside this repository: "LSAR" and the public name "LSAR-public". Without
+#: them the script imported nothing and reported "No module named 'lsar'".
+_LSAR_CANDIDATES = ("../LSAR", "../LSAR-public")
+
+
+def _lsar_root() -> Path:
+    override = os.environ.get("LSAR_HOME")
+    if override:
+        return Path(override).expanduser()
+    here = Path(__file__).resolve().parent.parent
+    for name in _LSAR_CANDIDATES:
+        candidate = (here / name).resolve()
+        if (candidate / "lsar").is_dir():
+            return candidate
+    return (here / _LSAR_CANDIDATES[0]).resolve()
+
+
+LSAR_ROOT = _lsar_root()
 
 
 def find_latest_run(output_dir: Path) -> Path:
@@ -80,6 +98,24 @@ def run_review(pdf_path: Path, venue: str | None, output_dir: Path) -> tuple[str
         force=True,
         output_dir=output_dir,
     )
+
+
+def _venue_from_config() -> str:
+    """The LSAR venue named by this checkout's venue profile."""
+    import yaml
+
+    root = Path(__file__).resolve().parent.parent
+    try:
+        config = yaml.safe_load((root / "config.yaml").read_text()) or {}
+        sys.path.insert(0, str(root))
+        from src.venues import resolve_gate_venue
+
+        venue, _profile = resolve_gate_venue(config)
+        if venue:
+            return str(venue)
+    except Exception:  # noqa: BLE001 - an unreadable config keeps the old default
+        pass
+    return "EDM"
 
 
 def print_summary(report_json: dict) -> None:
@@ -143,9 +179,26 @@ def main() -> None:
     )
     parser.add_argument(
         "--venue",
-        choices=["AIED", "EDM", "L@S", "LAK", "auto"],
-        default="EDM",
-        help="Target venue for the review (default: EDM)",
+        # Journal venues were missing, so the only way to review a journal
+        # manuscript from this script was to score it against the EDM
+        # conference criteria -- the mismatch the 2026-11-01 journal
+        # requirement forbids.
+        choices=[
+            "AIED",
+            "EDM",
+            "L@S",
+            "LAK",
+            "AERA_OPEN",
+            "JEDM",
+            "JLA",
+            "JEM",
+            "auto",
+        ],
+        default="auto",
+        help=(
+            "Target venue for the review (default: auto -- the venue profile "
+            "the EDM-ARS config writes for)"
+        ),
     )
     parser.add_argument(
         "--output-dir",
@@ -174,6 +227,11 @@ def main() -> None:
 
     output_dir = (args.output_dir or default_output).resolve()
     venue = None if args.venue == "auto" else args.venue
+    if venue is None:
+        # "auto" means the manuscript's own venue, which is what the profile
+        # in config.yaml names. The old EDM default survives only for a
+        # checkout with no venue profile configured.
+        venue = _venue_from_config()
 
     print(f"PDF:        {pdf_path}")
     print(f"Venue:      {venue or 'auto-detect'}")

@@ -42,7 +42,7 @@ rule_severity: mandatory
 
 | CDM (P7) | `analysis_helpers.psy_cdm(responses_df, q_matrix, attributes, model="compare")` fits DINA AND G-DINA (certified: guess/slip bias < .01): report the comparison block (AIC/BIC both models, LR test, selection). **Single-attribute Q-matrices make the comparison degenerate by construction** (the models coincide) — the helper flags this and retains DINA; the paper states it verbatim. Q-matrix provenance stated (tag-derived = named limitation); mastery claims are population-level prevalence, never individual diagnoses |
 
-## The two structural NEVERs
+## The three structural NEVERs
 
 1. **No group mean comparison without scalar invariance** (or an
    explicitly justified partial-scalar model). If the ladder stopped at
@@ -51,6 +51,24 @@ rule_severity: mandatory
 2. **Items are never imputed.** FIML (CFA/invariance) and native-NA
    (GRM) handle missingness; DIF models use listwise and report the
    analyzed n. Only all-items-missing rows may be dropped.
+3. **A DIF figure names the analysed n it draws.** The DIF model is
+   listwise and may run on one subgroup, so its n is not the sample n.
+   Record the analysed n of each facet under
+   `results.measurement_results.P5_dif.<group>.n` and pass
+   `dif_record=results["measurement_results"]["P5_dif"]` to `dif_dotplot`.
+   Restrict to the compared levels through the helper
+   (`psy_dif(items_df, group, levels=[...])`), not by pre-filtering and
+   overwriting `n`: the helper's n and groups table describe the listwise
+   rows the models actually analysed. NEVER assign `dif["n"]` after the
+   helper returns - round-2 psy_hsls did (`dif["n"] = len(sub_items)`) and
+   the released paper printed 7,977 in the text and 7,694 in the figure
+   note for the same SES facet.
+   The helper derives each facet's n from the recorded analyses itself and
+   writes it into the note and sidecar; NEVER hand-assemble `facet_ns` from
+   the analytic n or the group-sum n (the round-1 psy_hsls figure recorded
+   n = 19,125 for both facets where the recorded analyses used 18,472 and
+   7,694). A note that quotes the sample n beside a DIF plot is a false
+   display note.
 
 ## Population honesty (PSY-01)
 
@@ -62,10 +80,15 @@ question, results, and limitations all say so.
 ## Execution contract
 
 All estimation through `analysis_helpers.psy_*` wrappers (see
-r-bridge-execution). Reverse-coded items recoded BEFORE any call, per
-the registry item bank. Grouping variables with >2 levels: DIF uses the
-two largest levels (named); invariance uses all levels with n ≥ 500 per
-group, else the two largest.
+r-bridge-execution). Reverse-keyed items are recoded exactly once, by the
+DataEngineer when it writes `items_analytic.csv` (max_code + 1 − x, per
+the registry item bank); code then checks every reverse-keyed item's
+direction and records it in `data_report.reverse_coding`. Analysis code
+uses the items as `items_analytic.csv` holds them and NEVER recodes them
+again: a second recode flips them back (1i ho_psy_interest r2/r3 loaded
+the two reverse-keyed items at −.735/−.786, alpha .053). Grouping
+variables with >2 levels: DIF uses the two largest levels (named);
+invariance uses all levels with n ≥ 500 per group, else the two largest.
 
 ## Critic rows (walk every one)
 

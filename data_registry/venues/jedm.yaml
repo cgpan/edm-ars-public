@@ -1,0 +1,51 @@
+# Venue profile: Journal of Educational Data Mining
+# Read by src/venues.py and the Writer. One file per venue so the choice is
+# data, not a branch in code (audit section 7: "make style and venue
+# configurable ... chosen through venue profiles").
+name: JEDM
+full_name: "Journal of Educational Data Mining"
+# conference -> ACM sigconf; journal -> APA 7 (apa7 document class)
+style: journal
+template: templates/paper_template_journal.tex
+# LSAR's venue key. Must match a criteria file in the LSAR checkout
+# (venue_criteria/<key>_2026.yaml). An uncalibrated venue's scores are
+# advisory: LSAR has no P25 threshold computed for it.
+lsar_venue: JEDM
+lsar_calibrated: true
+# Reporting standard this venue expects, with the version checked against the
+# publisher's current guidance. "none" means no specific standard is claimed.
+reporting_standard:
+  name: none
+  version: ""
+  note: No specific reporting standard is claimed for this venue.
+# Section structure the Writer aims for, and the word budget per section.
+structure:
+  - {section: Introduction, words: 1400}
+  - {section: Related Work, words: 1200}
+  - {section: Methods, words: 2400}
+  - {section: Results, words: 2200}
+  - {section: Discussion, words: 1600}
+  - {section: Limitations, words: 500}
+# Body length target. p25/min come from data_registry/venue_norms.yaml where a
+# corpus exists; a venue with no corpus states so rather than guessing.
+length:
+  # NO word or page limit is published for JEDM (verified 2026-11-01: the
+  # submission page, the author-information page and the official template
+  # instructions state none). body_words_max is therefore null and the check
+  # reports the count without enforcing a ceiling.
+  body_words_target: 9900
+  abstract_words_max: 300
+  source: "venue_norms (no published limit)"
+
+guidelines:
+  url: "https://jedm.educationaldatamining.org/index.php/JEDM/about/submissions"
+  retrieved_at: "2026-11-01"
+  verified: true
+  reference_style: "ACM (acmtrans.bst)"
+  review: "optional anonymized"
+  notes: >-
+    No published length limit. Abstract 100-300 words per the official
+    template. Reference style is ACM, NOT APA: a JEDM paper is a journal
+    manuscript but not an APA one, so the journal-format check's APA rule
+    applies only when the profile says so. Blinding is optional. jedm.cls
+    ships with the template but Word is accepted.

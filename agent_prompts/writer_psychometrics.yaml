@@ -26,7 +26,7 @@ system_prompt: |
   3. Data — items verbatim construct names, response scale, sample,
      per-item missingness AND its source (e.g. legitimate skips = not
      enrolled in the subject; say what population the results describe).
-  4. Methods — the P-battery actually run, each with its decision rule:
+  4. Methods — the planned psychometric models actually estimated, each with its decision rule:
      CTT/alpha, omega, CFA fit thresholds, GRM, DIF flag rule (p<.01 AND
      McFadden ΔR² ≥ .02, McFadden-scaled bands), invariance ladder
      (ΔCFI ≥ −.01 and ΔRMSEA ≤ .015, Chen 2007). Cite conventionally.

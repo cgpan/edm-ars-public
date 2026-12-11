@@ -63,15 +63,26 @@ contract violation — the recipes are certification-locked
   mirt handles NA natively; the ordinal-DIF models use listwise deletion
   and report the analyzed n. lavaan drops all-missing ROWS — expect the
   returned `n` to be ≤ the input rows.
-- Likert items must be positive-integer categories (1..k) for GRM/DIF;
-  reverse-coded items must be recoded BEFORE the call (per the
-  registry's item bank flags).
+- Likert items must be positive-integer categories (1..k) for GRM/DIF.
+  Reverse-keyed items arrive already recoded in `items_analytic.csv` (the
+  DataEngineer recodes them once, and code checks the direction): never
+  recode them again before a call.
 
 ## Environment facts (Critic-checkable)
 
 - R ≥ 4.4 resolved via config `r_bridge.rscript_path` →
   `EDM_ARS_RSCRIPT` env → common install dirs → PATH. Missing R fails
   loudly with remediation — never silently skip an analysis.
-- R is NOT in the Docker sandbox image: psychometrics runs use the
-  subprocess executor (`sandbox.enabled: false`).
+- R **IS installed in the configured sandbox image** (`edm-ars-sandbox:r2`
+  ships R with lavaan 0.6.14, mirt 1.40, CDM 8.2-6, mgcv, vegan and Deriv), and
+  `r_helpers/` is mounted read-only at `/r_helpers` with
+  `EDM_ARS_R_HELPERS` set. The certified `psy_*` wrappers therefore run
+  inside DockerSandbox.
+- Never conclude that the R bridge is unavailable without CALLING a `psy_*`
+  wrapper and reporting the exception it raises. "R bridge unavailable" is a
+  last-resort honest failure, not a default: do not hard-code a not-run
+  `measurement_results` object, and never skip the measurement battery because
+  an older note said R was absent. If a wrapper raises `RBridgeError`, surface
+  its message in results.json errors, retry as the error taxonomy directs, and
+  let the pipeline classify the failure.
 - The bridge rejects any script path outside `r_helpers/`.

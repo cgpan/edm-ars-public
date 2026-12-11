@@ -37,20 +37,32 @@ sentinels are interpreted as valid values (`-9` looks like a real
 score), and text labels survive into the model as additional categories
 with no observations.
 
-## Numeric sentinels (numeric variables)
+## Numeric reserved codes: per column, never one list for the file
 
-| Code | Meaning |
-|---|---|
-| `-1` | Item legitimate skip / NA |
-| `-4` | Nonrespondent |
-| `-5` | Data suppressed |
-| `-6` | Component not applicable |
-| `-7` | Item legitimate skip / NA (alt) |
-| `-8` | Unit non-response |
-| `-9` | Missing |
+`analytic_input.csv` is written by the host. The host has already read as
+empty:
 
-Treat ALL of these as `NaN`. The full list lives in the registry under
-`missingness.sentinel_codes_or_labels`.
+- `-8` (unit non-response) and `-9` (missing) in every continuous
+  variable;
+- in a continuous variable that has a range in the registry (every
+  continuous HSLS:09 variable has one), every WHOLE NEGATIVE number BELOW
+  that range. Examples: `-7` on `X1MTHEFF`, whose range starts at `-2.92`;
+  `-1` on a grade-point average, which cannot be negative; `-6` on the
+  postsecondary STEM credit variables;
+- a code that the registry's entry of ONE variable lists under
+  `codebook.missing_codes`, in that variable only.
+
+The user message names the columns and codes it emptied in this run's file.
+In a continuous variable that has no range in the registry, a reserved code
+other than `-8` and `-9` is still a number in the file.
+
+**Never apply one list of codes to every column.** No such list holds for
+HSLS:09: `-1.00` is a score of the standardised scales (171 students hold
+exactly `-1.00` on `X1MTHEFF`), and `-4.00` is a score of the school
+belonging and school climate scales, whose range goes below it. Earlier
+versions of this skill gave the list `[-1, -4, -5, -6, -7, -8, -9]` for the
+whole frame; applied, it emptied those students' real values. It is
+withdrawn.
 
 ## Text labels (categorical variables in the public-use CSV)
 
@@ -70,7 +82,8 @@ Treat ALL of these as `NaN` before label-encoding the remaining values.
 ```python
 import pandas as pd
 
-missing_codes = [-1, -4, -5, -6, -7, -8, -9]
+# No numeric list for the whole frame: reserved numeric codes are per column
+# (the section above).
 missing_labels = [
     "Missing",
     "Unit non-response",
@@ -80,7 +93,7 @@ missing_labels = [
     "Don't know",
 ]
 
-df = df.replace(missing_codes + missing_labels, pd.NA)
+df = df.replace(missing_labels, pd.NA)
 ```
 
 Apply this **before** the outcome-drop step

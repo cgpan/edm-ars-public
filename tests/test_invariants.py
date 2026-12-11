@@ -586,16 +586,23 @@ def test_unverified_block_missing_is_critical(tmp_path):
 
 
 def test_unverified_block_present_is_accepted(tmp_path):
+    """Phase 1b: the disclosure moved from the manuscript to the packet."""
     run = _run(
         tmp_path,
         review_report__json={"overall_verdict": "REVISE", "unverified": True},
-        paper__tex=(
-            r"\begin{document}\textbf{WARNING: This paper has unresolved "
-            r"methodological issues identified by automated review.} "
-            r"\end{document}"
-        ),
+        paper__tex=r"\begin{document}Prose.\end{document}",
+        review_packet__md="# Review packet\n\n- verdict: **REVISE**\n- unverified: True\n",
     )
     assert "INV_UNVERIFIED_BLOCK_MISSING" not in _codes(run)
+
+
+def test_a_non_pass_run_without_a_packet_is_flagged(tmp_path):
+    run = _run(
+        tmp_path,
+        review_report__json={"overall_verdict": "REVISE", "unverified": True},
+        paper__tex=r"\begin{document}Prose.\end{document}",
+    )
+    assert "INV_UNVERIFIED_BLOCK_MISSING" in _codes(run)
 
 
 def test_prose_authority_uncited_fires(tmp_path):
@@ -720,23 +727,30 @@ def test_findings_serialize_with_counts(tmp_path):
     assert json.dumps(payload)  # must be serializable as written
 
 
-def test_the_as_produced_manuscript_wins_over_a_repaired_one(tmp_path):
-    """Measure what the system produced, not what somebody fixed.
+def test_the_released_manuscript_is_audited_and_the_draft_is_still_available(
+    tmp_path,
+):
+    """Release facts are facts about the released file; the draft stays readable.
 
-    A QA suite in this project returned all-clear across nine records on
-    a corpus with 15 confirmed defects because it read the rebuilt
-    artifact.
+    Phase 1i round-1 fix: the battery used to audit paper.tex.orig-latex first.
+    On the round-1 cells that backup was a superseded writer-stage draft which
+    finalize had already repaired in paper.tex, so every cell was reported as
+    having dangling citation keys on text no reader ever saw. The released
+    paper.tex is the object of a release fact; a check that deliberately
+    measures the pre-repair draft reads paper_as_produced.
     """
     run = _run(
         tmp_path,
-        paper__tex=r"\begin{document}repaired\end{document}",
+        paper__tex=r"\begin{document}released\end{document}",
     )
     (Path(run) / "paper.tex.orig-latex").write_text(
         r"\begin{document}as produced\end{document}", encoding="utf-8"
     )
     a = RunArtifacts(run)
-    assert a.paper_name == "paper.tex.orig-latex"
-    assert "as produced" in a.paper
+    assert a.paper_name == "paper.tex"
+    assert "released" in a.paper
+    assert a.paper_as_produced_name == "paper.tex.orig-latex"
+    assert "as produced" in a.paper_as_produced
 
 
 def test_checks_registry_has_no_duplicates():

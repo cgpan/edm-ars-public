@@ -1,0 +1,145 @@
+{
+  "task_id": "ho_cau_apmath_college",
+  "task_type": "causal_soo",
+  "dataset": "hsls09_public",
+  "research_question": "Among students who earned any AP/IB mathematics credit in high school, what is the average effect of earning that credit (versus earning none) on attending college by February 2016, after adjusting for ninth-grade pre-treatment characteristics only? The treatment contrast is manipulable course-taking, so the estimate is framed as a policy-relevant ATT under the identification assumptions stated in the analysis plan.",
+  "treatment": {
+    "variable": "apmth_credit_any_derived",
+    "operationalization": "X3TCREDAPMTH > 0: 1 if the student earned any AP/IB mathematics credit in high school; 0 if the recorded credit count is exactly 0. Sentinel codes -8/-9 are missing and are never recoded to 0.",
+    "rationale_for_PF": "AP/IB mathematics credit is an ordered, observed course-taking quantity (range 0 to 3 credits in the extract). The binary contrast is manipulable: a school or district can change whether it offers and encourages AP/IB mathematics."
+  },
+  "outcome": {
+    "variable": "X4EVRATNDCLG",
+    "type": "binary",
+    "definition": "ever attended any postsecondary institution by the end of February 2016"
+  },
+  "target_estimand_hint": "ATT: the average effect on college attendance for students who earned AP/IB mathematics credit, under consistency, no interference, positivity and conditional exchangeability given the ninth-grade adjustment set",
+  "primary_method": "M2",
+  "comparator_method": "M1",
+  "secondary_methods": [
+    "M3",
+    "M4",
+    "M5"
+  ],
+  "exclude_methods": [],
+  "rationale_for_method_set": "M1 and M2 are the pair of canonical selection-on-observables estimators; M3 and M4 provide the doubly-robust and weighting alternatives; M5 (causal forest) is a labelled secondary heterogeneity probe. The estimator comparison is reported, never averaged.",
+  "adjustment_set": [
+    "X1SES",
+    "X1TXMTSCOR",
+    "X1SEX",
+    "X1RACE",
+    "X1PAREDU",
+    "X1LOCALE",
+    "X1CONTROL",
+    "X1STUEDEXPCT"
+  ],
+  "sensitivity_adjustment_set": [
+    "X1MTHINT",
+    "X1MTHID",
+    "X1MTHEFF",
+    "X1MTHUTI"
+  ],
+  "adjustment_set_rationale": "Every primary covariate is measured in the 2009 ninth-grade base year, before the eleventh/twelfth-grade transcript exposure. No eleventh-grade variable enters the adjustment set. The same-wave mathematics attitudes are pre-treatment too, but they share method variance with the outcome era and are moved to a labelled sensitivity analysis.",
+  "primary_analysis": {
+    "method": "M2",
+    "label": "propensity-score-matched ATT of any AP/IB mathematics credit on college attendance, adjusted for ninth-grade pre-treatment characteristics",
+    "result_keys": [
+      "estimates.M2.point_estimate",
+      "estimates.M2.se",
+      "estimates.M2.ci_lower",
+      "estimates.M2.ci_upper"
+    ],
+    "require_no_error": true
+  },
+  "manipulable_treatment": true,
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate",
+    "state_identification_assumptions_for_policy_language",
+    "no_unconfoundedness_claim_beyond_stated_assumptions",
+    "no_intervention_claim_without_stating_the_assumptions"
+  ],
+  "additional_constraints": "State the identification assumptions explicitly in Methods: consistency (the observed credit indicator is the treatment the estimand names), no interference between students, positivity, and conditional exchangeability given the ninth-grade adjustment set. Because AP/IB mathematics credit is manipulable course-taking, policy language is permitted only where the assumptions are restated. Report the common-support restriction: treated students outside the propensity support are discarded and the discarded n is reported. Do not describe the estimate as nationally representative.",
+  "required_displays": [
+    {
+      "id": "cau_tab1_balance",
+      "kind": "table",
+      "title": "Baseline Characteristics by Treatment Group",
+      "file": "tables/cau_tab1_balance.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "cau_tab2_estimates",
+      "kind": "table",
+      "title": "Effect Estimates by Estimator",
+      "file": "tables/cau_tab2_estimates.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "cau_fig1_forest",
+      "kind": "figure",
+      "title": "Forest Plot of Effect Estimates",
+      "graphic": "cau_fig1_forest.pdf",
+      "sidecar": "fig_cau_fig1_forest.json",
+      "helper": "forest_plot",
+      "estimand": "average_treatment_effect",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "cau_fig2_love",
+      "kind": "figure",
+      "title": "Standardized Mean Differences Before and After Adjustment",
+      "graphic": "cau_fig2_love.pdf",
+      "sidecar": "fig_cau_fig2_love.json",
+      "helper": "love_plot",
+      "estimand": "standardized_mean_difference",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "cau_fig3_overlap",
+      "kind": "figure",
+      "title": "Propensity Score Overlap Before and After Trimming",
+      "graphic": "cau_fig3_overlap.pdf",
+      "sidecar": "fig_cau_fig3_overlap.json",
+      "helper": "overlap_plot",
+      "estimand": "propensity_score",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "cau_fig_a1_love_full",
+      "kind": "figure",
+      "title": "All Standardized Mean Differences Before and After Adjustment",
+      "required": false,
+      "main_text": false,
+      "graphic": "cau_fig_a1_love_full.pdf",
+      "sidecar": "fig_cau_fig_a1_love_full.json",
+      "helper": "love_plot",
+      "estimand": "standardized_mean_difference",
+      "order": 6
+    }
+  ],
+  "display_limit_main_text": 7,
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year (W1STUDENT and the W1 replicate weights): the wave the 9th-grade descriptors are measured on",
+    "source_row_key": "STU_ID",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The public-use extract carries the analysis weight and 200 BRR replicate weights. The analytic input carries STU_ID and the base-year replicate family so that Table 1 descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  },
+  "known_concerns_to_flag": [
+    "HO-CAU-01 exposure prevalence: 15.27% of students with a known credit value earned any AP/IB mathematics credit (3348 of 21928)",
+    "HO-CAU-02 outcome is near-saturated among the treated (97.5% attended college vs 79.5% of the untreated in the complete-case sample); the ATT is a bounded difference and the paper must not present it as a large relative effect",
+    "HO-CAU-03 positivity is thin in the lowest SES/achievement strata (3 to 17 treated students per stratum); report the common-support loss and the stratum counts",
+    "HO-CAU-04 complete-case analytic n = 7174 (treated 1676, control 5498) under the profiled covariate set; the analytic n is the paper's reported n"
+  ]
+}

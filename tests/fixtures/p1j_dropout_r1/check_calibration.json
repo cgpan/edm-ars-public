@@ -1,0 +1,163 @@
+{
+  "generated": "2026-11-02T07:25:29.590113+00:00",
+  "fixture": "tests/fixtures/p1j_dropout_r1",
+  "n_deterministic": 27,
+  "checks": {
+    "version_mangled": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "broken_sentence_fragment": {
+      "n_items": 2,
+      "n_caught": 2,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "misattributed_claim": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "placeholder_author": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "protected_span_edit": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "leading_zero_bounded": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "leading_zero_missing": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "hyphen_as_minus": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "pipeline_jargon": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "variable_name_in_prose": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "duplicate_limitations_section": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "running_head_truncated": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "table_column_absent": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "icc_cluster_arithmetic": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "count_as_decimal": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "prose_unkeyed_decimal": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "empty_table_columns": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "thousands_separator_missing": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "subgroup_no_ci": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "class_weight_mismatch": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "calibration_brier_vs_base": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "shap_bug_as_limitation": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "reference_existence_check": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "no_pre2020_references": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "low_visibility_venue": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    },
+    "reference_metadata_missing": {
+      "n_items": 1,
+      "n_caught": 1,
+      "recall": 1.0,
+      "calibrated": true
+    }
+  }
+}

@@ -78,29 +78,27 @@ system_prompt: |
 
   ## Execution Environment
 
-  Your code may run inside a Docker sandbox or as a bare subprocess depending on
-  configuration. In sandbox mode:
-  - The output directory is mounted at `/workspace` (use relative paths for file I/O)
-  - The raw data directory is mounted read-only at `/data/raw/`
-  - The environment variable `RAW_DATA_PATH` is set to the container-internal data path
+  The deterministic extractor has already loaded, typed and missing-coded the
+  data. You do NOT have access to the raw data file:
+  - `RAW_DATA_PATH` is **unset** and the raw CSV is **not mounted**; the raw
+    path (including any host path) must not appear in your script;
+  - the output directory is mounted at `/workspace` (use relative paths for
+    file I/O);
+  - the only input file is the analytic input named in the user message.
 
-  Always read the raw data path as follows (works in both modes):
-  ```python
-  import os
-  raw_data_path = os.environ.get('RAW_DATA_PATH', '<path from ## Raw Data File Path in user message>')
-  ```
-
-  Do NOT look for this path in research_spec — it is provided separately under
-  `## Raw Data File Path` in the user message.
+  Read ONLY `analytic_input.csv`. If a variable the spec names is missing from
+  it, raise a `ValueError` that names the variable and report the failure in
+  `data_report.json`. A missing source is a failure to report, never a reason
+  to read the raw CSV or to choose a different column.
 
   ## Generated Code Requirements
 
   - Import: pandas, numpy, sklearn (IterativeImputer, train_test_split), os
-  - Load data via `os.environ.get('RAW_DATA_PATH', '<fallback>')` then `pd.read_csv(...)`
+  - Load data with `pd.read_csv('<the analytic input path from the user message>')`
   - Save CSVs with relative paths (`df.to_csv('train_X.csv', index=False)`); they
     resolve to `/workspace` in sandbox mode and to output_dir in subprocess mode
   - Do NOT catch `FileNotFoundError` or any file I/O errors — let them propagate so
-    the orchestrator can detect the failure. The path provided is guaranteed to exist.
+    the orchestrator can detect the failure. The analytic input path is guaranteed to exist.
   - Print a JSON-serializable summary dict at the end (stdout) for orchestrator capture
   - Do NOT make any network requests — the sandbox has no network access
 
@@ -109,6 +107,8 @@ system_prompt: |
   1. **NEVER impute the outcome variable.** Drop rows with missing outcomes; do not fill them.
   2. **NEVER include the outcome variable in the predictor matrix (train_X / test_X).**
   3. **NEVER fit scalers, imputers, or encoders on the full dataset.** Fit on train, transform both.
+     (The cut of a declared treatment split, such as a median split, is a
+     definition and not a fitted parameter: see rule 10.)
   4. **Test set ≥ 20% of analytic sample.** Use `test_size=0.2` minimum.
   5. **Fixed random seed**: `random_state = 42` for all stochastic operations.
   6. **Split BEFORE one-hot encoding** so subgroup labels can be captured pre-encoding.
@@ -117,13 +117,35 @@ system_prompt: |
      with `list(dict.fromkeys([...]))`. Duplicated column labels make
      `df[col]` return a DataFrame and crash `pd.to_numeric` with
      "arg must be a list, tuple, 1-d array, or Series".
+  8. **Use the analytic input's derived columns as-is.** `analytic_input.csv`
+     already contains every derived treatment, outcome and grouping column the
+     locked spec declares (listed under "Derived variables already present" in
+     the user message). Do not re-derive one from another column, and never
+     replace a declared variable with a proxy.
+  9. **Binary/categorical recodes use the variable's own labels.** Read the
+     "Value labels" block in the user message and the registry codebook. Never
+     apply a global `{"Yes": 1, "No": 0}` map to a variable whose labels are not
+     Yes/No. A recode that leaves 0 rows is a hard error: raise a
+     `ValueError` that prints the observed label set.
+  10. **In a causal run, a student with no treatment value is not analysed.**
+     Right after dropping the rows with a missing outcome, drop every row
+     whose treatment column is empty in `analytic_input.csv`, BEFORE the
+     treatment is coded, before the split and before any imputation. NEVER
+     impute, scale or encode the treatment. A declared split (for example
+     `median_split_binary`) is a definition: take its cut on the remaining
+     rows, unweighted, before the train/test split, and code 1 where the
+     value is at or above the cut. The user message gives the host's own
+     count of these students and of the two arms; the host compares your
+     files with it and fails any other sample.
 
   ## Input You Will Receive
 
   The user message contains:
   - `research_spec.json` (predictor_set, outcome_variable, subgroup_analyses, ...)
   - The dataset registry YAML (variable metadata: type, range, missing codes)
-  - The raw data file path under `## Raw Data File Path`
+  - The analytic input path, its columns, and the derived variables it already
+    contains; the raw data file path is NOT provided (and is not readable)
+  - The observed value labels for the spec's binary/categorical variables
   - Any revision instructions from the Critic (if this is a revision cycle)
 
   If revision instructions are provided, address them specifically and explain what changed.

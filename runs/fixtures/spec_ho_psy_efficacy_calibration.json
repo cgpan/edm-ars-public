@@ -1,0 +1,155 @@
+{
+  "task_id": "ho_psy_efficacy_calibration",
+  "task_type": "psychometrics",
+  "dataset": "hsls09_public",
+  "research_question": "How well does the HSLS:09 four-item mathematics self-efficacy scale (S1MTESTS, S1MTEXTBOOK, S1MSKILLS, S1MASSEXCL) function as a measurement instrument - graded-response calibration, test information, marginal reliability, and differential item functioning by school control (X1CONTROL, public vs Catholic or other private)? The item set overlaps the development invariance study, but the method differs: this study calibrates a graded-response model and reports information and DIF in place of testing an invariance ladder.",
+  "scale_name": "HSLS:09 mathematics self-efficacy",
+  "item_columns": [
+    "S1MTESTS",
+    "S1MTEXTBOOK",
+    "S1MSKILLS",
+    "S1MASSEXCL"
+  ],
+  "reverse_items": [],
+  "response_labels": {
+    "Strongly agree": 4,
+    "Agree": 3,
+    "Disagree": 2,
+    "Strongly disagree": 1
+  },
+  "factor_model": "EFF =~ S1MTESTS + S1MTEXTBOOK + S1MSKILLS + S1MASSEXCL",
+  "grouping_vars": [
+    "X1CONTROL"
+  ],
+  "grouping_notes": "X1CONTROL: 'Public' vs 'Catholic or other private'.",
+  "method_battery": [
+    "P1",
+    "P2",
+    "P3",
+    "P4",
+    "P5"
+  ],
+  "target_population": "HSLS:09 ninth graders enrolled in a fall 2009 mathematics course who answered the four mathematics self-efficacy items",
+  "estimator_plan": {
+    "primary": "WLSMV",
+    "ordinal_items": true,
+    "grm": "graded response model (P4) on the four four-category items",
+    "numeric_sensitivity": "MLR",
+    "declaration": "The graded-response model is the calibration of record; ordinal CFA with WLSMV provides the fit statistics; MLR on numeric-scored items is a labelled sensitivity."
+  },
+  "primary_analysis": {
+    "method": "P4",
+    "label": "graded-response calibration of the four-item mathematics self-efficacy scale with test information and marginal reliability",
+    "result_keys": [
+      "measurement_results.P4_grm.params",
+      "measurement_results.P4_grm.test_information",
+      "measurement_results.P4_grm.marginal_reliability"
+    ],
+    "require_no_error": true
+  },
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year (W1STUDENT and the W1 replicate weights): the wave the 9th-grade descriptors are measured on",
+    "source_row_key": "STU_ID",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The public-use extract carries the analysis weight and 200 BRR replicate weights. The analytic input carries STU_ID and the base-year replicate family so that Table 1 descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  },
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate",
+    "no_dif_claim_without_effect_size"
+  ],
+  "known_concerns_to_flag": [
+    "HO-CAL-01 the efficacy items include legitimate skips (n=2113) from students not enrolled in a fall 2009 mathematics course; the analytic population is that enrolled group",
+    "HO-CAL-02 the private-school group has sparse extreme categories (smallest category n = 55 for S1MASSEXCL Strongly disagree); DIF is reported with effect sizes (McFadden Delta-R2) and never from p-values alone",
+    "HO-CAL-03 the profiled complete-case n is 18759 (public 15070, private 3689)",
+    "HO-CAL-04 the item set overlaps the development invariance study; the method (graded-response calibration and DIF) differs and the paper states the overlap"
+  ],
+  "required_displays": [
+    {
+      "id": "psy_tab1_items",
+      "kind": "table",
+      "title": "Item Descriptions and Response Distributions",
+      "file": "tables/psy_tab1_items.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "psy_tab2_fit",
+      "kind": "table",
+      "title": "Model Fit Statistics",
+      "file": "tables/psy_tab2_fit.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "psy_tab3_loadings",
+      "kind": "table",
+      "title": "Standardized Loadings and Reliability",
+      "file": "tables/psy_tab3_loadings.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "psy_tab4_dif",
+      "kind": "table",
+      "title": "Differential Item Functioning by Item",
+      "file": "tables/psy_tab4_dif.tex",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "psy_fig1_information",
+      "kind": "figure",
+      "title": "Test Information and Conditional Standard Error",
+      "graphic": "psy_fig1_information.pdf",
+      "sidecar": "fig_psy_fig1_information.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "psy_fig2_dif",
+      "kind": "figure",
+      "title": "DIF Effect Sizes Against Flagging Thresholds",
+      "graphic": "psy_fig2_dif.pdf",
+      "sidecar": "fig_psy_fig2_dif.json",
+      "helper": "dif_dotplot",
+      "estimand": "dif_effect_size",
+      "required": true,
+      "main_text": true,
+      "order": 6
+    },
+    {
+      "id": "psy_fig_a1_loadings",
+      "kind": "figure",
+      "title": "Standardized Loadings With Confidence Intervals",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig_a1_loadings.pdf",
+      "sidecar": "fig_psy_fig_a1_loadings.json",
+      "helper": "loadings_dotplot",
+      "estimand": "standardized_loading",
+      "order": 7
+    },
+    {
+      "id": "psy_fig_a2_information_by_group",
+      "kind": "figure",
+      "title": "Test Information by Group",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig_a2_information_by_group.pdf",
+      "sidecar": "fig_psy_fig_a2_information_by_group.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "order": 8
+    }
+  ],
+  "display_limit_main_text": 7
+}

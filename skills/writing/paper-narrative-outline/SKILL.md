@@ -22,7 +22,7 @@ version: "1.1"
 # Paper Narrative Outline
 
 The OutlineAgent runs before the Writer and produces a paper-specific
-outline that adapts to what the data actually shows, rather than
+outline that adapts to what the data actually shows, never
 following a fixed template. The Writer consumes the outline and
 generates the body in one cohesive pass.
 
@@ -81,7 +81,7 @@ generates the body in one cohesive pass.
 
 1. **Sections always present**: Introduction, Related Work, Methods,
    Results, Discussion.
-2. **Subsection titles should be descriptive, not generic.** Instead of
+2. **Subsection titles should be descriptive and never generic.** In place of
    "Feature Importance", write "SES and Prior Achievement Dominate
    Predictions, But School Belonging Surprises".
 3. **Emphasis allocation** based on findings:
@@ -98,7 +98,7 @@ generates the body in one cohesive pass.
      subsection in Results.
 4. **Methods can be compressed.** "Data and Sample", "Predictors and
    Missing Data", "Models and Evaluation" is often enough.
-5. **Discussion subsections should make arguments, not follow a
+5. **Discussion subsections should make arguments and never follow a
    checklist.**
 6. **The narrative_hook drives the paper.** Identify the single most
    interesting finding.

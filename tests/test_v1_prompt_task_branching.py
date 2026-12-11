@@ -17,6 +17,7 @@ test_v2_1_phase_3b2N_*_slim.py files.
 """
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -100,10 +101,23 @@ class TestWriterBranching:
     def test_prediction_loads_unmodified_v1_prompt(self) -> None:
         prompt = load_prompt("writer", _FAKE_CONFIG, task_type="prediction")
         body = prompt["system_prompt"]
-        # V1 writer prompt is prediction-coupled: refers to acmart and
-        # the prediction paper structure.
-        assert "acmart" in body or "ACM" in body
+        # The branch selection is what this test protects: a prediction run
+        # loads the V1 writer system prompt and no causal-only branch text.
+        assert "Critical Universal Rules" in body  # the V1 writer prompt marker
         assert "CAUSAL_SOO" not in body
+        # Phase 1i I30/I37 moved the template/disclosure guidance out of the
+        # slim prompt into the Writer-facing skill that the matcher injects;
+        # the prompt still names the bundle, and the skill carries the rules.
+        assert "paper_template_v2.tex" in body
+        skill = (
+            Path(__file__).resolve().parents[1]
+            / "skills"
+            / "writing"
+            / "phase1e-manuscript-contract"
+            / "SKILL.md"
+        ).read_text(encoding="utf-8")
+        assert "TEMPLATE START" in skill
+        assert "performed programmatically" in skill
 
     def test_causal_soo_loads_causal_prompt(self) -> None:
         prompt = load_prompt("writer", _FAKE_CONFIG, task_type="causal_soo")

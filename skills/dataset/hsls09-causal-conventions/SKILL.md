@@ -319,6 +319,12 @@ underlying continuous variable. The continuous variable may itself be
 retained as a separate column, dropped, or kept-only-as-operationalized
 per the spec's intent.
 
+A student with no value of the treatment's source variable is not
+analysed: drop those rows before the operationalization is applied (an
+empty cell is not "below the median"), and never impute the treatment.
+The host counts the students with a value and the two arms and compares
+the design files with its count; the numbers are in the user message.
+
 ### Prescriptive recipe
 
 ```python

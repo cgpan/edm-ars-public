@@ -100,12 +100,23 @@ class TestSkillAmendments:
         assert 'version: "1.1"' in body
         assert "never a feature-importance ranking" in body
 
-    def test_no_new_skill_directory_added(self) -> None:
-        """Both count pins (test_orchestrator_skill_wiring,
-        test_v3_0_causal_methods) stay at 70: this change amends
-        existing skills only."""
+    def test_skill_count_tracks_the_library(self) -> None:
+        """Both count pins stay in sync with the library.
+
+        This pin used to assert that a framing change added no skill
+        directory. Phase 1d section 4 deliberately adds five methodology
+        skills (calibration-reporting, class-imbalance-parity,
+        train-only-preprocessing, survey-weights-brr-replicate,
+        prediction-methods-reporting), so the pin is now 75 and must be
+        updated together with test_orchestrator_skill_wiring when the
+        library grows.
+        """
         n = len(list(SKILLS_ROOT.glob("*/*/SKILL.md")))
-        assert n == 70, f"expected 70 SKILL.md files, got {n}"
+        # Phase 1e adds three owner-approved skills: the vendored humanizer
+        # (AIScientists-Dev/academic-humanizer adaptation), the phase1e
+        # manuscript contract, and the nature-figure audit adaptation. The pin
+        # is updated together with every other count pin when the library grows.
+        assert n == 78, f"expected 78 SKILL.md files, got {n}"
 
 
 # ---------------------------------------------------------------------------

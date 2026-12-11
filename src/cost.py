@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import os
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 #: Filename written per run, one JSON object per LLM call.
@@ -102,7 +103,119 @@ def extract_usage(
     return out
 
 
-def load_pricing(config: dict) -> dict:
+# ---------------------------------------------------------------------------
+# Phase 1j WP1: time-of-day prices
+# ---------------------------------------------------------------------------
+#
+# DeepSeek bills by the hour a call is made: peak hours are 01:00-04:00 and
+# 06:00-10:00 UTC, Monday to Friday, excluding Chinese public holidays, at
+# twice the off-peak rate (https://api-docs.deepseek.com/quick_start/pricing/,
+# fetched 2026-11-06). Before 1j config.yaml carried one rate per model, 2-4x
+# below the list price, so the 1i batch reported US$5.04 for US$16.36 spent.
+# config.yaml now holds the off-peak rate under per_million_tokens and the
+# peak rate and windows under pricing.peak; every call is priced at the rate
+# of the hour its timestamp records. A call with no timestamp (the reviewer's
+# own rows) is priced at the peak rate, so an unknown hour can only overstate.
+
+
+def _parse_hhmm(text: str) -> int:
+    hours, minutes = str(text).strip().split(":")
+    return int(hours) * 60 + int(minutes)
+
+
+@dataclass
+class PeakRules:
+    """When a provider's peak rate applies, and the peak rates themselves."""
+
+    windows: list = field(default_factory=list)  # [(start_minute, end_minute)] in UTC
+    weekdays: tuple = (0, 1, 2, 3, 4)
+    holidays: tuple = ()  # ISO dates (UTC) that are off-peak all day
+    rates: dict = field(default_factory=dict)  # model -> {input, cached_input, output}
+
+    @classmethod
+    def from_config(cls, block: Optional[dict]) -> Optional["PeakRules"]:
+        if not isinstance(block, dict):
+            return None
+        tz = str(block.get("timezone") or "UTC").upper()
+        if tz != "UTC":
+            raise ValueError("pricing.peak.timezone must be UTC (got " + tz + ")")
+        windows = []
+        for item in block.get("windows") or []:
+            start, end = str(item).split("-")
+            windows.append((_parse_hhmm(start), _parse_hhmm(end)))
+        return cls(
+            windows=windows,
+            weekdays=tuple(int(day) for day in (block.get("weekdays") or (0, 1, 2, 3, 4))),
+            holidays=tuple(str(day) for day in (block.get("holidays") or ())),
+            rates=dict(block.get("per_million_tokens") or {}),
+        )
+
+    @staticmethod
+    def _utc(moment: datetime) -> datetime:
+        if moment.tzinfo is None:
+            return moment.replace(tzinfo=timezone.utc)
+        return moment.astimezone(timezone.utc)
+
+    def is_peak(self, moment: datetime) -> bool:
+        at = self._utc(moment)
+        if at.weekday() not in self.weekdays or at.date().isoformat() in self.holidays:
+            return False
+        minute = at.hour * 60 + at.minute
+        return any(start <= minute < end for start, end in self.windows)
+
+    def next_peak(self, moment: datetime) -> Optional[datetime]:
+        """The start of the next peak window at or after moment (None if none in 14 days)."""
+        at = self._utc(moment).replace(second=0, microsecond=0)
+        for _ in range(14 * 24 * 60 // 15):
+            if self.is_peak(at):
+                return at
+            at += timedelta(minutes=15 - at.minute % 15)
+        return None
+
+    def next_offpeak(self, moment: datetime) -> datetime:
+        at = self._utc(moment).replace(second=0, microsecond=0)
+        while self.is_peak(at):
+            at += timedelta(minutes=1)
+        return at
+
+
+class Pricing(dict):
+    """Off-peak rates keyed by model, with the peak rules attached as .peak.
+
+    A plain dict to every caller that only reads rates; cost_usd() reads .peak.
+    """
+
+    peak: Optional[PeakRules] = None
+    source: str = ""
+
+
+def root_config() -> dict:
+    """The repo-root config.yaml (rates are a property of the provider, not a run)."""
+    import yaml
+
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.yaml")
+    with open(path, encoding="utf-8") as fh:
+        return yaml.safe_load(fh) or {}
+
+
+def call_period(usage: "TokenUsage", pricing: dict) -> str:
+    """'peak', 'offpeak' or 'unknown' (no timestamp) for one call, or 'flat'.
+
+    'flat' means the model has no time-of-day rate (the Claude API).
+    """
+    rules = getattr(pricing, "peak", None)
+    if rules is None or usage.model not in rules.rates:
+        return "flat"
+    if not usage.timestamp:
+        return "unknown"
+    try:
+        moment = datetime.fromisoformat(str(usage.timestamp).replace("Z", "+00:00"))
+    except ValueError:
+        return "unknown"
+    return "peak" if rules.is_peak(moment) else "offpeak"
+
+
+def load_pricing(config: dict) -> "Pricing":
     """Per-1M-token USD rates from config, keyed by model id.
 
     Shape (config.yaml)::
@@ -110,7 +223,7 @@ def load_pricing(config: dict) -> dict:
         pricing:
           currency: USD
           per_million_tokens:
-            deepseek-v4-pro:   {input: 0.28, cached_input: 0.028, output: 0.42}
+            deepseek-flash:   {input: 0.07, cached_input: 0.028, output: 0.42}
             deepseek-v4-flash: {input: 0.07, cached_input: 0.007, output: 0.28}
 
     Returns an empty dict when unconfigured, which makes every cost
@@ -125,20 +238,17 @@ def load_pricing(config: dict) -> dict:
     """
     block = (config or {}).get("pricing") or {}
     rates = block.get("per_million_tokens") or {}
-    if rates:
-        return rates
-    try:
-        import yaml
-
-        root_cfg = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "config.yaml",
-        )
-        with open(root_cfg, encoding="utf-8") as fh:
-            base = yaml.safe_load(fh) or {}
-        return (base.get("pricing") or {}).get("per_million_tokens") or {}
-    except Exception:  # noqa: BLE001 — unpriced is a valid outcome
-        return {}
+    if not rates:
+        try:
+            block = (root_config().get("pricing") or {})
+            rates = block.get("per_million_tokens") or {}
+        except Exception:  # noqa: BLE001 — unpriced is a valid outcome
+            return Pricing()
+    pricing = Pricing(rates)
+    # Phase 1j WP1: the time-of-day rules travel with the rates they modify.
+    pricing.peak = PeakRules.from_config(block.get("peak"))
+    pricing.source = str(block.get("source") or "")
+    return pricing
 
 
 def cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
@@ -146,6 +256,8 @@ def cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
     rates = (pricing or {}).get(usage.model)
     if not rates:
         return None
+    if call_period(usage, pricing) in ("peak", "unknown"):
+        rates = pricing.peak.rates.get(usage.model, rates)  # type: ignore[union-attr]
     uncached = max(usage.prompt_tokens - usage.cached_prompt_tokens, 0)
     cached_rate = rates.get("cached_input", rates.get("input", 0.0))
     total = (
@@ -169,6 +281,37 @@ def record_usage(output_dir: Optional[str], usage: TokenUsage) -> None:
             fh.write(json.dumps(usage.to_dict(), allow_nan=False) + "\n")
     except OSError:
         pass
+
+
+def record_response_usage(
+    output_dir: Optional[str],
+    response: Any,
+    *,
+    agent: str,
+    model: str,
+    provider: str,
+    stage: Optional[str] = None,
+    timestamp: Optional[str] = None,
+) -> Optional[TokenUsage]:
+    """Extract one provider response's usage, stamp it, and write one row.
+
+    Shared by the in-run call sites that do not go through
+    BaseAgent.call_llm (the review gate's revision call and the literature /
+    citation judges), so every billed call of a run reaches
+    token_usage.jsonl and can be priced by the per-run guard (Phase 1j T3).
+    Returns the TokenUsage, or None when there is nothing to write. Metering
+    stays best-effort: it never raises into the caller.
+    """
+    if not output_dir:
+        return None
+    try:
+        usage = extract_usage(response, agent, model, provider)
+        usage.timestamp = timestamp or datetime.utcnow().isoformat()
+        usage.stage = stage
+        record_usage(output_dir, usage)
+        return usage
+    except Exception:  # noqa: BLE001 — metering is never fatal
+        return None
 
 
 def load_usage(output_dir: str) -> list[TokenUsage]:
@@ -232,15 +375,63 @@ def load_usage_from_checkpoint(output_dir: str) -> list[TokenUsage]:
     return out
 
 
-def load_usage_best(output_dir: str) -> list[TokenUsage]:
-    """Whichever record of this run is more complete.
+def load_usage_from_lsar(output_dir: str) -> list[TokenUsage]:
+    """Read the reviewer's own token records for this run.
 
-    Costing must not silently under-report because one of the two sinks
-    lost rows: an undercount reads exactly like a cheap run.
+    Audit issue 11: LSAR already measures every call it makes and writes
+    lsar_review/cycle_<n>/token_usage.json (one list of rows with provider /
+    model / stage / prompt_tokens / completion_tokens / cached_prompt_tokens).
+    EDM-ARS read only token_usage.jsonl at the run root, so up to three LSAR
+    reviews per cycle -- the single largest per-paper cost after the Writer --
+    never reached run_cost.json and could not trip cost_budget_usd.
+
+    Rows come back as TokenUsage with agent="lsar:<stage>", so a reader can
+    see which stage the reviewer's own money went on.
+    """
+    out: list[TokenUsage] = []
+    review_root = os.path.join(output_dir, "lsar_review")
+    if not os.path.isdir(review_root):
+        return out
+    for name in sorted(os.listdir(review_root)):
+        path = os.path.join(review_root, name, "token_usage.json")
+        if not os.path.isfile(path):
+            continue
+        try:
+            with open(path, encoding="utf-8") as fh:
+                rows = json.load(fh)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if not isinstance(rows, list):
+            continue
+        for row in rows:
+            if not isinstance(row, dict):
+                continue
+            stage = str(row.get("stage") or "review")
+            out.append(
+                TokenUsage(
+                    agent="lsar:" + stage,
+                    model=str(row.get("model") or "?"),
+                    provider=str(row.get("provider") or ""),
+                    prompt_tokens=int(row.get("prompt_tokens") or 0),
+                    completion_tokens=int(row.get("completion_tokens") or 0),
+                    cached_prompt_tokens=int(row.get("cached_prompt_tokens") or 0),
+                )
+            )
+    return out
+
+
+def load_usage_best(output_dir: str) -> list[TokenUsage]:
+    """Whichever record of this run is more complete, plus the reviewer's own.
+
+    Costing must not silently under-report because one of the two sinks lost
+    rows: an undercount reads exactly like a cheap run. LSAR rows are additive
+    -- they cannot be in the checkpoint, because the reviewer writes them
+    itself.
     """
     jsonl = load_usage(output_dir)
     ckpt = load_usage_from_checkpoint(output_dir)
-    return ckpt if len(ckpt) > len(jsonl) else jsonl
+    base = ckpt if len(ckpt) > len(jsonl) else jsonl
+    return list(base) + load_usage_from_lsar(output_dir)
 
 
 @dataclass
@@ -257,6 +448,10 @@ class CostSummary:
     unpriced_models: list = field(default_factory=list)
     by_agent: dict = field(default_factory=dict)
     by_model: dict = field(default_factory=dict)
+    #: Phase 1j WP1: priced calls split by the rate period they ran in
+    #: ("peak", "offpeak", "unknown" = no timestamp, priced at peak; "flat" =
+    #: a model with no time-of-day rate).
+    by_period: dict = field(default_factory=dict)
 
 
 def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
@@ -275,6 +470,9 @@ def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
         else:
             any_priced = True
             priced_total += c
+            bucket = s.by_period.setdefault(call_period(u, pricing), {"n_calls": 0, "cost_usd": 0.0})
+            bucket["n_calls"] += 1
+            bucket["cost_usd"] += c
         agent = s.by_agent.setdefault(
             u.agent, {"n_calls": 0, "prompt_tokens": 0,
                       "completion_tokens": 0, "cost_usd": 0.0}
@@ -304,7 +502,14 @@ def write_summary(output_dir: str, config: dict) -> Optional[dict]:
     summary = summarize(usages, pricing)
     payload = asdict(summary)
     payload["pricing_source"] = (
-        "config.yaml pricing.per_million_tokens" if pricing else "NOT CONFIGURED"
+        (getattr(pricing, "source", "") or "config.yaml pricing.per_million_tokens")
+        if pricing
+        else "NOT CONFIGURED"
+    )
+    payload["peak_rules"] = (
+        "each call priced at the rate of the hour it ran (config.yaml pricing.peak)"
+        if getattr(pricing, "peak", None) is not None
+        else "none configured: flat rates"
     )
     payload["note"] = (
         "Token counts are MEASURED from provider usage reports. Cost is "

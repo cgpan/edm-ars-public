@@ -351,6 +351,20 @@ class TestReadResults:
         assert result["best_model"] == ""
 
 
+def _executor_that_writes(tmp_path: Path, results: dict) -> Any:
+    """A stand-in for execute_code that behaves like generated analysis code.
+
+    Real code writes results.json and prints something; both matter to
+    Analyst.run(), which treats an empty stdout as a failed execution.
+    """
+
+    def _run(code: str, **kwargs: Any) -> dict:
+        (tmp_path / "results.json").write_text(json.dumps(results))
+        return {"returncode": 0, "stdout": "wrote results.json", "stderr": ""}
+
+    return _run
+
+
 class TestRunOrchestration:
     """Unit tests for Analyst.run() orchestration (no real API calls)."""
 
@@ -369,11 +383,13 @@ class TestRunOrchestration:
         json_block = f"```json\n{json.dumps(expected)}\n```"
         agent.call_llm = MagicMock(return_value=code_block + "\n" + json_block)
 
-        # Stub execute_code to succeed immediately without running anything
-        agent.execute_code = MagicMock(return_value={"returncode": 0, "stdout": "", "stderr": ""})
-
-        # Pre-write results.json so _read_results picks it up from disk
-        (tmp_path / "results.json").write_text(json.dumps(expected))
+        # The generated code writes results.json. It is simulated here
+        # rather than pre-written, because run() now CLEARS this stage's
+        # outputs before executing: a pre-written file is indistinguishable
+        # from a stale one left by a previous revision cycle, which is the
+        # defect the clear exists to prevent (see
+        # test_a_stale_results_file_is_not_reused_after_a_failed_rerun).
+        agent.execute_code = MagicMock(side_effect=_executor_that_writes(tmp_path, expected))
 
         result = agent.run(data_report=_DATA_REPORT, research_spec=_RESEARCH_SPEC)
 
@@ -398,11 +414,19 @@ class TestRunOrchestration:
             ]
         )
         fail_result = {"returncode": 1, "stdout": "", "stderr": "SyntaxError: bad syntax"}
-        success_result = {"returncode": 0, "stdout": "", "stderr": ""}
-        agent.execute_code = MagicMock(side_effect=[fail_result, success_result])
 
-        # Pre-write results.json so _read_results picks it up from disk
-        (tmp_path / "results.json").write_text(json.dumps(expected))
+        # Attempt 1 fails and writes nothing; attempt 2 succeeds and writes
+        # results.json, exactly as the generated code does.
+        attempts = {"n": 0}
+
+        def _execute(code: str, **kwargs: Any) -> dict:
+            attempts["n"] += 1
+            if attempts["n"] == 1:
+                return dict(fail_result)
+            (tmp_path / "results.json").write_text(json.dumps(expected))
+            return {"returncode": 0, "stdout": "wrote results.json", "stderr": ""}
+
+        agent.execute_code = MagicMock(side_effect=_execute)
 
         result = agent.run(data_report=_DATA_REPORT, research_spec=_RESEARCH_SPEC)
         assert result["best_model"] == "XGBoost"
@@ -428,12 +452,43 @@ class TestRunOrchestration:
             agent = Analyst(ctx, "analyst", config)
 
         expected = _make_valid_results("continuous")
-        (tmp_path / "results.json").write_text(json.dumps(expected))
         agent.call_llm = MagicMock(return_value="```python\n# no-op\n```")
-        agent.execute_code = MagicMock(return_value={"returncode": 0, "stdout": "", "stderr": ""})
+        agent.execute_code = MagicMock(side_effect=_executor_that_writes(tmp_path, expected))
 
         result = agent.run()  # no explicit kwargs
         assert result["best_model"] == "XGBoost"
+
+    def test_a_stale_results_file_is_not_reused_after_a_failed_rerun(
+        self, tmp_path: Path
+    ) -> None:
+        """Audit issue 6: the Analyst could return last cycle's results.
+
+        Cycle N writes results.json; the Critic returns REVISE targeting
+        the Analyst; cycle N+1's code fails. _read_results preferred any
+        file on disk over the model's response, and the existence check
+        short-circuited BEFORE the execution check, so the stale file was
+        read back, re-serialised and re-attributed to the failed attempt.
+        The Critic then scored numbers from the previous cycle and could
+        PASS them.
+        """
+        agent = self._make_agent(tmp_path)
+        stale = _make_valid_results("continuous")
+        stale["best_model"] = "STALE_MODEL_FROM_LAST_CYCLE"
+        (tmp_path / "results.json").write_text(json.dumps(stale))
+
+        agent.call_llm = MagicMock(return_value="```python\n# crashes\n```")
+        agent.execute_code = MagicMock(
+            return_value={"returncode": 1, "stdout": "", "stderr": "TimeoutExpired"}
+        )
+
+        result = agent.run(data_report=_DATA_REPORT, research_spec=_RESEARCH_SPEC)
+
+        assert result["best_model"] != "STALE_MODEL_FROM_LAST_CYCLE"
+        assert result["all_models"] == {}
+        assert result["errors"], "a failed rerun must say so"
+        # The stale artifact is gone: nothing on disk claims a model ran.
+        on_disk = json.loads((tmp_path / "results.json").read_text())
+        assert on_disk["all_models"] == {}
 
 
 # ---------------------------------------------------------------------------

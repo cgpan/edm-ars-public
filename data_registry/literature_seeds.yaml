@@ -1,0 +1,4235 @@
+schema: literature_seeds_v2
+updated: '2026-11-04'
+purpose: Foundational seed references for the EDM-ARS Writer, keyed by TOPIC and METHOD (PHASE1E_INSTRUCTIONS
+  section 5.1), never by dataset (G20). Every stored seed is verified against Crossref and/or OpenAlex
+  before it is injected; unverifiable seeds are dropped and recorded in dropped_seeds.
+language: en
+canon_requirement:
+  topic_canon_min: 5
+  methods_canon_min: 3
+  applies_to: PHASE1E_INSTRUCTIONS section 8
+verification:
+  sources:
+  - Crossref
+  - OpenAlex
+  script: scripts/seed_references.py
+  cache_dir: .cache/literature
+  title_similarity_threshold: 0.8
+  year_tolerance: 1
+  verified_when: a Crossref or OpenAlex record matches the stored title (token Jaccard >= 0.8, or, for
+    a book, a main title contained in the stored title with the year and first author matching), the year
+    within one year and the first author family name
+  storage: Verified metadata (title, authors, year, venue, DOI, OpenAlex work id, language, abstract,
+    citation count) comes from the API record, never from the search hint. The venue record stores the
+    OpenAlex source id, is_core, h_index and DOAJ status when the source record could be fetched; otherwise
+    availability is "unavailable" and no metric is invented.
+  openalex_note: While the Phase 1e registry was rebuilt the shared OpenAlex free budget on the host IP
+    was exhausted (HTTP 429 on search endpoints; direct id lookups still worked). Crossref was the verifying
+    source and OpenAlex venue records are marked unavailable where the direct lookup failed; scripts/seed_references.py
+    --refresh-venues fills them when the budget or an API key is available.
+venue_rule:
+  non_core_share_max: 0.2
+  h_index_min: 5
+  h_index_exception: a work below the h-index floor is allowed only when it is the only source for a fact
+    the paper needs; the exception is recorded per work
+  missing_source_policy: a venue without source data is counted as non-core and is reported as venue_data_unavailable;
+    no h-index is invented
+  source: 'OpenAlex /sources: is_core, summary_stats.h_index, is_in_doaj; reference ranking is by relevance
+    and citation count, never by date'
+spec_families:
+  psychometric_measurement:
+    label: Measurement invariance / IRT / confirmatory factor analysis
+    task_types:
+    - psychometrics
+    match_keywords:
+    - invariance
+    - measurement
+    - confirmatory factor
+    - cfa
+    - item response
+    - reliability
+    - differential item functioning
+    - ordinal
+    - psychometric
+    topic_canon:
+    - self_efficacy_educational_choice
+    - measurement_invariance_irt
+    methods_canon:
+    - measurement_invariance_irt
+    - survey_design
+    reference_composition: true   # PHASE1G Q38: all five families compose to the anchor age profile (registry-only flag)
+  causal_effect:
+    label: Causal effect estimation from observational data
+    task_types:
+    - causal_soo
+    - causal_did
+    match_keywords:
+    - causal
+    - propensity score
+    - matching
+    - average treatment effect
+    - ate
+    - doubly robust
+    - confounding
+    - difference-in-differences
+    topic_canon:
+    - self_efficacy_educational_choice
+    - causal_inference
+    methods_canon:
+    - causal_inference
+    - survey_design
+    reference_composition: true   # PHASE1G Q38: all five families compose to the anchor age profile (registry-only flag)
+  treatment_rule:
+    label: Individualized treatment rules and policy learning
+    task_types:
+    - causal_itr
+    match_keywords:
+    - individualized treatment
+    - policy value
+    - treatment rule
+    - itr
+    - welfare
+    - targeting
+    topic_canon:
+    - self_efficacy_educational_choice
+    - treatment_rules
+    methods_canon:
+    - treatment_rules
+    - causal_inference
+    - survey_design
+    reference_composition: true   # PHASE1G Q38: all five families compose to the anchor age profile (registry-only flag)
+  dropout_prediction:
+    label: High-school dropout and early-warning prediction
+    match_keywords:
+    - dropout
+    - drop out
+    - non-completion
+    - early warning
+    - at-risk
+    - graduation
+    topic_canon:
+    - dropout_prediction
+    methods_canon:
+    - dropout_prediction
+    - survey_design
+    max_seed_injections: 14
+    reference_composition: true   # PHASE1G Q38: all five families compose to the anchor age profile (registry-only flag)
+  generic_prediction:
+    label: Predictive modelling and model evaluation
+    match_keywords:
+    - prediction
+    - machine learning
+    - classifier
+    - auc
+    - calibration
+    - roc
+    - brier
+    topic_canon:
+    - dropout_prediction
+    - self_efficacy_educational_choice
+    methods_canon:
+    - dropout_prediction
+    - survey_design
+    reference_composition: true   # PHASE1G Q38: all five families compose to the anchor age profile (registry-only flag)
+topics:
+- id: measurement_invariance_irt
+  label: Measurement invariance and item response theory
+  role: methods
+  canon_source: PHASE1E_INSTRUCTIONS section 5.1
+  works:
+  - id: meredith1993
+    canon_role: methods
+    kind: article
+    author_families:
+    - Meredith
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:34:56+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Measurement Invariance, Factor Analysis and Factorial Invariance
+    authors:
+    - Meredith, William
+    year: 1993
+    venue: Psychometrika
+    doi: 10.1007/bf02294825
+    openalex_id: https://openalex.org/W1963742443
+    language: en
+    abstract: 'Several concepts are introduced and defined: measurement invariance, structural bias, weak
+      measurement invariance, strong factorial invariance, and strict factorial invariance. It is shown
+      that factorial invariance has implications for (weak) measurement invariance. Definitions of fairness
+      in employment/admissions testing and salary equity are provided and it is argued that strict factorial
+      invariance is required for fairness/equity to exist. Implications for item and test bias are developed
+      and it is argued that item or test bias probably depends on the existence of latent variables that
+      are irrelevant to the primary goal of test constructers.'
+    cited_by_count: 4538
+    venue_record:
+      openalex_source_id: https://openalex.org/S186480540
+      source_name: Psychometrika
+      is_core: true
+      h_index: 223
+      is_in_doaj: false
+      works_count: 4234
+      two_yr_mean_citedness: 2.1666666666666665
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/bf02294825
+      title: Measurement Invariance, Factor Analysis and Factorial Invariance
+      similarity: 1.0
+      year: 1993
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1963742443
+      similarity: 1.0
+      year: 1993
+  - id: vandenberg_lance2000
+    canon_role: methods
+    kind: article
+    author_families:
+    - Vandenberg
+    - Lance
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:34:57+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'A Review and Synthesis of the Measurement Invariance Literature: Suggestions, Practices, and
+      Recommendations for Organizational Research'
+    authors:
+    - Vandenberg, Robert J.
+    - Lance, Charles E.
+    year: 2000
+    venue: Organizational Research Methods
+    doi: 10.1177/109442810031002
+    openalex_id: https://openalex.org/W2130653485
+    language: en
+    abstract: The establishment of measurement invariance across groups is a logical prerequisite to conducting
+      substantive cross-group comparisons (e.g., tests of group mean differences, invariance of structural
+      parameter estimates), but measurement invariance is rarely tested in organizational research. In
+      this article, the authors (a) elaborate the importance of conducting tests of measurement invariance
+      across groups, (b) review recommended practices for conducting tests of measurement invariance,
+      (c) review applications of measurement invariance tests in substantive applications, (d) discuss
+      issues involved in tests of various aspects of measurement invariance, (e) present an empirical
+      example of the analysis of longitudinal measurement invariance, and (f) propose an integrative paradigm
+      for conducting sequences of measurement invariance tests.
+    cited_by_count: 8000
+    venue_record:
+      openalex_source_id: https://openalex.org/S133599136
+      source_name: Organizational Research Methods
+      is_core: true
+      h_index: 186
+      is_in_doaj: false
+      works_count: 941
+      two_yr_mean_citedness: 7.9818181818181815
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1177/109442810031002
+      title: 'A Review and Synthesis of the Measurement Invariance Literature: Suggestions, Practices,
+        and Recommendations for Organizational Research'
+      similarity: 1.0
+      year: 2000
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2130653485
+      similarity: 1.0
+      year: 2000
+  - id: millsap2011
+    canon_role: methods
+    kind: book
+    author_families:
+    - Millsap
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:34:57+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Statistical Approaches to Measurement Invariance
+    authors:
+    - Millsap, Roger E.
+    year: 2012
+    venue: Routledge
+    doi: 10.4324/9780203821961
+    openalex_id: https://openalex.org/W577685849
+    language: en
+    abstract: 'This book reviews the statistical procedures used to detect measurement bias. Measurement
+      bias is examined from a general latent variable perspective so as to accommodate different forms
+      of testing in a variety of contexts including cognitive or clinical variables, attitudes, personality
+      dimensions, or emotional states. Measurement models that underlie psychometric practice are described,
+      including their strengths and limitations. Practical strategies and examples for dealing with bias
+      detection are provided throughout. The book begins with an introduction to the general topic, followed
+      by a review of the measurement models used in psychometric theory. Emphasis is placed on latent
+      variable models, with introductions to classical test theory, factor analysis, and item response
+      theory, and the controversies associated with each, being provided. Measurement invariance and bias
+      in the context of multiple populations is defined in chapter 3 followed by chapter 4 that describes
+      the common factor model for continuous measures in multiple populations and its use in the investigation
+      of factorial invariance. Identification problems in confirmatory factor analysis are examined along
+      with estimation and fit evaluation and an example using WAIS-R data. The factor analysis model for
+      discrete measures in multiple populations with an emphasis on the specification, identification,
+      estimation, and fit evaluation issues is addressed in the next chapter. An MMPI item data example
+      is provided. Chapter 6 reviews both dichotomous and polytomous item response scales emphasizing
+      estimation methods and model fit evaluation. The use of models in item response theory in evaluating
+      invariance across multiple populations is then described, including an example that uses data from
+      a large-scale achievement test. Chapter 8 examines item bias evaluation methods that use observed
+      scores to match individuals and provides an example that applies item response theory to data introduced
+      earlier in the '
+    cited_by_count: 1554
+    venue_record:
+      openalex_source_id: https://openalex.org/S4306463855
+      source_name: Routledge eBooks
+      is_core: false
+      h_index: 854
+      is_in_doaj: false
+      works_count: 1912075
+      two_yr_mean_citedness: 0.724746144819876
+      source_type: ebook platform
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.4324/9780203821961
+      title: Statistical Approaches to Measurement Invariance
+      similarity: 1.0
+      year: 2012
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W577685849
+      similarity: 1.0
+      year: 2012
+  - id: putnick_bornstein2016
+    canon_role: methods
+    kind: article
+    author_families:
+    - Putnick
+    - Bornstein
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:34:58+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Measurement invariance conventions and reporting: The state of the art and future directions
+      for psychological research'
+    authors:
+    - Putnick, Diane L.
+    - Bornstein, Marc H.
+    year: 2016
+    venue: Developmental Review
+    doi: 10.1016/j.dr.2016.06.004
+    openalex_id: https://openalex.org/W2469775770
+    language: en
+    abstract: ''
+    cited_by_count: 4371
+    venue_record:
+      openalex_source_id: https://openalex.org/S122700532
+      source_name: Developmental Review
+      is_core: true
+      h_index: 173
+      is_in_doaj: false
+      works_count: 1121
+      two_yr_mean_citedness: 4.790909090909091
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1016/j.dr.2016.06.004
+      title: 'Measurement invariance conventions and reporting: The state of the art and future directions
+        for psychological research'
+      similarity: 1.0
+      year: 2016
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2469775770
+      similarity: 1.0
+      year: 2016
+  - id: chen2007
+    canon_role: methods
+    kind: article
+    author_families:
+    - Chen
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:34:59+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Sensitivity of Goodness of Fit Indexes to Lack of Measurement Invariance
+    authors:
+    - Chen, Fang Fang
+    year: 2007
+    venue: 'Structural Equation Modeling: A Multidisciplinary Journal'
+    doi: 10.1080/10705510701301834
+    openalex_id: https://openalex.org/W2005532382
+    language: en
+    abstract: 'Two Monte Carlo studies were conducted to examine the sensitivity of goodness of fit indexes
+      to lack of measurement invariance at 3 commonly tested levels: factor loadings, intercepts, and
+      residual variances. Standardized root mean square residual (SRMR) appears to be more sensitive to
+      lack of invariance in factor loadings than in intercepts or residual variances. Comparative fit
+      index (CFI) and root mean square error of approximation (RMSEA) appear to be equally sensitive to
+      all 3 types of lack of invariance. The most intriguing finding is that changes in fit statistics
+      are affected by the interaction between the pattern of invariance and the proportion of invariant
+      items: when the pattern of lack of invariance is uniform, the relation is nonmonotonic, whereas
+      when the pattern of lack of invariance is mixed, the relation is monotonic. Unequal sample sizes
+      affect changes across all 3 levels of invariance: Changes are bigger when sample sizes are equal
+      rather than when they are unequal. Cutoff points for testing invariance at different levels are
+      recommended.'
+    cited_by_count: 12221
+    venue_record:
+      openalex_source_id: https://openalex.org/S78020522
+      source_name: Structural Equation Modeling A Multidisciplinary Journal
+      is_core: true
+      h_index: 165
+      is_in_doaj: false
+      works_count: 1683
+      two_yr_mean_citedness: 3.248847926267281
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1080/10705510701301834
+      title: Sensitivity of Goodness of Fit Indexes to Lack of Measurement Invariance
+      similarity: 1.0
+      year: 2007
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2005532382
+      similarity: 1.0
+      year: 2007
+  - id: cheung_rensvold2002
+    canon_role: methods
+    kind: article
+    author_families:
+    - Cheung
+    - Rensvold
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:00+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Evaluating Goodness-of-Fit Indexes for Testing Measurement Invariance
+    authors:
+    - Cheung, Gordon W.
+    - Rensvold, Roger B.
+    year: 2002
+    venue: 'Structural Equation Modeling: A Multidisciplinary Journal'
+    doi: 10.1207/s15328007sem0902_5
+    openalex_id: https://openalex.org/W2089871805
+    language: en
+    abstract: Measurement invariance is usually tested using Multigroup Confirmatory Factor Analysis,
+      which examines the change in the goodness-of-fit index (GFI) when cross-group constraints are imposed
+      on a measurement model. Although many studies have examined the properties of GFI as indicators
+      of overall model fit for single-group data, there have been none to date that examine how GFIs change
+      when between-group constraints are added to a measurement model. The lack of a consensus about what
+      constitutes significant GFI differences places limits on measurement invariance testing. We examine
+      20 GFIs based on the minimum fit function. A simulation under the two-group situation was used to
+      examine changes in the GFIs (ΔGFIs) when invariance constraints were added. Based on the results,
+      we recommend using Δcomparative fit index, ΔGamma hat, and ΔMcDonald's Noncentrality Index to evaluate
+      measurement invariance. These three ΔGFIs are independent of both model complexity and sample size,
+      and are not correlated with the overall fit measures. We propose critical values of these ΔGFIs
+      that indicate measurement invariance.
+    cited_by_count: 16293
+    venue_record:
+      openalex_source_id: https://openalex.org/S78020522
+      source_name: Structural Equation Modeling A Multidisciplinary Journal
+      is_core: true
+      h_index: 165
+      is_in_doaj: false
+      works_count: 1683
+      two_yr_mean_citedness: 3.248847926267281
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1207/s15328007sem0902_5
+      title: Evaluating Goodness-of-Fit Indexes for Testing Measurement Invariance
+      similarity: 1.0
+      year: 2002
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2089871805
+      similarity: 1.0
+      year: 2002
+  - id: hu_bentler1999
+    canon_role: methods
+    kind: article
+    author_families:
+    - Hu
+    - Bentler
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:01+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Cutoff criteria for fit indexes in covariance structure analysis: Conventional criteria versus
+      new alternatives'
+    authors:
+    - Hu, Li‐tze
+    - Bentler, Peter M.
+    year: 1999
+    venue: 'Structural Equation Modeling: A Multidisciplinary Journal'
+    doi: 10.1080/10705519909540118
+    openalex_id: https://openalex.org/W2071666535
+    language: en
+    abstract: This article examines the adequacy of the “rules of thumb” conventional cutoff criteria
+      and several new alternatives for various fit indexes used to evaluate model fit in practice. Using
+      a 2‐index presentation strategy, which includes using the maximum likelihood (ML)‐based standardized
+      root mean squared residual (SRMR) and supplementing it with either Tucker‐Lewis Index (TLI), Bollen's
+      (1989) Fit Index (BL89), Relative Noncentrality Index (RNI), Comparative Fit Index (CFI), Gamma
+      Hat, McDonald's Centrality Index (Mc), or root mean squared error of approximation (RMSEA), various
+      combinations of cutoff values from selected ranges of cutoff criteria for the ML‐based SRMR and
+      a given supplemental fit index were used to calculate rejection rates for various types of true‐population
+      and misspecified models; that is, models with misspecified factor covariance(s) and models with
+      misspecified factor loading(s). The results suggest that, for the ML method, a cutoff value close
+      to .95 for TLI, BL89, CFI, RNI, and Gamma Hat; a cutoff value close to .90 for Mc; a cutoff value
+      close to .08 for SRMR; and a cutoff value close to .06 for RMSEA are needed before we can conclude
+      that there is a relatively good fit between the hypothesized model and the observed data. Furthermore,
+      the 2‐index presentation strategy is required to reject reasonable proportions of various types
+      of true‐population and misspecified models. Finally, using the proposed cutoff criteria, the ML‐based
+      TLI, Mc, and RMSEA tend to overreject true‐population models at small sample size and thus are less
+      preferable when sample size is small.
+    cited_by_count: 108802
+    venue_record:
+      openalex_source_id: https://openalex.org/S78020522
+      source_name: Structural Equation Modeling A Multidisciplinary Journal
+      is_core: true
+      h_index: 165
+      is_in_doaj: false
+      works_count: 1683
+      two_yr_mean_citedness: 3.248847926267281
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1080/10705519909540118
+      title: 'Cutoff criteria for fit indexes in covariance structure analysis: Conventional criteria
+        versus new alternatives'
+      similarity: 1.0
+      year: 1999
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2071666535
+      similarity: 1.0
+      year: 1999
+  - id: samejima1969
+    canon_role: methods
+    kind: article
+    author_families:
+    - Samejima
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:03+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Estimation of Latent Ability Using a Response Pattern of Graded Scores
+    authors:
+    - Samejima, Fumiko
+    year: 1969
+    venue: Psychometrika
+    doi: 10.1007/bf03372160
+    openalex_id: https://openalex.org/W4254972346
+    language: en
+    abstract: This monograph is a part of a more comprehensive treatment of estimation of latent traits,
+      when the entire response pattern is used. The fundamental structure of the whole theory comes from
+      the latent trait model, which was initiated by Lazarsfeld as the latent structure analysis [Lazarsfeld,
+      1959], and also by Lord and others as a theory of mental test scores [Lord, 1952]. Similarities
+      and differences in their mathematical structures and tendencies were discussed by Lazarsfeld [Lazarsfeld,
+      1960] and the recent book by Lord and Novick with contributions by Birnbaum [Lord &amp; Novick,
+      1968] provides the dichotomous case of the latent trait model in the context of mental measurement.
+    cited_by_count: 2196
+    venue_record:
+      openalex_source_id: https://openalex.org/S186480540
+      source_name: Psychometrika
+      is_core: true
+      h_index: 223
+      is_in_doaj: false
+      works_count: 4234
+      two_yr_mean_citedness: 2.1666666666666665
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/bf03372160
+      title: Estimation of Latent Ability Using a Response Pattern of Graded Scores
+      similarity: 1.0
+      year: 1969
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W4254972346
+      similarity: 1.0
+      year: 1969
+  - id: jodoin_gierl2001
+    canon_role: methods
+    kind: article
+    author_families:
+    - Jodoin
+    - Gierl
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:05+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Evaluating Type I Error and Power Rates Using an Effect Size Measure With the Logistic Regression
+      Procedure for DIF Detection
+    authors:
+    - Jodoin, Michael G.
+    - Gierl, Mark J.
+    year: 2001
+    venue: Applied Measurement in Education
+    doi: 10.1207/s15324818ame1404_2
+    openalex_id: https://openalex.org/W2090680699
+    language: en
+    abstract: The logistic regression (LR) procedure for differential item functioning (DIF) detection
+      is a model-based approach designed to identify both uniform and nonuniform DIF. However, this procedure
+      tends to produce inflated Type I errors. This outcome is problematic because it can result in the
+      inefficient use of testing resources, and it may interfere with the study of the underlying causes
+      of DIF. Recently, an effect size measure was developed for the LR DIF procedure and a classification
+      method was proposed. However, the effect size measure and classification method have not been systematically
+      investigated. In this study, we developed a new classification method based on those established
+      for the Simultaneous Item Bias Test. A simulation study also was conducted to determine if the effect
+      size measure affects the Type I error and power rates for the LR DIF procedure across sample sizes,
+      ability distributions, and percentage of DIF items included on a test. The results indicate that
+      the inclusion of the effect size measure can substantially reduce Type I error rates when large
+      sample sizes are used, although there is also a reduction in power.
+    cited_by_count: 519
+    venue_record:
+      openalex_source_id: https://openalex.org/S2940672
+      source_name: Applied Measurement in Education
+      is_core: true
+      h_index: 83
+      is_in_doaj: false
+      works_count: 891
+      two_yr_mean_citedness: 1.7
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1207/s15324818ame1404_2
+      title: Evaluating Type I Error and Power Rates Using an Effect Size Measure With the Logistic Regression
+        Procedure for DIF Detection
+      similarity: 1.0
+      year: 2001
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2090680699
+      similarity: 1.0
+      year: 2001
+  - id: flora_curran2004
+    canon_role: methods
+    kind: article
+    author_families:
+    - Flora
+    - Curran
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:07+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: An Empirical Evaluation of Alternative Methods of Estimation for Confirmatory Factor Analysis
+      With Ordinal Data.
+    authors:
+    - Flora, David B.
+    - Curran, Patrick J.
+    year: 2004
+    venue: Psychological Methods
+    doi: 10.1037/1082-989x.9.4.466
+    openalex_id: https://openalex.org/W2157703634
+    language: en
+    abstract: Confirmatory factor analysis (CFA) is widely used for examining hypothesized relations among
+      ordinal variables (e.g., Likert-type items). A theoretically appropriate method fits the CFA model
+      to polychoric correlations using either weighted least squares (WLS) or robust WLS. Importantly,
+      this approach assumes that a continuous, normal latent process determines each observed variable.
+      The extent to which violations of this assumption undermine CFA estimation is not well-known. In
+      this article, the authors empirically study this issue using a computer simulation study. The results
+      suggest that estimation of polychoric correlations is robust to modest violations of underlying
+      normality. Further, WLS performed adequately only at the largest sample size but led to substantial
+      estimation difficulties with smaller samples. Finally, robust WLS performed well across all conditions.
+    cited_by_count: 3047
+    venue_record:
+      openalex_source_id: https://openalex.org/S45419345
+      source_name: Psychological Methods
+      is_core: true
+      h_index: 230
+      is_in_doaj: false
+      works_count: 1984
+      two_yr_mean_citedness: 3.3142857142857145
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1037/1082-989x.9.4.466
+      title: An Empirical Evaluation of Alternative Methods of Estimation for Confirmatory Factor Analysis
+        With Ordinal Data.
+      similarity: 1.0
+      year: 2004
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2157703634
+      similarity: 1.0
+      year: 2004
+  - id: rhemtulla2012
+    canon_role: methods
+    kind: article
+    author_families:
+    - Rhemtulla
+    - Brosseau-Liard
+    - Savalei
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:08+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: When can categorical variables be treated as continuous? A comparison of robust continuous
+      and categorical SEM estimation methods under suboptimal conditions.
+    authors:
+    - Rhemtulla, Mijke
+    - Brosseau-Liard, Patricia É.
+    - Savalei, Victoria
+    year: 2012
+    venue: Psychological Methods
+    doi: 10.1037/a0029315
+    openalex_id: https://openalex.org/W1970325005
+    language: en
+    abstract: A simulation study compared the performance of robust normal theory maximum likelihood (ML)
+      and robust categorical least squares (cat-LS) methodology for estimating confirmatory factor analysis
+      models with ordinal variables. Data were generated from 2 models with 2-7 categories, 4 sample sizes,
+      2 latent distributions, and 5 patterns of category thresholds. Results revealed that factor loadings
+      and robust standard errors were generally most accurately estimated using cat-LS, especially with
+      fewer than 5 categories; however, factor correlations and model fit were assessed equally well with
+      ML. Cat-LS was found to be more sensitive to sample size and to violations of the assumption of
+      normality of the underlying continuous variables. Normal theory ML was found to be more sensitive
+      to asymmetric category thresholds and was especially biased when estimating large factor loadings.
+      Accordingly, we recommend cat-LS for data sets containing variables with fewer than 5 categories
+      and ML when there are 5 or more categories, sample size is small, and category thresholds are approximately
+      symmetric. With 6-7 categories, results were similar across methods for many conditions; in these
+      cases, either method is acceptable.
+    cited_by_count: 2817
+    venue_record:
+      openalex_source_id: https://openalex.org/S45419345
+      source_name: Psychological Methods
+      is_core: true
+      h_index: 230
+      is_in_doaj: false
+      works_count: 1984
+      two_yr_mean_citedness: 3.3142857142857145
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1037/a0029315
+      title: When can categorical variables be treated as continuous? A comparison of robust continuous
+        and categorical SEM estimation methods under suboptimal conditions.
+      similarity: 1.0
+      year: 2012
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1970325005
+      similarity: 1.0
+      year: 2012
+  - id: wu_estabrook2016
+    canon_role: methods
+    kind: article
+    author_families:
+    - Wu
+    - Estabrook
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:10+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Identification of Confirmatory Factor Analysis Models of Different Levels of Invariance for
+      Ordered Categorical Outcomes
+    authors:
+    - Wu, Hao
+    - Estabrook, Ryne
+    year: 2016
+    venue: Psychometrika
+    doi: 10.1007/s11336-016-9506-0
+    openalex_id: https://openalex.org/W2463350095
+    language: en
+    abstract: This article considers the identification conditions of confirmatory factor analysis (CFA)
+      models for ordered categorical outcomes with invariance of different types of parameters across
+      groups. The current practice of invariance testing is to first identify a model with only configural
+      invariance and then test the invariance of parameters based on this identified baseline model. This
+      approach is not optimal because different identification conditions on this baseline model identify
+      the scales of latent continuous responses in different ways. Once an invariance condition is imposed
+      on a parameter, these identification conditions may become restrictions and define statistically
+      non-equivalent models, leading to different conclusions. By analyzing the transformation that leaves
+      the model-implied probabilities of response patterns unchanged, we give identification conditions
+      for models with invariance of different types of parameters without referring to a specific parametrization
+      of the baseline model. Tests based on this approach have the advantage that they do not depend on
+      the specific identification condition chosen for the baseline model.
+    cited_by_count: 542
+    venue_record:
+      openalex_source_id: https://openalex.org/S186480540
+      source_name: Psychometrika
+      is_core: true
+      h_index: 223
+      is_in_doaj: false
+      works_count: 4234
+      two_yr_mean_citedness: 2.1666666666666665
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/s11336-016-9506-0
+      title: Identification of Confirmatory Factor Analysis Models of Different Levels of Invariance for
+        Ordered Categorical Outcomes
+      similarity: 1.0
+      year: 2016
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2463350095
+      similarity: 1.0
+      year: 2016
+  - id: rosseel2012
+    canon_role: methods
+    kind: article
+    author_families:
+    - Rosseel
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:11+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: "<b>lavaan</b>\n                    : An\n                    <i>R</i>\n                  \
+      \  Package for Structural Equation Modeling"
+    authors:
+    - Rosseel, Yves
+    year: 2012
+    venue: Journal of Statistical Software
+    doi: 10.18637/jss.v048.i02
+    openalex_id: https://openalex.org/W1913957972
+    language: en
+    abstract: Structural equation modeling (SEM) is a vast field and widely used by many applied researchers
+      in the social and behavioral sciences. Over the years, many software packages for structural equation
+      modeling have been developed, both free and commercial. However, perhaps the best state-of-the-art
+      software packages in this field are still closed-source and/or commercial. The R package lavaan
+      has been developed to provide applied researchers, teachers, and statisticians, a free, fully open-source,
+      but commercial-quality package for latent variable modeling. This paper explains the aims behind
+      the development of the package, gives an overview of its most important features, and provides some
+      examples to illustrate how lavaan works in practice.
+    cited_by_count: 27977
+    venue_record:
+      openalex_source_id: https://openalex.org/S167961193
+      source_name: Journal of Statistical Software
+      is_core: true
+      h_index: 231
+      is_in_doaj: true
+      works_count: 1658
+      two_yr_mean_citedness: 17.21359223300971
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.18637/jss.v048.i02
+      title: "<b>lavaan</b>\n                    : An\n                    <i>R</i>\n                \
+        \    Package for Structural Equation Modeling"
+      similarity: 1.0
+      year: 2012
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1913957972
+      similarity: 1.0
+      year: 2012
+  - id: chalmers2012
+    canon_role: methods
+    kind: article
+    author_families:
+    - Chalmers
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:12+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: "<b>mirt</b>\n                    : A Multidimensional Item Response Theory Package for the\n\
+      \                    <i>R</i>\n                    Environment"
+    authors:
+    - Chalmers, R. Philip
+    year: 2012
+    venue: Journal of Statistical Software
+    doi: 10.18637/jss.v048.i06
+    openalex_id: https://openalex.org/W1919216659
+    language: en
+    abstract: Item response theory (IRT) is widely used in assessment and evaluation research to explain
+      how participants respond to item level stimuli. Several R packages can be used to estimate the parameters
+      in various IRT models, the most flexible being the ltm (Rizopoulos 2006), eRm (Mair and Hatzinger
+      2007), and MCMCpack (Martin, Quinn, and Park 2011) packages. However these packages have limitations
+      in that ltm and eRm can only analyze unidimensional IRT models effectively and the exploratory multidimensional
+      extensions available in MCMCpack requires prior understanding of Bayesian estimation convergence
+      diagnostics and are computationally intensive. Most importantly, multidimensional confirmatory item
+      factor analysis methods have not been implemented in any R package. The mirt package was created
+      for estimating multidimensional item response theory parameters for exploratory and confirmatory
+      models by using maximum-likelihood meth- ods. The Gauss-Hermite quadrature method used in traditional
+      EM estimation (e.g., Bock and Aitkin 1981) is presented for exploratory item response models as
+      well as for confirmatory bifactor models (Gibbons and Hedeker 1992). Exploratory and confirmatory
+      models are estimated by a stochastic algorithm described by Cai (2010a,b). Various program comparisons
+      are presented and future directions for the package are discussed.
+    cited_by_count: 2714
+    venue_record:
+      openalex_source_id: https://openalex.org/S167961193
+      source_name: Journal of Statistical Software
+      is_core: true
+      h_index: 231
+      is_in_doaj: true
+      works_count: 1658
+      two_yr_mean_citedness: 17.21359223300971
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.18637/jss.v048.i06
+      title: "<b>mirt</b>\n                    : A Multidimensional Item Response Theory Package for the\n\
+        \                    <i>R</i>\n                    Environment"
+      similarity: 1.0
+      year: 2012
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1919216659
+      similarity: 1.0
+      year: 2012
+  - id: mcdonald1999
+    canon_role: methods
+    kind: book
+    author_families:
+    - McDonald
+    isbn: '9780805830750'
+    title: 'Test Theory: A Unified Treatment'
+    year: 1999
+    venue: Lawrence Erlbaum Associates
+    verification:
+      status: verified
+      sources:
+      - openlibrary_isbn
+      checked_at: '2026-11-03T13:35:57+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: openlibrary_isbn
+        evidence_url: https://openlibrary.org/isbn/9780805830750
+        title: 'Test Theory: A Unified Treatment'
+        similarity: 1.0
+        containment: 1.0
+        isbn: '9780805830750'
+        openalex_id: ''
+      verified_by: openlibrary_isbn
+      evidence_url: https://openlibrary.org/isbn/9780805830750
+    authors:
+    - McDonald, Roderick P.
+    doi: null
+    openalex_id: null
+    language: en
+    abstract: ''
+    cited_by_count: null
+    venue_record:
+      openalex_source_id: null
+      source_name: null
+      is_core: null
+      h_index: null
+      is_in_doaj: null
+      works_count: null
+      two_yr_mean_citedness: null
+      source_type: null
+      availability: unavailable
+    checks:
+    - source: crossref_search
+      status: no_match
+      candidates: 8
+    - source: openalex_search
+      status: no_match
+    - source: openlibrary_isbn
+      status: ok
+      isbn: '9780805830750'
+      title: 'Test Theory: A Unified Treatment'
+      publisher: Lawrence Erlbaum, L. Erlbaum Associates
+      publish_date: August 1999
+      similarity: 1.0
+      containment: 1.0
+      authors:
+        seed_family: mcdonald
+        candidate_families:
+        - mcdonald
+        matched: true
+      evidence_url: https://openlibrary.org/isbn/9780805830750
+- id: self_efficacy_educational_choice
+  label: Self-efficacy and educational choice
+  role: topic
+  canon_source: PHASE1E_INSTRUCTIONS section 5.1
+  works:
+  - id: pajares1996
+    canon_role: topic
+    kind: article
+    author_families:
+    - Pajares
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:32+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Self-Efficacy Beliefs in Academic Settings
+    authors:
+    - Pajares, Frank
+    year: 1996
+    venue: Review of Educational Research
+    doi: 10.2307/1170653
+    openalex_id: https://openalex.org/W2103080710
+    language: en
+    abstract: The purpose of this article is to examine the contribution made by the self-efficacy component
+      of Bandura’s (1986) social cognitive theory to the study of self-regulation and motivation in academic
+      settings. The difference between self-efficacy beliefs and other expectancy constructs is first
+      explained, followed by a brief overview of problems in self-efficacy research. Findings on the relationship
+      between self-efficacy, motivation constructs, and academic performances are then summarized. These
+      findings demonstrate that particularized measures of self-efficacy that correspond to the criterial
+      tasks with which they are compared surpass global measures in the explanation and prediction of
+      related outcomes. The conceptual difference between the definition and use of expectancy beliefs
+      in social cognitive theory and in expectancy value and self-concept theory is then clarified. Last,
+      strategies to guide future research are offered.
+    cited_by_count: 4689
+    venue_record:
+      openalex_source_id: https://openalex.org/S92895470
+      source_name: Review of Educational Research
+      is_core: true
+      h_index: 317
+      is_in_doaj: false
+      works_count: 5253
+      two_yr_mean_citedness: 7.558282208588957
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.2307/1170653
+      title: Self-Efficacy Beliefs in Academic Settings
+      similarity: 1.0
+      year: 1996
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2103080710
+      similarity: 1.0
+      year: 1996
+  - id: usher_pajares2008
+    canon_role: topic
+    kind: article
+    author_families:
+    - Usher
+    - Pajares
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:32+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Sources of Self-Efficacy in School: Critical Review of the Literature and                Future
+      Directions'
+    authors:
+    - Usher, Ellen L.
+    - Pajares, Frank
+    year: 2008
+    venue: Review of Educational Research
+    doi: 10.3102/0034654308321456
+    openalex_id: https://openalex.org/W2149759799
+    language: en
+    abstract: The purpose of this review was threefold. First, the theorized sources of self-efficacy
+      beliefs proposed by A. Bandura (1986) are described and explained, including how they are typically
+      assessed and analyzed. Second, findings from investigations of these sources in academic contexts
+      are reviewed and critiqued, and problems and oversights in current research and in conceptualizations
+      of the sources are identified. Although mastery experience is typically the most influential source
+      of self-efficacy, the strength and influence of the sources differ as a function of contextual factors
+      such as gender, ethnicity, academic ability, and academic domain. Finally, suggestions are offered
+      to help guide researchers investigating the psychological mechanisms at work in the formation of
+      self-efficacy beliefs in academic contexts.
+    cited_by_count: 1516
+    venue_record:
+      openalex_source_id: https://openalex.org/S92895470
+      source_name: Review of Educational Research
+      is_core: true
+      h_index: 317
+      is_in_doaj: false
+      works_count: 5253
+      two_yr_mean_citedness: 7.558282208588957
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.3102/0034654308321456
+      title: 'Sources of Self-Efficacy in School: Critical Review of the Literature and                Future
+        Directions'
+      similarity: 1.0
+      year: 2008
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2149759799
+      similarity: 1.0
+      year: 2008
+  - id: betz_hackett1983
+    canon_role: topic
+    kind: article
+    author_families:
+    - Betz
+    - Hackett
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:32+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: The relationship of mathematics self-efficacy expectations to the selection of science-based
+      college majors
+    authors:
+    - Betz, Nancy E
+    - Hackett, Gail
+    year: 1983
+    venue: Journal of Vocational Behavior
+    doi: 10.1016/0001-8791(83)90046-5
+    openalex_id: https://openalex.org/W2048617206
+    language: en
+    abstract: ''
+    cited_by_count: 839
+    venue_record:
+      openalex_source_id: https://openalex.org/S25746158
+      source_name: Journal of Vocational Behavior
+      is_core: true
+      h_index: 278
+      is_in_doaj: false
+      works_count: 4064
+      two_yr_mean_citedness: 7.284153005464481
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1016/0001-8791(83)90046-5
+      title: The relationship of mathematics self-efficacy expectations to the selection of science-based
+        college majors
+      similarity: 1.0
+      year: 1983
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2048617206
+      similarity: 1.0
+      year: 1983
+  - id: lent_brown_hackett1994
+    canon_role: topic
+    kind: article
+    author_families:
+    - Lent
+    - Brown
+    - Hackett
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:33+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Toward a Unifying Social Cognitive Theory of Career and Academic Interest, Choice, and Performance
+    authors:
+    - Lent, Robert W.
+    - Brown, Steven D.
+    - Hackett, Gail
+    year: 1994
+    venue: Journal of Vocational Behavior
+    doi: 10.1006/jvbe.1994.1027
+    openalex_id: https://openalex.org/W2035286692
+    language: en
+    abstract: ''
+    cited_by_count: 7723
+    venue_record:
+      openalex_source_id: https://openalex.org/S25746158
+      source_name: Journal of Vocational Behavior
+      is_core: true
+      h_index: 278
+      is_in_doaj: false
+      works_count: 4064
+      two_yr_mean_citedness: 7.284153005464481
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1006/jvbe.1994.1027
+      title: Toward a Unifying Social Cognitive Theory of Career and Academic Interest, Choice, and Performance
+      similarity: 1.0
+      year: 1994
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2035286692
+      similarity: 1.0
+      year: 1994
+  - id: eccles_wigfield2002
+    canon_role: topic
+    kind: article
+    author_families:
+    - Eccles
+    - Wigfield
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:34+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Motivational Beliefs, Values, and Goals
+    authors:
+    - Eccles, Jacquelynne S.
+    - Wigfield, Allan
+    year: 2002
+    venue: Annual Review of Psychology
+    doi: 10.1146/annurev.psych.53.100901.135153
+    openalex_id: https://openalex.org/W2111638337
+    language: en
+    abstract: '▪ Abstract This chapter reviews the recent research on motivation, beliefs, values, and
+      goals, focusing on developmental and educational psychology. The authors divide the chapter into
+      four major sections: theories focused on expectancies for success (self-efficacy theory and control
+      theory), theories focused on task value (theories focused on intrinsic motivation, self-determination,
+      flow, interest, and goals), theories that integrate expectancies and values (attribution theory,
+      the expectancy-value models of Eccles et al., Feather, and Heckhausen, and self-worth theory), and
+      theories integrating motivation and cognition (social cognitive theories of self-regulation and
+      motivation, the work by Winne &amp; Marx, Borkowski et al., Pintrich et al., and theories of motivation
+      and volition). The authors end the chapter with a discussion of how to integrate theories of self-regulation
+      and expectancy-value models of motivation and suggest new directions for future research.'
+    cited_by_count: 7588
+    venue_record:
+      openalex_source_id: https://openalex.org/S90670110
+      source_name: Annual Review of Psychology
+      is_core: true
+      h_index: 409
+      is_in_doaj: false
+      works_count: 1880
+      two_yr_mean_citedness: 16.109756097560975
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1146/annurev.psych.53.100901.135153
+      title: Motivational Beliefs, Values, and Goals
+      similarity: 1.0
+      year: 2002
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2111638337
+      similarity: 1.0
+      year: 2002
+  - id: wang2013
+    canon_role: topic
+    kind: article
+    author_families:
+    - Wang
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:35+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Why Students Choose STEM Majors
+    authors:
+    - Wang, Xueli
+    year: 2013
+    venue: American Educational Research Journal
+    doi: 10.3102/0002831213488622
+    openalex_id: https://openalex.org/W2065048560
+    language: en
+    abstract: This study draws upon social cognitive career theory and higher education literature to
+      test a conceptual framework for understanding the entrance into science, technology, engineering,
+      and mathematics (STEM) majors by recent high school graduates attending 4-year institutions. Results
+      suggest that choosing a STEM major is directly influenced by intent to major in STEM, high school
+      math achievement, and initial postsecondary experiences, such as academic interaction and financial
+      aid receipt. Exerting the largest impact on STEM entrance, intent to major in STEM is directly affected
+      by 12th-grade math achievement, exposure to math and science courses, and math self-efficacy beliefs—all
+      three subject to the influence of early achievement in and attitudes toward math. Multiple-group
+      structural equation modeling analyses indicated heterogeneous effects of math achievement and exposure
+      to math and science across racial groups, with their positive impact on STEM intent accruing most
+      to White students and least to underrepresented minority students.
+    cited_by_count: 868
+    venue_record:
+      openalex_source_id: https://openalex.org/S185455288
+      source_name: American Educational Research Journal
+      is_core: true
+      h_index: 267
+      is_in_doaj: false
+      works_count: 3108
+      two_yr_mean_citedness: 4.9921875
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.3102/0002831213488622
+      title: Why Students Choose STEM Majors
+      similarity: 1.0
+      year: 2013
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2065048560
+      similarity: 1.0
+      year: 2013
+  - id: bandura1997
+    canon_role: topic
+    kind: book
+    author_families:
+    - Bandura
+    isbn: '9780716728504'
+    openalex_id: null
+    title: 'Self Efficacy: The Exercise of Control'
+    year: 1997
+    authors:
+    - Bandura, Albert
+    venue: W.H. Freeman
+    verification:
+      status: verified
+      sources:
+      - openlibrary_isbn
+      checked_at: '2026-11-03T13:37:46+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: openlibrary_isbn
+        evidence_url: https://openlibrary.org/isbn/9780716728504
+        title: 'Self Efficacy: The Exercise of Control'
+        similarity: 1.0
+        containment: 1.0
+        isbn: '9780716728504'
+        openalex_id: ''
+      verified_by: openlibrary_isbn
+      evidence_url: https://openlibrary.org/isbn/9780716728504
+    doi: null
+    language: en
+    abstract: ''
+    cited_by_count: null
+    venue_record:
+      openalex_source_id: null
+      source_name: null
+      is_core: null
+      h_index: null
+      is_in_doaj: null
+      works_count: null
+      two_yr_mean_citedness: null
+      source_type: null
+      availability: unavailable
+    checks:
+    - source: crossref_search
+      status: no_match
+      candidates: 8
+    - source: openalex_search
+      status: no_match
+    - source: openlibrary_isbn
+      status: ok
+      isbn: '9780716728504'
+      title: 'Self Efficacy: The Exercise of Control'
+      publisher: W.H. Freeman
+      publish_date: '1977'
+      similarity: 1.0
+      containment: 1.0
+      authors:
+        seed_family: bandura
+        candidate_families:
+        - bandura
+        matched: true
+      evidence_url: https://openlibrary.org/isbn/9780716728504
+- id: causal_inference
+  label: Causal inference from observational data
+  role: methods
+  canon_source: PHASE1E_INSTRUCTIONS section 5.1
+  works:
+  - id: rosenbaum_rubin1983
+    canon_role: methods
+    kind: article
+    author_families:
+    - Rosenbaum
+    - Rubin
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:35+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: The central role of the propensity score in observational studies for causal effects
+    authors:
+    - ROSENBAUM, PAUL R.
+    - RUBIN, DONALD B.
+    year: 1983
+    venue: Biometrika
+    doi: 10.1093/biomet/70.1.41
+    openalex_id: https://openalex.org/W2150291618
+    language: en
+    abstract: 'The propensity score is the conditional probability of assignment to a particular treatment
+      given a vector of observed covariates. Both large and small sample theory show that adjustment for
+      the scalar propensity score is sufficient to remove bias due to all observed covariates. Applications
+      include: (i) matched sampling on the univariate propensity score, which is a generalization of discriminant
+      matching, (ii) multivariate adjustment by subclassification on the propensity score where the same
+      subclasses are used to estimate treatment effects for all outcome variables and in all subpopulations,
+      and (iii) visual representation of multivariate covariance adjustment by a two- dimensional plot.'
+    cited_by_count: 31096
+    venue_record:
+      openalex_source_id: https://openalex.org/S172180718
+      source_name: Biometrika
+      is_core: true
+      h_index: 354
+      is_in_doaj: false
+      works_count: 9796
+      two_yr_mean_citedness: 2.4827586206896552
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1093/biomet/70.1.41
+      title: The central role of the propensity score in observational studies for causal effects
+      similarity: 1.0
+      year: 1983
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2150291618
+      similarity: 1.0
+      year: 1983
+  - id: stuart2010
+    canon_role: methods
+    kind: article
+    author_families:
+    - Stuart
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:36+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Matching Methods for Causal Inference: A Review and a Look Forward'
+    authors:
+    - Stuart, Elizabeth A.
+    year: 2010
+    venue: Statistical Science
+    doi: 10.1214/09-sts313
+    openalex_id: https://openalex.org/W2155163959
+    language: en
+    abstract: When estimating causal effects using observational data, it is desirable to replicate a
+      randomized experiment as closely as possible by obtaining treated and control groups with similar
+      covariate distributions. This goal can often be achieved by choosing well-matched samples of the
+      original treated and control groups, thereby reducing bias due to the covariates. Since the 1970s,
+      work on matching methods has examined how to best choose treated and control subjects for comparison.
+      Matching methods are gaining popularity in fields such as economics, epidemiology, medicine and
+      political science. However, until now the literature and related advice has been scattered across
+      disciplines. Researchers who are interested in using matching methods—or developing methods related
+      to matching—do not have a single place to turn to learn about past and current research. This paper
+      provides a structure for thinking about matching methods and guidance on their use, coalescing the
+      existing research (both old and new) and providing a summary of where the literature on matching
+      methods is now and where it should be headed.
+    cited_by_count: 5464
+    venue_record:
+      openalex_source_id: https://openalex.org/S12967704
+      source_name: Statistical Science
+      is_core: true
+      h_index: 180
+      is_in_doaj: false
+      works_count: 2176
+      two_yr_mean_citedness: 6.118110236220472
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1214/09-sts313
+      title: 'Matching Methods for Causal Inference: A Review and a Look Forward'
+      similarity: 1.0
+      year: 2010
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2155163959
+      similarity: 1.0
+      year: 2010
+  - id: austin2011
+    canon_role: methods
+    kind: article
+    author_families:
+    - Austin
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:37+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: An Introduction to Propensity Score Methods for Reducing the Effects of Confounding in Observational
+      Studies
+    authors:
+    - Austin, Peter C.
+    year: 2011
+    venue: Multivariate Behavioral Research
+    doi: 10.1080/00273171.2011.568786
+    openalex_id: https://openalex.org/W2036193982
+    language: en
+    abstract: 'The propensity score is the probability of treatment assignment conditional on observed
+      baseline characteristics. The propensity score allows one to design and analyze an observational
+      (nonrandomized) study so that it mimics some of the particular characteristics of a randomized controlled
+      trial. In particular, the propensity score is a balancing score: conditional on the propensity score,
+      the distribution of observed baseline covariates will be similar between treated and untreated subjects.
+      I describe 4 different propensity score methods: matching on the propensity score, stratification
+      on the propensity score, inverse probability of treatment weighting using the propensity score,
+      and covariate adjustment using the propensity score. I describe balance diagnostics for examining
+      whether the propensity score model has been adequately specified. Furthermore, I discuss differences
+      between regression-based methods and propensity score-based methods for the analysis of observational
+      data. I describe different causal average treatment effects and their relationship with propensity
+      score analyses.'
+    cited_by_count: 12256
+    venue_record:
+      openalex_source_id: https://openalex.org/S64250036
+      source_name: Multivariate Behavioral Research
+      is_core: true
+      h_index: 167
+      is_in_doaj: false
+      works_count: 2499
+      two_yr_mean_citedness: 3.139130434782609
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1080/00273171.2011.568786
+      title: An Introduction to Propensity Score Methods for Reducing the Effects of Confounding in Observational
+        Studies
+      similarity: 1.0
+      year: 2011
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2036193982
+      similarity: 1.0
+      year: 2011
+  - id: crump2009
+    canon_role: methods
+    kind: article
+    author_families:
+    - Crump
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:37+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Dealing with limited overlap in estimation of average treatment effects
+    authors:
+    - Crump, R. K.
+    - Hotz, V. J.
+    - Imbens, G. W.
+    - Mitnik, O. A.
+    year: 2009
+    venue: Biometrika
+    doi: 10.1093/biomet/asn055
+    openalex_id: https://openalex.org/W2116943185
+    language: en
+    abstract: Estimation of average treatment effects under unconfounded or ignorable treatment assignment
+      is often hampered by lack of overlap in the covariate distributions between treatment groups. This
+      lack of overlap can lead to imprecise estimates, and can make commonly used estimators sensitive
+      to the choice of specification. In such cases researchers have often used ad hoc methods for trimming
+      the sample. We develop a systematic approach to addressing lack of overlap. We characterize optimal
+      subsamples for which the average treatment effect can be estimated most precisely. Under some conditions,
+      the optimal selection rules depend solely on the propensity score. For a wide range of distributions,
+      a good approximation to the optimal rule is provided by the simple rule of thumb to discard all
+      units with estimated propensity scores outside the range [0.1,0.9].
+    cited_by_count: 1004
+    venue_record:
+      openalex_source_id: https://openalex.org/S172180718
+      source_name: Biometrika
+      is_core: true
+      h_index: 354
+      is_in_doaj: false
+      works_count: 9796
+      two_yr_mean_citedness: 2.4827586206896552
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1093/biomet/asn055
+      title: Dealing with limited overlap in estimation of average treatment effects
+      similarity: 1.0
+      year: 2009
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2116943185
+      similarity: 1.0
+      year: 2009
+  - id: bang_robins2005
+    canon_role: methods
+    kind: article
+    author_families:
+    - Bang
+    - Robins
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:38+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Doubly Robust Estimation in Missing Data and Causal Inference Models
+    authors:
+    - Bang, Heejung
+    - Robins, James M.
+    year: 2005
+    venue: Biometrics
+    doi: 10.1111/j.1541-0420.2005.00377.x
+    openalex_id: https://openalex.org/W2137370054
+    language: en
+    abstract: Summary The goal of this article is to construct doubly robust (DR) estimators in ignorable
+      missing data and causal inference models. In a missing data model, an estimator is DR if it remains
+      consistent when either (but not necessarily both) a model for the missingness mechanism or a model
+      for the distribution of the complete data is correctly specified. Because with observational data
+      one can never be sure that either a missingness model or a complete data model is correct, perhaps
+      the best that can be hoped for is to find a DR estimator. DR estimators, in contrast to standard
+      likelihood‐based or (nonaugmented) inverse probability‐weighted estimators, give the analyst two
+      chances, instead of only one, to make a valid inference. In a causal inference model, an estimator
+      is DR if it remains consistent when either a model for the treatment assignment mechanism or a model
+      for the distribution of the counterfactual data is correctly specified. Because with observational
+      data one can never be sure that a model for the treatment assignment mechanism or a model for the
+      counterfactual data is correct, inference based on DR estimators should improve upon previous approaches.
+      Indeed, we present the results of simulation studies which demonstrate that the finite sample performance
+      of DR estimators is as impressive as theory would predict. The proposed method is applied to a cardiovascular
+      clinical trial.
+    cited_by_count: 1976
+    venue_record:
+      openalex_source_id: https://openalex.org/S8265502
+      source_name: Biometrics
+      is_core: true
+      h_index: 405
+      is_in_doaj: false
+      works_count: 11169
+      two_yr_mean_citedness: 1.5638297872340425
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1111/j.1541-0420.2005.00377.x
+      title: Doubly Robust Estimation in Missing Data and Causal Inference Models
+      similarity: 1.0
+      year: 2005
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2137370054
+      similarity: 1.0
+      year: 2005
+  - id: vanderweele_ding2017
+    canon_role: methods
+    kind: article
+    author_families:
+    - VanderWeele
+    - Ding
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:39+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Sensitivity Analysis in Observational Research: Introducing the E-Value'
+    authors:
+    - VanderWeele, Tyler J.
+    - Ding, Peng
+    year: 2017
+    venue: Annals of Internal Medicine
+    doi: 10.7326/m16-2607
+    openalex_id: https://openalex.org/W2735301415
+    language: en
+    abstract: Sensitivity analysis is useful in assessing how robust an association is to potential unmeasured
+      or uncontrolled confounding. This article introduces a new measure called the "E-value," which is
+      related to the evidence for causality in observational studies that are potentially subject to confounding.
+      The E-value is defined as the minimum strength of association, on the risk ratio scale, that an
+      unmeasured confounder would need to have with both the treatment and the outcome to fully explain
+      away a specific treatment-outcome association, conditional on the measured covariates. A large E-value
+      implies that considerable unmeasured confounding would be needed to explain away an effect estimate.
+      A small E-value implies little unmeasured confounding would be needed to explain away an effect
+      estimate. The authors propose that in all observational studies intended to produce evidence for
+      causality, the E-value be reported or some other sensitivity analysis be used. They suggest calculating
+      the E-value for both the observed association estimate (after adjustments for measured confounders)
+      and the limit of the confidence interval closest to the null. If this were to become standard practice,
+      the ability of the scientific community to assess evidence from observational studies would improve
+      considerably, and ultimately, science would be strengthened.
+    cited_by_count: 6359
+    venue_record:
+      openalex_source_id: https://openalex.org/S119722071
+      source_name: Annals of Internal Medicine
+      is_core: true
+      h_index: 648
+      is_in_doaj: false
+      works_count: 62970
+      two_yr_mean_citedness: 5.092183288409704
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.7326/m16-2607
+      title: 'Sensitivity Analysis in Observational Research: Introducing the E-Value'
+      similarity: 1.0
+      year: 2017
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2735301415
+      similarity: 1.0
+      year: 2017
+  - id: cinelli_hazlett2020
+    canon_role: methods
+    kind: article
+    author_families:
+    - Cinelli
+    - Hazlett
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:40+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Making Sense of Sensitivity: Extending Omitted Variable Bias'
+    authors:
+    - Cinelli, Carlos
+    - Hazlett, Chad
+    year: 2019
+    venue: 'Journal of the Royal Statistical Society Series B: Statistical Methodology'
+    doi: 10.1111/rssb.12348
+    openalex_id: https://openalex.org/W2996483157
+    language: en
+    abstract: Summary We extend the omitted variable bias framework with a suite of tools for sensitivity
+      analysis in regression models that does not require assumptions on the functional form of the treatment
+      assignment mechanism nor on the distribution of the unobserved confounders, naturally handles multiple
+      confounders, possibly acting non-linearly, exploits expert knowledge to bound sensitivity parameters
+      and can be easily computed by using only standard regression results. In particular, we introduce
+      two novel sensitivity measures suited for routine reporting. The robustness value describes the
+      minimum strength of association that unobserved confounding would need to have, both with the treatment
+      and with the outcome, to change the research conclusions. The partial R2 of the treatment with the
+      outcome shows how strongly confounders explaining all the residual outcome variation would have
+      to be associated with the treatment to eliminate the estimated effect. Next, we offer graphical
+      tools for elaborating on problematic confounders, examining the sensitivity of point estimates and
+      t-values, as well as ‘extreme scenarios’. Finally, we describe problems with a common ‘benchmarking’
+      practice and introduce a novel procedure to bound the strength of confounders formally on the basis
+      of a comparison with observed covariates. We apply these methods to a running example that estimates
+      the effect of exposure to violence on attitudes toward peace.
+    cited_by_count: 1082
+    venue_record:
+      openalex_source_id: https://openalex.org/S145009937
+      source_name: Journal of the Royal Statistical Society Series B (Statistical Methodology)
+      is_core: true
+      h_index: 309
+      is_in_doaj: false
+      works_count: 4230
+      two_yr_mean_citedness: 2.5530085959885387
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1111/rssb.12348
+      title: 'Making Sense of Sensitivity: Extending Omitted Variable Bias'
+      similarity: 1.0
+      year: 2019
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2996483157
+      similarity: 1.0
+      year: 2019
+  - id: rosenbaum2002
+    canon_role: methods
+    kind: book
+    author_families:
+    - Rosenbaum
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:40+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Observational Studies
+    authors:
+    - Rosenbaum, Paul R.
+    year: 2002
+    venue: Springer Series in Statistics
+    doi: 10.1007/978-1-4757-3692-2
+    openalex_id: https://openalex.org/W4242484299
+    language: en
+    abstract: ''
+    cited_by_count: 2495
+    venue_record:
+      openalex_source_id: https://openalex.org/S4210187552
+      source_name: Springer series in statistics
+      is_core: true
+      h_index: 186
+      is_in_doaj: false
+      works_count: 2449
+      two_yr_mean_citedness: 1.6923076923076923
+      source_type: book series
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/978-1-4757-3692-2
+      title: Observational Studies
+      similarity: 1.0
+      year: 2002
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W4242484299
+      similarity: 1.0
+      year: 2002
+  - id: imbens_rubin2015
+    canon_role: methods
+    kind: book
+    author_families:
+    - Imbens
+    - Rubin
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:40+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Causal Inference for Statistics, Social, and Biomedical Sciences
+    authors:
+    - Imbens, Guido W.
+    - Rubin, Donald B.
+    year: 2015
+    venue: Cambridge University Press
+    doi: 10.1017/cbo9781139025751
+    openalex_id: https://openalex.org/W2263423262
+    language: en
+    abstract: 'Most questions in social and biomedical sciences are causal in nature: what would happen
+      to individuals, or to groups, if part of their environment were changed? In this groundbreaking
+      text, two world-renowned experts present statistical methods for studying such questions. This book
+      starts with the notion of potential outcomes, each corresponding to the outcome that would be realized
+      if a subject were exposed to a particular treatment or regime. In this approach, causal effects
+      are comparisons of such potential outcomes. The fundamental problem of causal inference is that
+      we can only observe one of the potential outcomes for a particular subject. The authors discuss
+      how randomized experiments allow us to assess causal effects and then turn to observational studies.
+      They lay out the assumptions needed for causal inference and describe the leading analysis methods,
+      including matching, propensity-score methods, and instrumental variables. Many detailed applications
+      are included, with special focus on practical aspects for the empirical researcher.'
+    cited_by_count: 4212
+    venue_record:
+      openalex_source_id: https://openalex.org/S4306462995
+      source_name: Cambridge University Press eBooks
+      is_core: false
+      h_index: 1065
+      is_in_doaj: false
+      works_count: 730662
+      two_yr_mean_citedness: 0.7323612503417479
+      source_type: ebook platform
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1017/cbo9781139025751
+      title: Causal Inference for Statistics, Social, and Biomedical Sciences
+      similarity: 1.0
+      year: 2015
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2263423262
+      similarity: 1.0
+      year: 2015
+  - id: hernan_robins2020
+    canon_role: methods
+    kind: book
+    author_families:
+    - Hernan
+    - Robins
+    isbn: '9781420076165'
+    openalex_id: https://openalex.org/W7206328795
+    title: 'Causal inference: what if'
+    year: 2020
+    authors:
+    - Hernán, Miguel Ángel
+    - Robins, James M.
+    venue: Chapman & Hall/CRC
+    verification:
+      status: verified
+      sources:
+      - openalex_id
+      checked_at: '2026-11-03T13:37:49+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: openalex_id
+        evidence_url: https://openalex.org/W7206328795
+        title: 'Causal inference: what if'
+        similarity: 1.0
+        containment: 1.0
+        isbn: ''
+        openalex_id: https://openalex.org/W7206328795
+      verified_by: openalex_id
+      evidence_url: https://openalex.org/W7206328795
+    doi: null
+    language: en
+    abstract: ''
+    cited_by_count: null
+    venue_record:
+      openalex_source_id: null
+      source_name: null
+      is_core: null
+      h_index: null
+      is_in_doaj: null
+      works_count: null
+      two_yr_mean_citedness: null
+      source_type: null
+      availability: unavailable
+    checks:
+    - source: crossref_search
+      status: no_match
+      candidates: 8
+    - source: openalex_id
+      status: mismatch
+      openalex_id: https://openalex.org/W7206328795
+    - source: openalex_search
+      status: no_match
+    - source: openlibrary_isbn
+      status: mismatch
+      isbn: '9781420076165'
+      title: Causal Inference
+      publisher: Taylor & Francis Group, CRC Press
+      publish_date: '2019'
+      similarity: 0.5
+      containment: 1.0
+      authors:
+        seed_family: hernan
+        candidate_families:
+        - hernan
+        - robins
+        matched: true
+      evidence_url: https://openlibrary.org/isbn/9781420076165
+    - source: openalex_id
+      status: ok
+      openalex_id: https://openalex.org/W7206328795
+      title: 'Causal inference: what if'
+      similarity: 1.0
+      containment: 1.0
+      authors:
+        seed_family: hernan
+        candidate_families:
+        - hernan
+        - robins
+        matched: true
+      evidence_url: https://openalex.org/W7206328795
+- id: treatment_rules
+  label: Individualized treatment rules and policy learning
+  role: methods
+  canon_source: PHASE1E_INSTRUCTIONS section 5.1
+  works:
+  - id: murphy2003
+    canon_role: methods
+    kind: article
+    author_families:
+    - Murphy
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:41+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Optimal Dynamic Treatment Regimes
+    authors:
+    - Murphy, S. A.
+    year: 2003
+    venue: 'Journal of the Royal Statistical Society Series B: Statistical Methodology'
+    doi: 10.1111/1467-9868.00389
+    openalex_id: https://openalex.org/W2165612525
+    language: en
+    abstract: Summary A dynamic treatment regime is a list of decision rules, one per time interval, for
+      how the level of treatment will be tailored through time to an individual’s changing status. The
+      goal of this paper is to use experimental or observational data to estimate decision regimes that
+      result in a maximal mean response. To explicate our objective and to state the assumptions, we use
+      the potential outcomes model. The method proposed makes smooth parametric assumptions only on quantities
+      that are directly relevant to the goal of estimating the optimal rules. We illustrate the methodology
+      proposed via a small simulation.
+    cited_by_count: 1011
+    venue_record:
+      openalex_source_id: https://openalex.org/S145009937
+      source_name: Journal of the Royal Statistical Society Series B (Statistical Methodology)
+      is_core: true
+      h_index: 309
+      is_in_doaj: false
+      works_count: 4230
+      two_yr_mean_citedness: 2.5530085959885387
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1111/1467-9868.00389
+      title: Optimal Dynamic Treatment Regimes
+      similarity: 1.0
+      year: 2003
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2165612525
+      similarity: 1.0
+      year: 2003
+  - id: qian_murphy2011
+    canon_role: methods
+    kind: article
+    author_families:
+    - Qian
+    - Murphy
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:41+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Performance guarantees for individualized treatment rules
+    authors:
+    - Qian, Min
+    - Murphy, Susan A.
+    year: 2011
+    venue: The Annals of Statistics
+    doi: 10.1214/10-aos864
+    openalex_id: https://openalex.org/W2164985671
+    language: en
+    abstract: Because many illnesses show heterogeneous response to treatment, there is increasing interest
+      in individualizing treatment to patients [Arch. Gen. Psychiatry 66 (2009) 128–133]. An individualized
+      treatment rule is a decision rule that recommends treatment according to patient characteristics.
+      We consider the use of clinical trial data in the construction of an individualized treatment rule
+      leading to highest mean response. This is a difficult computational problem because the objective
+      function is the expectation of a weighted indicator function that is nonconcave in the parameters.
+      Furthermore, there are frequently many pretreatment variables that may or may not be useful in constructing
+      an optimal individualized treatment rule, yet cost and interpretability considerations imply that
+      only a few variables should be used by the individualized treatment rule. To address these challenges,
+      we consider estimation based on l1-penalized least squares. This approach is justified via a finite
+      sample upper bound on the difference between the mean response due to the estimated individualized
+      treatment rule and the mean response due to the optimal individualized treatment rule.
+    cited_by_count: 570
+    venue_record:
+      openalex_source_id: https://openalex.org/S119757635
+      source_name: The Annals of Statistics
+      is_core: true
+      h_index: 326
+      is_in_doaj: false
+      works_count: 6432
+      two_yr_mean_citedness: 3.780185758513932
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1214/10-aos864
+      title: Performance guarantees for individualized treatment rules
+      similarity: 1.0
+      year: 2011
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2164985671
+      similarity: 1.0
+      year: 2011
+  - id: zhao2012
+    canon_role: methods
+    kind: article
+    author_families:
+    - Zhao
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:41+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Estimating Individualized Treatment Rules Using Outcome Weighted Learning
+    authors:
+    - Zhao, Yingqi
+    - Zeng, Donglin
+    - Rush, A. John
+    - Kosorok, Michael R.
+    year: 2012
+    venue: Journal of the American Statistical Association
+    doi: 10.1080/01621459.2012.695674
+    openalex_id: https://openalex.org/W1994857208
+    language: en
+    abstract: There is increasing interest in discovering individualized treatment rules for patients
+      who have heterogeneous responses to treatment. In particular, one aims to find an optimal individualized
+      treatment rule which is a deterministic function of patient specific characteristics maximizing
+      expected clinical outcome. In this paper, we first show that estimating such an optimal treatment
+      rule is equivalent to a classification problem where each subject is weighted proportional to his
+      or her clinical outcome. We then propose an outcome weighted learning approach based on the support
+      vector machine framework. We show that the resulting estimator of the treatment rule is consistent.
+      We further obtain a finite sample bound for the difference between the expected outcome using the
+      estimated individualized treatment rule and that of the optimal treatment rule. The performance
+      of the proposed approach is demonstrated via simulation studies and an analysis of chronic depression
+      data.
+    cited_by_count: 740
+    venue_record:
+      openalex_source_id: https://openalex.org/S4394736638
+      source_name: Journal of the American Statistical Association
+      is_core: true
+      h_index: 634
+      is_in_doaj: false
+      works_count: 22148
+      two_yr_mean_citedness: 2.0815752461322083
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1080/01621459.2012.695674
+      title: Estimating Individualized Treatment Rules Using Outcome Weighted Learning
+      similarity: 1.0
+      year: 2012
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1994857208
+      similarity: 1.0
+      year: 2012
+  - id: kitagawa_tetenov2018
+    canon_role: methods
+    kind: article
+    author_families:
+    - Kitagawa
+    - Tetenov
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:42+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Who Should Be Treated? Empirical Welfare Maximization Methods for Treatment Choice
+    authors:
+    - Kitagawa, Toru
+    - Tetenov, Aleksey
+    year: 2018
+    venue: Econometrica
+    doi: 10.3982/ecta13288
+    openalex_id: https://openalex.org/W2793124255
+    language: en
+    abstract: 'One of the main objectives of empirical analysis of experiments and quasi-experiments is
+      to inform policy decisions that determine the allocation of treatments to individuals with different
+      observable covariates. We study the properties and implementation of the Empirical Welfare Maximization
+      (EWM) method, which estimates a treatment assignment policy by maximizing the sample analog of average
+      social welfare over a class of candidate treatment policies. The EWM approach is attractive in terms
+      of both statistical performance and practical implementation in realistic settings of policy design.
+      Common features of these settings include: (i) feasible treatment assignment rules are constrained
+      exogenously for ethical, legislative, or political reasons, (ii) a policy maker wants a simple treatment
+      assignment rule based on one or more eligibility scores in order to reduce the dimensionality of
+      individual observable characteristics, and/or (iii) the proportion of individuals who can receive
+      the treatment is a priori limited due to a budget or a capacity constraint. We show that when the
+      propensity score is known, the average social welfare attained by EWM rules converges at least at
+      n1/2 rate to the maximum obtainable welfare uniformly over a minimally constrained class of data
+      distributions, and this uniform convergence rate is minimax optimal. We examine how the uniform
+      convergence rate depends on the richness of the class of candidate decision rules, the distribution
+      of conditional treatment effects, and the lack of knowledge of the propensity score. We offer easily
+      implementable algorithms for computing the EWM rule and an application using experimental data from
+      the National JTPA Study.'
+    cited_by_count: 277
+    venue_record:
+      openalex_source_id: https://openalex.org/S95464858
+      source_name: Econometrica
+      is_core: true
+      h_index: 552
+      is_in_doaj: false
+      works_count: 7338
+      two_yr_mean_citedness: 8.341269841269842
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.3982/ecta13288
+      title: Who Should Be Treated? Empirical Welfare Maximization Methods for Treatment Choice
+      similarity: 1.0
+      year: 2018
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2793124255
+      similarity: 1.0
+      year: 2018
+  - id: athey_wager2021
+    canon_role: methods
+    kind: article
+    author_families:
+    - Athey
+    - Wager
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:43+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Policy Learning With Observational Data
+    authors:
+    - Athey, Susan
+    - Wager, Stefan
+    year: 2021
+    venue: Econometrica
+    doi: 10.3982/ecta15732
+    openalex_id: https://openalex.org/W3083006799
+    language: en
+    abstract: In many areas, practitioners seek to use observational data to learn a treatment assignment
+      policy that satisfies application‐specific constraints, such as budget, fairness, simplicity, or
+      other functional form constraints. For example, policies may be restricted to take the form of decision
+      trees based on a limited set of easily observable individual characteristics. We propose a new approach
+      to this problem motivated by the theory of semiparametrically efficient estimation. Our method can
+      be used to optimize either binary treatments or infinitesimal nudges to continuous treatments, and
+      can leverage observational data where causal effects are identified using a variety of strategies,
+      including selection on observables and instrumental variables. Given a doubly robust estimator of
+      the causal effect of assigning everyone to treatment, we develop an algorithm for choosing whom
+      to treat, and establish strong guarantees for the asymptotic utilitarian regret of the resulting
+      policy.
+    cited_by_count: 382
+    venue_record:
+      openalex_source_id: https://openalex.org/S95464858
+      source_name: Econometrica
+      is_core: true
+      h_index: 552
+      is_in_doaj: false
+      works_count: 7338
+      two_yr_mean_citedness: 8.341269841269842
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.3982/ecta15732
+      title: Policy Learning With Observational Data
+      similarity: 1.0
+      year: 2021
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W3083006799
+      similarity: 1.0
+      year: 2021
+  - id: wager_athey2018
+    canon_role: methods
+    kind: article
+    author_families:
+    - Wager
+    - Athey
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:44+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Estimation and Inference of Heterogeneous Treatment Effects using Random Forests
+    authors:
+    - Wager, Stefan
+    - Athey, Susan
+    year: 2018
+    venue: Journal of the American Statistical Association
+    doi: 10.1080/01621459.2017.1319839
+    openalex_id: https://openalex.org/W2208550830
+    language: en
+    abstract: Many scientific and engineering challenges—ranging from personalized medicine to customized
+      marketing recommendations—require an understanding of treatment effect heterogeneity. In this article,
+      we develop a nonparametric causal forest for estimating heterogeneous treatment effects that extends
+      Breiman’s widely used random forest algorithm. In the potential outcomes framework with unconfoundedness,
+      we show that causal forests are pointwise consistent for the true treatment effect and have an asymptotically
+      Gaussian and centered sampling distribution. We also discuss a practical method for constructing
+      asymptotic confidence intervals for the true treatment effect that are centered at the causal forest
+      estimates. Our theoretical results rely on a generic Gaussian theory for a large family of random
+      forest algorithms. To our knowledge, this is the first set of results that allows any type of random
+      forest, including classification and regression forests, to be used for provably valid statistical
+      inference. In experiments, we find causal forests to be substantially more powerful than classical
+      methods based on nearest-neighbor matching, especially in the presence of irrelevant covariates.
+    cited_by_count: 2914
+    venue_record:
+      openalex_source_id: https://openalex.org/S4394736638
+      source_name: Journal of the American Statistical Association
+      is_core: true
+      h_index: 634
+      is_in_doaj: false
+      works_count: 22148
+      two_yr_mean_citedness: 2.0815752461322083
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1080/01621459.2017.1319839
+      title: Estimation and Inference of Heterogeneous Treatment Effects using Random Forests
+      similarity: 1.0
+      year: 2018
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2208550830
+      similarity: 1.0
+      year: 2017
+- id: dropout_prediction
+  label: High-school dropout and early-warning prediction
+  role: topic
+  canon_source: PHASE1E_INSTRUCTIONS section 5.1
+  works:
+  - id: finn1989
+    canon_role: topic
+    kind: article
+    author_families:
+    - Finn
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:44+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Withdrawing from School
+    authors:
+    - Finn, Jeremy D.
+    year: 1989
+    venue: Review of Educational Research
+    doi: 10.2307/1170412
+    openalex_id: https://openalex.org/W2133166606
+    language: en
+    abstract: Research on dropping out of school has focused on characteristics of the individual or institution
+      that correlate with the dropout decision. Many of these characteristics are nonmanipulable, and
+      all are measured at one point in time, late in the youngster’s school career. This paper describes
+      two models for understanding dropping out as a developmental process that may begin in the earliest
+      grades. The frustration-self-esteem model has been used for years in the study of juvenile delinquency;
+      it identifies school failure as the starting point in a cycle that may culminate in the student’s
+      rejecting, or being rejected by, the school. The participation-identification model focuses on students’
+      “involvement in schooling,” with both behavioral and emotional components. According to this formulation,
+      the likelihood that a youngster will successfully complete 12 years of schooling is maximized if
+      he or she maintains multiple, expanding forms of participation in school-relevant activities. The
+      failure of a youngster to participate in school and class activities, or to develop a sense of identification
+      with school, may have significant deleterious consequences. The ability to manipulate modes of participation
+      poses promising avenues for further research as well as for intervention efforts.
+    cited_by_count: 2703
+    venue_record:
+      openalex_source_id: https://openalex.org/S92895470
+      source_name: Review of Educational Research
+      is_core: true
+      h_index: 317
+      is_in_doaj: false
+      works_count: 5253
+      two_yr_mean_citedness: 7.558282208588957
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.2307/1170412
+      title: Withdrawing from School
+      similarity: 1.0
+      year: 1989
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2133166606
+      similarity: 1.0
+      year: 1989
+  - id: bowers2013
+    canon_role: methods
+    kind: article
+    author_families:
+    - Bowers
+    - Sprott
+    - Taff
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:45+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Do We Know Who Will Drop Out?: A Review of the Predictors of Dropping out of High School:
+      Precision, Sensitivity, and Specificity'
+    authors:
+    - Bowers, Alex J.
+    - Sprott, Ryan
+    - Taff, Sherry A.
+    year: 2013
+    venue: The High School Journal
+    doi: 10.1353/hsj.2013.0000
+    openalex_id: https://openalex.org/W2171978454
+    language: en
+    abstract: The purpose of this study is to review the literature on the most accurate indicators of
+      students at risk of dropping out of high school. We used Relative Operating Characteristic (ROC)
+      analysis to compare the sensitivity and specificity of 110 dropout flags across 36 studies. Our
+      results indicate that 1) ROC analysis provides a means to compare the accuracy of different dropout
+      indicators, 2) the majority of dropout flags to date have high precision yet lack accuracy, 3) longitudinal
+      growth models provided the most accurate flags, while 4) the most accurate cross-sectional flags
+      examine low or failing grades. We provide recommendations for future policy and practice.
+    cited_by_count: 215
+    venue_record:
+      openalex_source_id: https://openalex.org/S172915243
+      source_name: The High School journal/The High school journal
+      is_core: true
+      h_index: 63
+      is_in_doaj: false
+      works_count: 1168
+      two_yr_mean_citedness: 0.3333333333333333
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1353/hsj.2013.0000
+      title: 'Do We Know Who Will Drop Out?: A Review of the Predictors of Dropping out of High School:
+        Precision, Sensitivity, and Specificity'
+      similarity: 1.0
+      year: 2013
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2171978454
+      similarity: 1.0
+      year: 2013
+  - id: balfanz2007
+    canon_role: topic
+    kind: article
+    author_families:
+    - Balfanz
+    - Herzog
+    - Mac Iver
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:46+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Preventing Student Disengagement and Keeping Students on the Graduation Path in Urban Middle-Grades
+      Schools: Early Identification and Effective Interventions'
+    authors:
+    - BALFANZ, ROBERT
+    - HERZOG, LIZA
+    - MAC IVER, DOUGLAS J.
+    year: 2007
+    venue: Educational Psychologist
+    doi: 10.1080/00461520701621079
+    openalex_id: https://openalex.org/W2073984073
+    language: en
+    abstract: This article considers the practical, conceptual, and empirical foundations of an early
+      identification and intervention system for middle-grades schools to combat student disengagement
+      and increase graduation rates in our nation's cities. Many students in urban schools become disengaged
+      at the start of the middle grades, which greatly reduces the odds that they will eventually graduate.
+      We use longitudinal analyses—following almost 13,000 students from 1996 until 2004—to demonstrate
+      how four predictive indicators reflecting poor attendance, misbehavior, and course failures in sixth
+      grade can be used to identify 60% of the students who will not graduate from high school. Fortunately,
+      by combining effective whole-school reforms with attendance, behavioral, and extra-help interventions,
+      graduation rates can be substantially increased.
+    cited_by_count: 804
+    venue_record:
+      openalex_source_id: https://openalex.org/S168863630
+      source_name: Educational Psychologist
+      is_core: true
+      h_index: 237
+      is_in_doaj: false
+      works_count: 1434
+      two_yr_mean_citedness: 9.345454545454546
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1080/00461520701621079
+      title: 'Preventing Student Disengagement and Keeping Students on the Graduation Path in Urban Middle-Grades
+        Schools: Early Identification and Effective Interventions'
+      similarity: 1.0
+      year: 2007
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2073984073
+      similarity: 1.0
+      year: 2007
+  - id: baker_hawn2022
+    canon_role: methods
+    kind: article
+    author_families:
+    - Baker
+    - Hawn
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:46+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Algorithmic Bias in Education
+    authors:
+    - Baker, Ryan S.
+    - Hawn, Aaron
+    year: 2022
+    venue: International Journal of Artificial Intelligence in Education
+    doi: 10.1007/s40593-021-00285-9
+    openalex_id: https://openalex.org/W3214911045
+    language: en
+    abstract: In this paper, we review algorithmic bias in education, discussing the causes of that bias
+      and reviewing the empirical literature on the specific ways that algorithmic bias is known to have
+      manifested in education. While other recent work has reviewed mathematical definitions of fairness
+      and expanded algorithmic approaches to reducing bias, our review focuses instead on solidifying
+      the current understanding of the concrete impacts of algorithmic bias in education—which groups
+      are known to be impacted and which stages and agents in the development and deployment of educational
+      algorithms are implicated. We discuss theoretical and formal perspectives on algorithmic bias, connect
+      those perspectives to the machine learning pipeline, and review metrics for assessing bias. Next,
+      we review the evidence around algorithmic bias in education, beginning with the most heavily-studied
+      categories of race/ethnicity, gender, and nationality, and moving to the available evidence of bias
+      for less-studied categories, such as socioeconomic status, disability, and military-connected status.
+      Acknowledging the gaps in what has been studied, we propose a framework for moving from unknown
+      bias to known bias and from fairness to equity. We discuss obstacles to addressing these challenges
+      and propose four areas of effort for mitigating and resolving the problems of algorithmic bias in
+      AIED systems and other educational technology.
+    cited_by_count: 995
+    venue_record:
+      openalex_source_id: https://openalex.org/S171267539
+      source_name: International Journal of Artificial Intelligence in Education
+      is_core: true
+      h_index: 89
+      is_in_doaj: false
+      works_count: 737
+      two_yr_mean_citedness: 16.822085889570552
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/s40593-021-00285-9
+      title: Algorithmic Bias in Education
+      similarity: 1.0
+      year: 2022
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W3214911045
+      similarity: 1.0
+      year: 2021
+  - id: gardner2019
+    canon_role: methods
+    kind: article
+    author_families:
+    - Gardner
+    - Brooks
+    - Baker
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:48+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Evaluating the Fairness of Predictive Student Models Through Slicing Analysis
+    authors:
+    - Gardner, Josh
+    - Brooks, Christopher
+    - Baker, Ryan
+    year: 2019
+    venue: Proceedings of the 9th International Conference on Learning Analytics &amp; Knowledge
+    doi: 10.1145/3303772.3303791
+    openalex_id: https://openalex.org/W2915273119
+    language: en
+    abstract: Predictive modeling has been a core area of learning analytics research over the past decade,
+      with such models currently deployed in a variety of educational contexts from MOOCs to K-12. However,
+      analyses of the differential effectiveness of these models across demographic, identity, or other
+      groups has been scarce. In this paper, we present a method for evaluating unfairness in predictive
+      student models. We define this in terms of differential accuracy between subgroups, and measure
+      it using a new metric we term the Absolute Between-ROC Area (ABROCA). We demonstrate the proposed
+      method through a gender-based "slicing analysis" using five different models replicated from other
+      works and a dataset of 44 unique MOOCs and over four million learners. Our results demonstrate (1)
+      significant differences in model fairness according to (a) statistical algorithm and (b) feature
+      set used; (2) that the gender imbalance ratio, curricular area, and specific course used for a model
+      all display significant association with the value of the ABROCA statistic; and (3) that there is
+      not evidence of a strict tradeoff between performance and fairness. This work provides a framework
+      for quantifying and understanding how predictive models might inadvertently privilege, or disparately
+      impact, different student subgroups. Furthermore, our results suggest that learning analytics researchers
+      and practitioners can use slicing analysis to improve model fairness without necessarily sacrificing
+      performance.1
+    cited_by_count: 193
+    venue_record:
+      openalex_source_id: https://openalex.org/S7407086742
+      source_name: International Conference on Learning Analytics and Knowledge (LAK)
+      is_core: false
+      h_index: 81
+      is_in_doaj: false
+      works_count: 1217
+      two_yr_mean_citedness: 7.847682119205298
+      source_type: conference
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1145/3303772.3303791
+      title: Evaluating the Fairness of Predictive Student Models Through Slicing Analysis
+      similarity: 1.0
+      year: 2019
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2915273119
+      similarity: 1.0
+      year: 2019
+  - id: delong1988
+    canon_role: methods
+    kind: article
+    author_families:
+    - DeLong
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:49+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Comparing the Areas under Two or More Correlated Receiver Operating Characteristic Curves:
+      A Nonparametric Approach'
+    authors:
+    - DeLong, Elizabeth R.
+    - DeLong, David M.
+    - Clarke-Pearson, Daniel L.
+    year: 1988
+    venue: Biometrics
+    doi: 10.2307/2531595
+    openalex_id: https://openalex.org/W2328176404
+    language: en
+    abstract: Methods of evaluating and comparing the performance of diagnostic tests are of increasing
+      importance as new tests are developed and marketed. When a test is based on an observed variable
+      that lies on a continuous or graded scale, an assessment of the overall value of the test can be
+      made through the use of a receiver operating characteristic (ROC) curve. The curve is constructed
+      by varying the cutpoint used to determine which values of the observed variable will be considered
+      abnormal and then plotting the resulting sensitivities against the corresponding false positive
+      rates. When two or more empirical curves are constructed based on tests performed on the same individuals,
+      statistical analysis on differences between curves must take into account the correlated nature
+      of the data. This paper presents a nonparametric approach to the analysis of areas under correlated
+      ROC curves, by using the theory on generalized U-statistics to generate an estimated covariance
+      matrix.
+    cited_by_count: 22669
+    venue_record:
+      openalex_source_id: https://openalex.org/S8265502
+      source_name: Biometrics
+      is_core: true
+      h_index: 405
+      is_in_doaj: false
+      works_count: 11169
+      two_yr_mean_citedness: 1.5638297872340425
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.2307/2531595
+      title: 'Comparing the Areas under Two or More Correlated Receiver Operating Characteristic Curves:
+        A Nonparametric Approach'
+      similarity: 1.0
+      year: 1988
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2328176404
+      similarity: 1.0
+      year: 1988
+  - id: van_calster2019
+    canon_role: methods
+    kind: article
+    author_families:
+    - Van Calster
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:50+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'Calibration: the Achilles heel of predictive analytics'
+    authors:
+    - On behalf of Topic Group ‘Evaluating diagnostic tests and prediction models’ of the STRATOS initiative
+    - Van Calster, Ben
+    - McLernon, David J.
+    - van Smeden, Maarten
+    - Wynants, Laure
+    - Steyerberg, Ewout W.
+    year: 2019
+    venue: BMC Medicine
+    doi: 10.1186/s12916-019-1466-7
+    openalex_id: https://openalex.org/W2996480032
+    language: en
+    abstract: Abstract Background The assessment of calibration performance of risk prediction models
+      based on regression or more flexible machine learning algorithms receives little attention. Main
+      text Herein, we argue that this needs to change immediately because poorly calibrated algorithms
+      can be misleading and potentially harmful for clinical decision-making. We summarize how to avoid
+      poor calibration at algorithm development and how to assess calibration at algorithm validation,
+      emphasizing balance between model complexity and the available sample size. At external validation,
+      calibration curves require sufficiently large samples. Algorithm updating should be considered for
+      appropriate support of clinical practice. Conclusion Efforts are required to avoid poor calibration
+      when developing prediction models, to evaluate calibration when validating models, and to update
+      models when indicated. The ultimate aim is to optimize the utility of predictive analytics for shared
+      decision-making and patient counseling.
+    cited_by_count: 2677
+    venue_record:
+      openalex_source_id: https://openalex.org/S135560524
+      source_name: BMC Medicine
+      is_core: true
+      h_index: 259
+      is_in_doaj: true
+      works_count: 6281
+      two_yr_mean_citedness: 7.907937999060592
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1186/s12916-019-1466-7
+      title: 'Calibration: the Achilles heel of predictive analytics'
+      similarity: 1.0
+      year: 2019
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2996480032
+      similarity: 1.0
+      year: 2019
+  - id: steyerberg2019
+    canon_role: methods
+    kind: book
+    author_families:
+    - Steyerberg
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:50+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Clinical Prediction Models
+    authors:
+    - Steyerberg, Ewout W.
+    year: 2019
+    venue: Statistics for Biology and Health
+    doi: 10.1007/978-3-030-16399-0
+    openalex_id: https://openalex.org/W2297716127
+    language: en
+    abstract: ''
+    cited_by_count: 3287
+    venue_record:
+      openalex_source_id: https://openalex.org/S4210186945
+      source_name: Statistics for biology and health
+      is_core: false
+      h_index: 43
+      is_in_doaj: false
+      works_count: 464
+      two_yr_mean_citedness: 0.07407407407407407
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/978-3-030-16399-0
+      title: Clinical Prediction Models
+      similarity: 1.0
+      year: 2019
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2297716127
+      similarity: 1.0
+      year: 2019
+  - id: collins2024
+    canon_role: methods
+    kind: article
+    author_families:
+    - Collins
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:51+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: 'TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression
+      or machine learning methods'
+    authors:
+    - Collins, Gary S
+    - Moons, Karel G M
+    - Dhiman, Paula
+    - Riley, Richard D
+    - Beam, Andrew L
+    - Van Calster, Ben
+    - Ghassemi, Marzyeh
+    - Liu, Xiaoxuan
+    - Reitsma, Johannes B
+    - van Smeden, Maarten
+    - Boulesteix, Anne-Laure
+    - Camaradou, Jennifer Catherine
+    - Celi, Leo Anthony
+    - Denaxas, Spiros
+    - Denniston, Alastair K
+    - Glocker, Ben
+    - Golub, Robert M
+    - Harvey, Hugh
+    - Heinze, Georg
+    - Hoffman, Michael M
+    - Kengne, André Pascal
+    - Lam, Emily
+    - Lee, Naomi
+    - Loder, Elizabeth W
+    - Maier-Hein, Lena
+    - Mateen, Bilal A
+    - McCradden, Melissa D
+    - Oakden-Rayner, Lauren
+    - Ordish, Johan
+    - Parnell, Richard
+    - Rose, Sherri
+    - Singh, Karandeep
+    - Wynants, Laure
+    - Logullo, Patricia
+    year: 2024
+    venue: BMJ
+    doi: 10.1136/bmj-2023-078378
+    openalex_id: https://openalex.org/W4394857110
+    language: en
+    abstract: The TRIPOD (Transparent Reporting of a multivariable prediction model for Individual Prognosis
+      Or Diagnosis) statement was published in 2015 to provide the minimum reporting recommendations for
+      studies developing or evaluating the performance of a prediction model. Methodological advances
+      in the field of prediction have since included the widespread use of artificial intelligence (AI)
+      powered by machine learning methods to develop prediction models. An update to the TRIPOD statement
+      is thus needed. TRIPOD+AI provides harmonised guidance for reporting prediction model studies, irrespective
+      of whether regression modelling or machine learning methods have been used. The new checklist supersedes
+      the TRIPOD 2015 checklist, which should no longer be used. This article describes the development
+      of TRIPOD+AI and presents the expanded 27 item checklist with more detailed explanation of each
+      reporting recommendation, and the TRIPOD+AI for Abstracts checklist. TRIPOD+AI aims to promote the
+      complete, accurate, and transparent reporting of studies that develop a prediction model or evaluate
+      its performance. Complete reporting will facilitate study appraisal, model evaluation, and model
+      implementation.
+    cited_by_count: 4718
+    venue_record:
+      openalex_source_id: https://openalex.org/S4393917726
+      source_name: BMJ
+      is_core: true
+      h_index: 413
+      is_in_doaj: false
+      works_count: 64624
+      two_yr_mean_citedness: 4.97608799617408
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1136/bmj-2023-078378
+      title: 'TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use
+        regression or machine learning methods'
+      similarity: 1.0
+      year: 2024
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W4394857110
+      similarity: 1.0
+      year: 2024
+  - id: rumberger2011
+    canon_role: topic
+    kind: book
+    author_families:
+    - Rumberger
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:51+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Dropping Out
+    authors:
+    - Rumberger, Russell W.
+    year: 2011
+    venue: Harvard University Press
+    doi: 10.4159/harvard.9780674063167
+    openalex_id: https://openalex.org/W4205322987
+    language: en
+    abstract: 'The vast majority of kids in the developed world finish high school—but not in the United
+      States. More than a million kids drop out every year, around 7,000 a day, and the numbers are rising.
+      Dropping Out offers a comprehensive overview by one of the country’s leading experts, and provides
+      answers to fundamental questions: Who drops out, and why? What happens to them when they do? How
+      can we prevent at-risk kids from short-circuiting their futures? Students start disengaging long
+      before they get to high school, and the consequences are severe—not just for individuals but for
+      the larger society and economy. Dropouts never catch up with high school graduates on any measure.
+      They are less likely to find work at all, and more likely to live in poverty, commit crimes, and
+      suffer health problems. Even life expectancy for dropouts is shorter by seven years than for those
+      who earn a diploma. Rumberger advocates targeting the most vulnerable students as far back as the
+      early elementary grades. And he levels sharp criticism at the conventional definition of success
+      as readiness for college. He argues that high schools must offer all students what they need to
+      succeed in the workplace and independent adult life. A more flexible and practical definition of
+      achievement—one in which a high school education does not simply qualify you for more school—can
+      make school make sense to young people. And maybe keep them there.'
+    cited_by_count: 447
+    venue_record:
+      openalex_source_id: https://openalex.org/S4306463363
+      source_name: Harvard University Press eBooks
+      is_core: false
+      h_index: 421
+      is_in_doaj: false
+      works_count: 155059
+      two_yr_mean_citedness: 0.15872529492875748
+      source_type: ebook platform
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.4159/harvard.9780674063167
+      title: Dropping Out
+      similarity: 1.0
+      year: 2011
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W4205322987
+      similarity: 1.0
+      year: 2011
+  - id: knowles2015
+    canon_role: topic
+    kind: article
+    author_families:
+    - Knowles
+    openalex_id: https://openalex.org/W6949946396
+    title: 'Of Needles and Haystacks: Building an Accurate Statewide Dropout Early Warning System in Wisconsin'
+    year: 2015
+    venue: Journal of Educational Data Mining
+    verification:
+      status: verified
+      sources:
+      - openalex_id
+      checked_at: '2026-11-03T13:36:08+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: openalex_id
+        evidence_url: https://openalex.org/W6949946396
+        title: 'Of Needles and Haystacks: Building an Accurate Statewide Dropout Early Warning System
+          in Wisconsin'
+        similarity: 1.0
+        containment: 1.0
+        isbn: ''
+        openalex_id: https://openalex.org/W6949946396
+      verified_by: openalex_id
+      evidence_url: https://openalex.org/W6949946396
+    authors:
+    - Knowles, Jared E.
+    doi: 10.5281/zenodo.3554725
+    isbn: ''
+    language: en
+    abstract: ''
+    cited_by_count: null
+    venue_record:
+      openalex_source_id: https://openalex.org/S7407065558
+      source_name: Journal of Educational Data Mining
+      is_core: false
+      h_index: 30
+      is_in_doaj: false
+      works_count: 202
+      two_yr_mean_citedness: 1.0
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: no_match
+      candidates: 8
+    - source: openalex_search
+      status: no_match
+    - source: openalex_id
+      status: ok
+      openalex_id: https://openalex.org/W6949946396
+      title: 'Of Needles and Haystacks: Building an Accurate Statewide Dropout Early Warning System in
+        Wisconsin'
+      similarity: 1.0
+      containment: 1.0
+      authors:
+        seed_family: knowles
+        candidate_families:
+        - knowles
+        matched: true
+      evidence_url: https://openalex.org/W6949946396
+  - id: rumberger1987
+    canon_role: topic
+    kind: article
+    author_families:
+    - Rumberger
+    title: 'High School Dropouts: A Review of Issues and Evidence'
+    year: 1987
+    venue: Review of Educational Research
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:47+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.3102/00346543057002101
+        title: 'High School Dropouts: A Review of Issues and Evidence'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2145946706
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.3102/00346543057002101
+    authors:
+    - Rumberger, Russell W.
+    doi: 10.3102/00346543057002101
+    openalex_id: https://openalex.org/W2145946706
+    isbn: ''
+    language: en
+    abstract: The problem of high school dropouts has generated increased interest among researchers,
+      policymakers, and educators in recent years. This paper examines the many issues involved in trying
+      to understand and solve this complex social and educational problem. The issues are grouped into
+      four areas covering the incidence, causes, consequences, and solutions to the problem. Within each
+      area, the discussion identifies the important issues involved, the current state of research on
+      the issues, and considerations for future research.
+    cited_by_count: 1031
+    venue_record:
+      openalex_source_id: https://openalex.org/S92895470
+      source_name: Review of Educational Research
+      is_core: true
+      h_index: 317
+      is_in_doaj: false
+      works_count: 5253
+      two_yr_mean_citedness: 7.601226993865031
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.3102/00346543057002101
+      title: 'High School Dropouts: A Review of Issues and Evidence'
+      similarity: 1.0
+      year: 1987
+      evidence_url: https://doi.org/10.3102/00346543057002101
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2145946706
+      similarity: 1.0
+      year: 1987
+  - id: alexander_entwisle_horsey1997
+    canon_role: topic
+    kind: article
+    author_families:
+    - Alexander
+    - Entwisle
+    title: 'From First Grade Forward: Early Foundations of High School Dropout'
+    year: 1997
+    venue: Sociology of Education
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:48+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.2307/2673158
+        title: 'From First Grade Forward: Early Foundations of High School Dropout'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2022451761
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.2307/2673158
+    authors:
+    - Alexander, Karl L.
+    - Entwisle, Doris R.
+    - Horsey, Carrie S.
+    doi: 10.2307/2673158
+    openalex_id: https://openalex.org/W2022451761
+    isbn: ''
+    language: en
+    abstract: In tracking the educational progress of a sample of Baltimore school-children from entrance
+      into first grade in fall 1982 through early spring 1996, the authors examined the children's personal
+      qualities, first-grade experiences and family circumstances as precursors to high school dropout.
+      Logistic regression analyses were used to identify predictors of dropout involving family context
+      measures (stressful family changes, parents' attitudes and parents' socialization practices), children's
+      personal resources (attitudes and behaviors) and school experiences (test scores, marks and track
+      placements). These various measures were found to influence dropout independently of sociodemographic
+      factors and account for much of the difference in the odds of dropout associated with family socioeconomic
+      status, gender, family type and other risk factors. The authors take a life-course perspective on
+      dropout, viewing it as the culmination of a long-term process of academic disengagement
+    cited_by_count: 1036
+    venue_record:
+      openalex_source_id: https://openalex.org/S36718530
+      source_name: Sociology of Education
+      is_core: true
+      h_index: 194
+      is_in_doaj: false
+      works_count: 1548
+      two_yr_mean_citedness: 2.8
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.2307/2673158
+      title: 'From First Grade Forward: Early Foundations of High School Dropout'
+      similarity: 1.0
+      year: 1997
+      evidence_url: https://doi.org/10.2307/2673158
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2022451761
+      similarity: 1.0
+      year: 1997
+  - id: rumberger_larson1998
+    canon_role: topic
+    kind: article
+    author_families:
+    - Rumberger
+    - Larson
+    title: Student Mobility and the Increased Risk of High School Dropout
+    year: 1998
+    venue: American Journal of Education
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:49+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.1086/444201
+        title: Student Mobility and the Increased Risk of High School Dropout
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2080058845
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.1086/444201
+    authors:
+    - Rumberger, Russell W.
+    - Larson, Katherine A.
+    doi: 10.1086/444201
+    openalex_id: https://openalex.org/W2080058845
+    isbn: ''
+    language: en
+    abstract: A variety of evidence suggests that students in the United States change schools frequently.
+      But there has been relatively little research that examines the educational consequences of student
+      mobility. This study examined the incidence of student mobility between the eighth and twelfth grades
+      and its effect on high school completion using the National Educational Longitudinal Survey third
+      follow-up data. Three models were tested on two groups of students. For eighth-grade students in
+      1988, we predicted (1) whether students changed schools or dropped out between the eighth and twelfth
+      grades and (2) high school completion status two years after twelfth grade. For twelfth-grade students
+      in 1992 we predicted high school completion status two years after twelfth grade. The models were
+      developed from a conceptual framework based on theories of dropping out, postsecondary institutional
+      departure, and student transfer adjustment that suggest school mobility may represent a less severe
+      form of educational disengagement similar to dropping out. The results generally support this idea.
+      That is, measures of social and academic engagement, such as low grades, misbehavior, and high absenteeism,
+      predicted both whether students changed schools or dropped out. The results further indicate that,
+      controlling for other predictors, students who made even one nonpromotional school change between
+      the eighth and twelfth grades were twice as likely to not complete high school as students who did
+      not change schools. Together, the findings suggest that student mobility is both a symptom of disengagement
+      and an important risk factor for high school dropout.
+    cited_by_count: 692
+    venue_record:
+      openalex_source_id: https://openalex.org/S37813251
+      source_name: American Journal of Education
+      is_core: true
+      h_index: 113
+      is_in_doaj: false
+      works_count: 1889
+      two_yr_mean_citedness: 2.0
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.1086/444201
+      title: Student Mobility and the Increased Risk of High School Dropout
+      similarity: 1.0
+      year: 1998
+      evidence_url: https://doi.org/10.1086/444201
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2080058845
+      similarity: 1.0
+      year: 1998
+  - id: rumberger_thomas2000
+    canon_role: topic
+    kind: article
+    author_families:
+    - Rumberger
+    - Thomas
+    title: The Distribution of Dropout and Turnover Rates among Urban and Suburban High Schools
+    year: 2000
+    venue: Sociology of Education
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:49+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.2307/2673198
+        title: The Distribution of Dropout and Turnover Rates among Urban and Suburban High Schools
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2041394251
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.2307/2673198
+    authors:
+    - Rumberger, Russell W.
+    - Thomas, Scott L.
+    doi: 10.2307/2673198
+    openalex_id: https://openalex.org/W2041394251
+    isbn: ''
+    language: en
+    abstract: Although school dropout remains an important policy issue and has generated considerable
+      research, little of this research has examined dropout as a measure of school performance. Even
+      less attention has been paid to student turnover, another, related measure of how well schools are
+      keeping students enrolled. This study examined the distributions of both dropout and turnover rates
+      among a large sample of U.S. high schools and tested a series of models to explain these differences,
+      using data from the NELS High School Effectiveness Study and non linear multilevel modeling. The
+      results revealed substantial variability in school dropout and turnover rates among the high schools.
+      Moreover, consistent with other work in this area, much of the variation in school dropout and turnover
+      rates could be attributed to differences in the background characteristics of the students. Yet
+      student composition, school resources, and school processes-factors that policy makers and educators
+      control-also influenced dropout and turnover rates
+    cited_by_count: 453
+    venue_record:
+      openalex_source_id: https://openalex.org/S36718530
+      source_name: Sociology of Education
+      is_core: true
+      h_index: 194
+      is_in_doaj: false
+      works_count: 1548
+      two_yr_mean_citedness: 2.8
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.2307/2673198
+      title: The Distribution of Dropout and Turnover Rates among Urban and Suburban High Schools
+      similarity: 1.0
+      year: 2000
+      evidence_url: https://doi.org/10.2307/2673198
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2041394251
+      similarity: 1.0
+      year: 2000
+  - id: jimerson_egeland_sroufe_carlson2000
+    canon_role: topic
+    kind: article
+    author_families:
+    - Jimerson
+    title: A Prospective Longitudinal Study of High School Dropouts Examining Multiple Predictors Across
+      Development
+    year: 2000
+    venue: Journal of School Psychology
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:50+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.1016/s0022-4405(00)00051-0
+        title: A Prospective Longitudinal Study of High School Dropouts Examining Multiple Predictors
+          Across Development
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W1983582269
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.1016/s0022-4405(00)00051-0
+    authors:
+    - Jimerson, Shane
+    - Egeland, Byron
+    - Sroufe, L.Alan
+    - Carlson, Betty
+    doi: 10.1016/s0022-4405(00)00051-0
+    openalex_id: https://openalex.org/W1983582269
+    isbn: ''
+    language: en
+    abstract: ''
+    cited_by_count: 556
+    venue_record:
+      openalex_source_id: https://openalex.org/S69627091
+      source_name: Journal of School Psychology
+      is_core: true
+      h_index: 167
+      is_in_doaj: false
+      works_count: 3593
+      two_yr_mean_citedness: 4.605150214592275
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.1016/s0022-4405(00)00051-0
+      title: A Prospective Longitudinal Study of High School Dropouts Examining Multiple Predictors Across
+        Development
+      similarity: 1.0
+      year: 2000
+      evidence_url: https://doi.org/10.1016/s0022-4405(00)00051-0
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1983582269
+      similarity: 1.0
+      year: 2000
+  - id: alexander_entwisle_kabbani2001
+    canon_role: topic
+    kind: article
+    author_families:
+    - Alexander
+    - Entwisle
+    title: 'The Dropout Process in Life Course Perspective: Early Risk Factors at Home and School'
+    year: 2001
+    venue: 'Teachers College Record: The Voice of Scholarship in Education'
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:51+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.1111/0161-4681.00134
+        title: 'The Dropout Process in Life Course Perspective: Early Risk Factors at Home and School'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2024985862
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.1111/0161-4681.00134
+    authors:
+    - Alexander, Karl L.
+    - Entwisle, Doris R.
+    - Kabbani, Nader S.
+    doi: 10.1111/0161-4681.00134
+    openalex_id: https://openalex.org/W2024985862
+    isbn: ''
+    language: en
+    abstract: 'From a life course perspective, high school dropout culminates a long-term process of disengagement
+      from school. The present paper uses data from a representative panel of Baltimore school children
+      to describe this unfolding process. Over 40% of the study group left school at some point without
+      a degree, but this high overall rate of dropout masks large differences across sociodemographic
+      lines as well as differences involving academic, parental, and personal resources. A sociodemographic
+      profile of dropout for the study group shows how dropout rates vary across different configurations
+      of background risk factors including family socioeconomic status (SES), family type, and family
+      stress level. Dropout risk factors and resources in support of children''s schooling then are examined
+      at four schooling benchmarks: the 1st grade, the rest of elementary school (years 2–5), the middle
+      school (years 6–8), and year 9 (the 1st year of high school for those promoted each year). Academic,
+      parental, and personal resources condition dropout prospects at each time point, with resources
+      measured early in children''s schooling forecasting dropout almost as well as those from later in
+      children''s schooling. Additionally, evidence is presented that resources add on to one another
+      in moderating dropout risk, including risk associated with family SES. These patterns are discussed
+      in terms of a life course view of the dropout process.'
+    cited_by_count: 683
+    venue_record:
+      openalex_source_id: https://openalex.org/S74847328
+      source_name: Teachers College Record The Voice of Scholarship in Education
+      is_core: true
+      h_index: 186
+      is_in_doaj: false
+      works_count: 14903
+      two_yr_mean_citedness: 1.7894736842105263
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.1111/0161-4681.00134
+      title: 'The Dropout Process in Life Course Perspective: Early Risk Factors at Home and School'
+      similarity: 1.0
+      year: 2001
+      evidence_url: https://doi.org/10.1111/0161-4681.00134
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2024985862
+      similarity: 1.0
+      year: 2001
+  - id: lee_burkam2003
+    canon_role: topic
+    kind: article
+    author_families:
+    - Lee
+    - Burkam
+    title: 'Dropping Out of High School: The Role of School Organization and                Structure'
+    year: 2003
+    venue: American Educational Research Journal
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:52+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.3102/00028312040002353
+        title: 'Dropping Out of High School: The Role of School Organization and                Structure'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2123273115
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.3102/00028312040002353
+    authors:
+    - Lee, Valerie E.
+    - Burkam, David T.
+    doi: 10.3102/00028312040002353
+    openalex_id: https://openalex.org/W2123273115
+    isbn: ''
+    language: en
+    abstract: In this study, we explore how high schools, through their structures and organization, may
+      influence students’ decisions to stay in school or drop out. Traditional explanations for dropout
+      behavior have focused on students’ social background and academic behaviors. What high schools might
+      do to push out or hold students has received less empirical scrutiny. Using a sample of 3,840 students
+      in 190 urban and suburban high schools from the High School Effectiveness Supplement of the National
+      Educational Longitudinal Study of 1988, we apply multilevel methods to explore schools’ influence
+      on dropping out, taking into account students’ academic and social background. Our findings center
+      on schools’ curriculum, size, and social relations. In schools that offer mainly academic courses
+      and few nonacademic courses, students are less likely to drop out. Similarly, students in schools
+      enrolling fewer than 1,500 students more often stay in school. Most important, students are less
+      likely to drop out of high schools where relationships between teachers and students are positive.
+      The impact of positive relations, however, is contingent on the organizational and structural characteristics
+      of high schools.
+    cited_by_count: 738
+    venue_record:
+      openalex_source_id: https://openalex.org/S185455288
+      source_name: American Educational Research Journal
+      is_core: true
+      h_index: 268
+      is_in_doaj: false
+      works_count: 3108
+      two_yr_mean_citedness: 5.0078125
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.3102/00028312040002353
+      title: 'Dropping Out of High School: The Role of School Organization and                Structure'
+      similarity: 1.0
+      year: 2003
+      evidence_url: https://doi.org/10.3102/00028312040002353
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2123273115
+      similarity: 1.0
+      year: 2003
+  - id: christle_jolivette_nelson2007
+    canon_role: topic
+    kind: article
+    author_families:
+    - Christle
+    - Jolivette
+    - Nelson
+    title: School Characteristics Related to High School Dropout Rates
+    year: 2007
+    venue: Remedial and Special Education
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:52+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.1177/07419325070280060201
+        title: School Characteristics Related to High School Dropout Rates
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2116092796
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.1177/07419325070280060201
+    authors:
+    - Christle, Christine A.
+    - Jolivette, Kristine
+    - Nelson, C. Michael
+    doi: 10.1177/07419325070280060201
+    openalex_id: https://openalex.org/W2116092796
+    isbn: ''
+    language: en
+    abstract: A B S T R A C T Dropping out of high school culminates a long-term process of disengagement
+      from school and has profound social and economic consequences for students, their families, and
+      their communities. Students who drop out of high school are more likely to be unemployed, to earn
+      less than those who graduate, to be on public assistance, and to end up in prison. The present study
+      examined dropout rates in Kentucky high schools ( N = 196), using both quantitative and qualitative
+      procedures. Pearson product-moment correlation coefficients were computed to identify those school-level
+      variables that showed strong relationships to dropout rates. A sample of 20 schools with the highest
+      dropout rates was compared to a sample of 20 schools with the lowest dropout rates using a multivariate
+      analysis of variance. Furthermore, 4 schools from each group were selected as case examples. Information
+      gathered from administrator surveys, staff interviews, and on-site observations provided detailed
+      descriptions of the characteristics of schools with high and low dropout rates. The findings of
+      this study demonstrated that a number of school variables are differentially related to dropout
+      rate. Implications of these findings for school reform are discussed.
+    cited_by_count: 389
+    venue_record:
+      openalex_source_id: https://openalex.org/S193250556
+      source_name: Remedial and Special Education
+      is_core: true
+      h_index: 128
+      is_in_doaj: false
+      works_count: 1950
+      two_yr_mean_citedness: 3.1531531531531534
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.1177/07419325070280060201
+      title: School Characteristics Related to High School Dropout Rates
+      similarity: 1.0
+      year: 2007
+      evidence_url: https://doi.org/10.1177/07419325070280060201
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2116092796
+      similarity: 1.0
+      year: 2007
+  - id: bowers_sprott2012
+    canon_role: topic
+    kind: article
+    author_families:
+    - Bowers
+    - Sprott
+    title: 'Examining the Multiple Trajectories Associated with Dropping Out of High School: A Growth
+      Mixture Model Analysis'
+    year: 2012
+    venue: The Journal of Educational Research
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:41:55+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.1080/00220671.2011.552075
+        title: 'Examining the Multiple Trajectories Associated with Dropping Out of High School: A Growth
+          Mixture Model Analysis'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2016493493
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.1080/00220671.2011.552075
+    authors:
+    - Bowers, Alex J.
+    - Sprott, Ryan
+    doi: 10.1080/00220671.2011.552075
+    openalex_id: https://openalex.org/W2016493493
+    isbn: ''
+    language: en
+    abstract: Historically, students who fail to graduate from secondary school are considered as a single
+      category of school dropouts. However, emerging literature indicates that there may be multiple subgroups
+      of high school dropouts, termed a dropout typology. The authors’ purpose was to assess the extent
+      to which a typology of dropouts was present in a large national dataset and to estimate the influence
+      of the known covariates of dropping out on each of the subgroups. A growth mixture model was estimated
+      using the Education Longitudinal Study 2002 (National Center for Education Statistics, n.d.) dataset
+      and noncumulative grade point average during the first 3 semesters of high school. The model identified
+      2 main subgroups associated with dropping out, which accounted for 24.6% of the sample but contained
+      91.8% of the dropouts.
+    cited_by_count: 112
+    venue_record:
+      openalex_source_id: https://openalex.org/S54795217
+      source_name: The Journal of Educational Research
+      is_core: true
+      h_index: 158
+      is_in_doaj: false
+      works_count: 9325
+      two_yr_mean_citedness: 2.208
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.1080/00220671.2011.552075
+      title: 'Examining the Multiple Trajectories Associated with Dropping Out of High School: A Growth
+        Mixture Model Analysis'
+      similarity: 1.0
+      year: 2012
+      evidence_url: https://doi.org/10.1080/00220671.2011.552075
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2016493493
+      similarity: 1.0
+      year: 2012
+  - id: neild_stoner_eby_furstenberg2008
+    canon_role: topic
+    kind: article
+    author_families:
+    - Neild
+    openalex_id: https://openalex.org/W2029209771
+    title: 'Connecting Entrance and Departure: The Transition to Ninth Grade and High School Dropout'
+    year: 2008
+    venue: Education and Urban Society
+    verification:
+      status: verified
+      sources:
+      - openalex_id
+      checked_at: '2026-11-03T13:44:18+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: openalex_id
+        evidence_url: https://openalex.org/W2029209771
+        title: Connecting Entrance and Departure
+        similarity: 0.333
+        containment: 1.0
+        isbn: ''
+        openalex_id: https://openalex.org/W2029209771
+      verified_by: openalex_id
+      evidence_url: https://openalex.org/W2029209771
+    authors:
+    - Neild, Ruth Curran
+    - Stoner-Eby, Scott
+    - Furstenberg, Frank F.
+    doi: 10.1177/0013124508316438
+    isbn: ''
+    language: en
+    abstract: ''
+    cited_by_count: null
+    venue_record:
+      openalex_source_id: https://openalex.org/S205613922
+      source_name: Education and Urban Society
+      is_core: true
+      h_index: 82
+      is_in_doaj: false
+      works_count: 2162
+      two_yr_mean_citedness: 2.161290322580645
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: mismatch
+      doi: 10.1177/0013124508316438
+    - source: crossref_search
+      status: no_match
+      candidates: 8
+    - source: openalex_id
+      status: mismatch
+      openalex_id: https://openalex.org/W2029209771
+    - source: openalex_search
+      status: no_match
+    - source: openalex_id
+      status: ok
+      openalex_id: https://openalex.org/W2029209771
+      title: Connecting Entrance and Departure
+      similarity: 0.333
+      containment: 1.0
+      authors:
+        seed_family: neild
+        candidate_families:
+        - neild
+        - stoner eby
+        - furstenberg
+        matched: true
+      evidence_url: https://openalex.org/W2029209771
+  - id: rumberger_palardy2005
+    canon_role: topic
+    kind: article
+    author_families:
+    - Rumberger
+    - Palardy
+    title: Test Scores, Dropout Rates, and Transfer Rates as Alternative Indicators                of
+      High School Performance
+    year: 2005
+    venue: American Educational Research Journal
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:44:18+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.3102/00028312042001003
+        title: Test Scores, Dropout Rates, and Transfer Rates as Alternative Indicators                of
+          High School Performance
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W1989155212
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.3102/00028312042001003
+    authors:
+    - Rumberger, Russell W.
+    - Palardy, Gregory J.
+    doi: 10.3102/00028312042001003
+    openalex_id: https://openalex.org/W1989155212
+    isbn: ''
+    language: en
+    abstract: 'This study investigated the relationships among several different indicators of high school
+      performance: test scores, dropout rates, transfer rates, and attrition rates. Hierarchical linear
+      models were used to analyze panel data from a sample of 14,199 students who took part in the National
+      Education Longitudinal Survey of 1988. The results generally support the notion of an alternative
+      as opposed to a common view of school effectiveness: Schools that are effective in promoting student
+      learning (growth in achievement) are not necessarily effective in reducing dropout or transfer rates.
+      In fact, after control for student inputs, high schools exhibit relatively little variability in
+      dropout rates but considerable variation in transfer rates. In addition, characteristics of schools
+      that contributed to performance in one area often did not contribute to performance in another.
+      Given these findings, the authors suggest that, along with test scores, dropout and transfer rates
+      should be used to judge school performance.'
+    cited_by_count: 300
+    venue_record:
+      openalex_source_id: https://openalex.org/S185455288
+      source_name: American Educational Research Journal
+      is_core: true
+      h_index: 268
+      is_in_doaj: false
+      works_count: 3108
+      two_yr_mean_citedness: 5.0078125
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.3102/00028312042001003
+      title: Test Scores, Dropout Rates, and Transfer Rates as Alternative Indicators                of
+        High School Performance
+      similarity: 1.0
+      year: 2005
+      evidence_url: https://doi.org/10.3102/00028312042001003
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W1989155212
+      similarity: 1.0
+      year: 2005
+  - id: ensminger_slusarcick1992
+    canon_role: topic
+    kind: article
+    author_families:
+    - Ensminger
+    - Slusarcick
+    title: 'Paths to High School Graduation or Dropout: A Longitudinal Study of a First-Grade Cohort'
+    year: 1992
+    venue: Sociology of Education
+    verification:
+      status: verified
+      sources:
+      - crossref_doi
+      - openalex_doi
+      checked_at: '2026-11-03T13:44:18+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: crossref_doi
+        evidence_url: https://doi.org/10.2307/2112677
+        title: 'Paths to High School Graduation or Dropout: A Longitudinal Study of a First-Grade Cohort'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: ''
+      - source: openalex_doi
+        evidence_url: ''
+        title: ''
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2038893851
+      verified_by: crossref_doi
+      evidence_url: https://doi.org/10.2307/2112677
+    authors:
+    - Ensminger, Margaret E.
+    - Slusarcick, Anita L.
+    doi: 10.2307/2112677
+    openalex_id: https://openalex.org/W2038893851
+    isbn: ''
+    language: en
+    abstract: This prospective longitudinal study examined the developmental paths toward high school
+      graduation or dropout for a cohort of 1,242 Black first graders from an urban community who were
+      at a high risk for school dropout. Over half those with school records did not graduate. Dropouts
+      were compared with graduates in their first-grade school performance, family background, family
+      environment, and educational hopes and expectations. Both low grades and aggressive behavior in
+      first grade led to later dropout for males. The impact of maternal education and poverty was through
+      their interaction with individual characteristics. The links between early school performance and
+      later high school graduation were not as strong for those from backgrounds of poverty as for those
+      who were not poor. Having a mother with at least a high school education increased the likelihood
+      that males who performed poorly in first grade or who had low educational expectations as adolescents
+      would graduate. Being from a mother-father family was protective for the girls. Strict rules regarding
+      school reported during adolescence helped the females compensate for early poor performance
+    cited_by_count: 604
+    venue_record:
+      openalex_source_id: https://openalex.org/S36718530
+      source_name: Sociology of Education
+      is_core: true
+      h_index: 194
+      is_in_doaj: false
+      works_count: 1548
+      two_yr_mean_citedness: 2.8
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_doi
+      status: ok
+      doi: 10.2307/2112677
+      title: 'Paths to High School Graduation or Dropout: A Longitudinal Study of a First-Grade Cohort'
+      similarity: 1.0
+      year: 1992
+      evidence_url: https://doi.org/10.2307/2112677
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W2038893851
+      similarity: 1.0
+      year: 1992
+- id: survey_design
+  label: Complex survey design and variance estimation
+  role: methods
+  canon_source: PHASE1E_INSTRUCTIONS section 5.1
+  works:
+  - id: wolter2007
+    canon_role: methods
+    kind: book
+    author_families:
+    - Wolter
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:51+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Introduction to Variance Estimation
+    authors: []
+    year: 2007
+    venue: Statistics for Social and Behavioral Sciences
+    doi: 10.1007/978-0-387-35099-8
+    openalex_id: https://openalex.org/W4302355999
+    language: en
+    abstract: ''
+    cited_by_count: 134
+    venue_record:
+      openalex_source_id: https://openalex.org/S4306463937
+      source_name: Springer eBooks
+      is_core: false
+      h_index: 1163
+      is_in_doaj: false
+      works_count: 3504057
+      two_yr_mean_citedness: 0.4691379475414254
+      source_type: ebook platform
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1007/978-0-387-35099-8
+      title: Introduction to Variance Estimation
+      similarity: 1.0
+      year: 2007
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W4302355999
+      similarity: 1.0
+      year: 2007
+  - id: lumley2010
+    canon_role: methods
+    kind: book
+    author_families:
+    - Lumley
+    verification:
+      status: verified
+      sources:
+      - crossref_search
+      - openalex_doi
+      checked_at: '2026-11-02T14:35:51+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+    title: Complex Surveys
+    authors:
+    - Lumley, Thomas
+    year: 2010
+    venue: Wiley
+    doi: 10.1002/9780470580066
+    openalex_id: https://openalex.org/W4254617165
+    language: en
+    abstract: A complete guide to carrying out complex survey analysis using R As survey analysis continues
+      to serve as a core component of sociological research, researchers are increasingly relying upon
+      data gathered from complex surveys to carry out traditional analyses. Complex Surveys is a practical
+      guide to the analysis of this kind of data using R, the freely available and downloadable statistical
+      programming language. As creator of the specific survey package for R, the author provides the ultimate
+      presentation of how to successfully use the software for analyzing data from complex surveys while
+      also utilizing the most current data from health and social sciences studies to demonstrate the
+      application of survey research methods in these fields. The book begins with coverage of basic tools
+      and topics within survey analysis such as simple and stratified sampling, cluster sampling, linear
+      regression, and categorical data regression. Subsequent chapters delve into more technical aspects
+      of complex survey analysis, including post-stratification, two-phase sampling, missing data, and
+      causal inference. Throughout the book, an emphasis is placed on graphics, regression modeling, and
+      two-phase designs. In addition, the author supplies a unique discussion of epidemiological two-phase
+      designs as well as probability-weighting for causal inference. All of the book's examples and figures
+      are generated using R, and a related Web site provides the R code that allows readers to reproduce
+      the presented content. Each chapter concludes with exercises that vary in level of complexity, and
+      detailed appendices outline additional mathematical and computational descriptions to assist readers
+      with comparing results from various software systems. Complex Surveys is an excellent book for courses
+      on sampling and complex surveys at the upper-undergraduate and graduate levels. It is also a practical
+      reference guide for applied statisticians and practitioners in the social and health sciences who
+      use st
+    cited_by_count: 646
+    venue_record:
+      openalex_source_id: https://openalex.org/S4306464293
+      source_name: Wiley eBooks
+      is_core: false
+      h_index: 702
+      is_in_doaj: false
+      works_count: 34076
+      two_yr_mean_citedness: 4.502004811547715
+      source_type: ebook platform
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: ok
+      doi: 10.1002/9780470580066
+      title: Complex Surveys
+      similarity: 1.0
+      year: 2010
+    - source: openalex_doi
+      status: ok
+      openalex_id: https://openalex.org/W4254617165
+      similarity: 1.0
+      year: 2010
+  - id: nces_hsls09_documentation
+    canon_role: methods
+    kind: report
+    author_families:
+    - Ingels
+    isbn: ''
+    openalex_id: https://openalex.org/W2733008689
+    title: 'High School Longitudinal Study of 2009 (HSLS:09): Base-Year Data File Documentation. NCES
+      2011-328.'
+    year: 2011
+    authors:
+    - Ingels, Steven J.
+    - Pratt, Daniel J.
+    - Herget, Deborah R.
+    - Burns, Laura J.
+    - Dever, Jill A.
+    - Ottem, Randolph
+    - Rogers, James Edward
+    - Jin, Ying
+    - Leinwand, Steve
+    venue: National Center for Education Statistics
+    verification:
+      status: verified
+      sources:
+      - openalex_id
+      checked_at: '2026-11-03T13:38:02+00:00'
+      title_similarity_threshold: 0.8
+      year_tolerance: 1
+      api_errors: []
+      evidence:
+      - source: openalex_id
+        evidence_url: https://openalex.org/W2733008689
+        title: 'High School Longitudinal Study of 2009 (HSLS:09): Base-Year Data File Documentation. NCES
+          2011-328.'
+        similarity: 1.0
+        containment: null
+        isbn: ''
+        openalex_id: https://openalex.org/W2733008689
+      verified_by: openalex_id
+      evidence_url: https://openalex.org/W2733008689
+    doi: null
+    language: en
+    abstract: ''
+    cited_by_count: null
+    venue_record:
+      openalex_source_id: https://openalex.org/S2764961556
+      source_name: National Center for Education Statistics
+      is_core: false
+      h_index: 77
+      is_in_doaj: false
+      works_count: 775
+      two_yr_mean_citedness: 0.0
+      source_type: journal
+      availability: openalex
+    checks:
+    - source: crossref_search
+      status: no_match
+      candidates: 8
+    - source: openalex_id
+      status: ok
+      openalex_id: https://openalex.org/W2733008689
+      title: 'High School Longitudinal Study of 2009 (HSLS:09): Base-Year Data File Documentation. NCES
+        2011-328.'
+      similarity: 1.0
+      year: 2011
+      evidence_url: https://openalex.org/W2733008689
+venue_substitutions:
+- venue: International Journal of Research Publication and Reviews
+  observed_work: The relationship between students reading skill and academic achievement - a comparative
+    study
+  replacement_seed_id: finn1989
+  rationale: Same point (early achievement predicts later school outcomes) from a peer-reviewed longitudinal
+    study rather than a bottom-tier venue.
+- venue: Journal of Artificial Intelligence, Machine Learning and Neural Network
+  observed_work: Optimizing tree-based algorithms for student dropout prediction - a comparative study
+  replacement_seed_id: bowers2013
+  rationale: Same point (how accurately can dropout be predicted, and how should the flag be evaluated);
+    Bowers et al. is the peer-reviewed reference for flag accuracy.
+- venue: International Journal of Computer Science and Mobile Computing
+  observed_work: Student performance prediction using machine learning classification models
+  replacement_seed_id: baker_hawn2022
+  rationale: Same point (ML prediction of student outcomes) with the ethical and fairness framing the
+    review already needs, in a peer-reviewed venue.
+- venue: Zambia ICT Journal
+  observed_work: Leveraging artificial intelligence-driven automata for improved dropout prediction
+  replacement_seed_id: rumberger2011
+  rationale: Same point (why students leave school and what can be done about it) from the canonical book-length
+    synthesis instead of a low-visibility local journal.
+dropped_seeds:
+- id: zumbo1999
+  topic: measurement_invariance_irt
+  title: A handbook on the theory and methods of differential item functioning (DIF)
+  author_families:
+  - Zumbo
+  year: 1999
+  reason: 'unverifiable by the approved Phase 1f Q31 methods: the document carries no ISBN, Open Library
+    has no catalogue record, no OpenAlex work record exists, and the publisher (Directorate of Human Resources
+    Research and Evaluation, National Defence Canada) has no reachable public catalogue page record'
+  checks:
+  - source: crossref_search
+    status: no_match
+    detail: 8 candidates; none matched title, year and first author
+  - source: openalex_search
+    status: no_match
+    detail: title search 'handbook theory methods differential item functioning' returned 0 works
+    evidence_url: https://api.openalex.org/works?filter=title.search:handbook%20theory%20methods%20differential%20item%20functioning
+  - source: openlibrary_search
+    status: no_record
+    detail: Open Library has no record for the handbook
+    evidence_url: https://openlibrary.org/search.json?q=zumbo+differential+item+functioning
+  - source: isbn
+    status: none
+    detail: the 57-page handbook PDF was read; its title page names the publisher and 1999 but carries
+      no ISBN
+    evidence_url: https://www.faculty.educ.ubc.ca/zumbo/DIF/handbook.pdf
+  - source: publisher_catalogue
+    status: unavailable
+    detail: no public catalogue page for this Directorate of National Defence publication was found; the
+      author-hosted PDF is not a publisher catalogue
+  rechecked_at: '2026-11-03'

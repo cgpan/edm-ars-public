@@ -16,8 +16,124 @@
   "target_estimand_hint": "ATT preferred (matched controls to treated); explicit declaration required per G2",
   "primary_method": "M2",
   "comparator_method": "M1",
-  "secondary_methods": ["M3", "M4", "M5"],
+  "secondary_methods": [
+    "M3",
+    "M4",
+    "M5"
+  ],
   "exclude_methods": [],
   "rationale_for_method_set": "M1+M2+M3+M4 cover the four canonical SOO methods at fixed-treatment level; M5 (causal forest) added in 3b.7 to exercise the CATE pathway and test the M5 skill body for the first time. Subgroup-of-interest for M5: X1SEX (binary).",
-  "subgroup_of_interest_for_m5": "X1SEX"
+  "subgroup_of_interest_for_m5": "X1SEX",
+  "adjustment_set": [
+    "X1SES",
+    "X1TXMTSCOR",
+    "X1SEX",
+    "X1RACE",
+    "X1PAREDU",
+    "X1LOCALE",
+    "X1CONTROL"
+  ],
+  "sensitivity_adjustment_set": [
+    "X1SCHOOLBEL",
+    "X1MTHID",
+    "X1MTHUTI",
+    "X1MTHINT",
+    "X1STUEDEXPCT"
+  ],
+  "adjustment_set_rationale": "Primary adjustment set holds PRE-TREATMENT variables only. Same-wave attitudes (belonging; math identity, interest and utility; educational expectations) are plausibly post-treatment/mediators; they are moved to sensitivity_adjustment_set, reported as a separately labelled total-vs-direct sensitivity analysis.",
+  "primary_analysis": {
+    "method": "M2",
+    "label": "propensity-score-matched ATT of above- vs below-median ninth-grade math self-efficacy on college attendance",
+    "result_keys": [
+      "estimates.M2.point_estimate",
+      "estimates.M2.se",
+      "estimates.M2.ci_lower",
+      "estimates.M2.ci_upper"
+    ],
+    "require_no_error": true
+  },
+  "manipulable_treatment": false,
+  "claim_constraints": [
+    "no_intervention_claim_for_observed_attitude",
+    "no_strong_causal_policy_language"
+  ],
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "sensitivity": "brr_replicate_wave_matched",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The primary estimate stays the unweighted analytic-sample one, but the analytic input carries STU_ID and the base-year BRR replicate family, so Table 1 population descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate.",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year_student",
+    "source_row_key": "STU_ID",
+    "source_row_key_survives_to": "analytic_input.csv (data_manifest.json brr block)"
+  },
+  "required_displays": [
+    {
+      "id": "cau_tab1_balance",
+      "kind": "table",
+      "title": "Baseline Characteristics by Treatment Group",
+      "required": true,
+      "main_text": true,
+      "order": 1,
+      "file": "tables/cau_tab1_balance.tex"
+    },
+    {
+      "id": "cau_tab2_estimates",
+      "kind": "table",
+      "title": "Effect Estimates by Estimator",
+      "required": true,
+      "main_text": true,
+      "order": 2,
+      "file": "tables/cau_tab2_estimates.tex"
+    },
+    {
+      "id": "cau_fig1_forest",
+      "kind": "figure",
+      "title": "Forest Plot of Effect Estimates",
+      "required": true,
+      "main_text": true,
+      "order": 3,
+      "graphic": "cau_fig1_forest.pdf",
+      "sidecar": "fig_cau_fig1_forest.json",
+      "helper": "forest_plot",
+      "estimand": "average_treatment_effect"
+    },
+    {
+      "id": "cau_fig2_love",
+      "kind": "figure",
+      "title": "Standardized Mean Differences Before and After Adjustment",
+      "required": true,
+      "main_text": true,
+      "order": 4,
+      "graphic": "cau_fig2_love.pdf",
+      "sidecar": "fig_cau_fig2_love.json",
+      "helper": "love_plot",
+      "estimand": "standardized_mean_difference"
+    },
+    {
+      "id": "cau_fig3_overlap",
+      "kind": "figure",
+      "title": "Propensity Score Overlap Before and After Trimming",
+      "required": true,
+      "main_text": true,
+      "order": 5,
+      "graphic": "cau_fig3_overlap.pdf",
+      "sidecar": "fig_cau_fig3_overlap.json",
+      "helper": "overlap_plot",
+      "estimand": "propensity_score"
+    },
+    {
+      "id": "cau_fig_a1_love_full",
+      "kind": "figure",
+      "title": "All Standardized Mean Differences Before and After Adjustment",
+      "required": false,
+      "main_text": false,
+      "order": 101,
+      "graphic": "cau_fig_a1_love_full.pdf",
+      "sidecar": "fig_cau_fig_a1_love_full.json",
+      "helper": "love_plot",
+      "estimand": "standardized_mean_difference"
+    }
+  ],
+  "display_limit_main_text": 7
 }

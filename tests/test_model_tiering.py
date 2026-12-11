@@ -51,15 +51,28 @@ class TestConfigTierAssignment:
         assert cfg.model == "deepseek-flash"
 
     @pytest.mark.parametrize("agent_key", HEAVY_AGENTS)
-    def test_heavy_agents_stay_on_pro(
+    def test_heavy_agents_run_on_the_owners_chosen_model(
         self, repo_config: dict, agent_key: str
     ) -> None:
-        # Critic per SPEC uses the strongest tier; DE/Analyst generate
-        # code (B7 reliability); Writer output is the product. None of
-        # these may silently downgrade.
+        """Every heavy stage resolves to the model the owner selected.
+
+        This asserted deepseek-v4-pro until 2026-11-01. The owner then
+        instructed that new runs use DeepSeek-V4.1-Flash ("this version is
+        better than v4-pro"), and the API serves that model under the id
+        deepseek-flash -- GET /models reports its catalogue name as
+        DeepSeek-V4.1-Flash. The test now pins the shipped choice rather
+        than a tier label, so a future switch is one deliberate edit here
+        and in config.yaml, not a silent downgrade.
+        """
         cfg = resolve_provider_for_stage(agent_key, repo_config)
         assert cfg.name == "deepseek"
-        assert cfg.model == "deepseek-v4-pro", agent_key
+        assert cfg.model == "deepseek-flash", agent_key
+
+    def test_the_other_available_model_is_still_priced(self, repo_config: dict) -> None:
+        """A staged rollback must not become an unpriced run."""
+        rates = repo_config["pricing"]["per_million_tokens"]
+        assert "deepseek-flash" in rates
+        assert "deepseek-v4-pro" in rates
 
 
 class TestReviewGateProviderRouting:

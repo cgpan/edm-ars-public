@@ -151,37 +151,34 @@ class TestRunIsUnverified:
         assert not run_is_unverified({})
 
 
-class TestInjectUnverifiedFlag:
-    def test_flagged_run_gets_block_before_first_section(self, tmp_path: Path) -> None:
+class TestNoBannerInTheManuscript:
+    """Phase 1b §1: pipeline internals do not appear in the paper.
+
+    Until 2026-11-01 a non-PASS run opened with a WARNING block in a quote and
+    closed with the Critic's report as verbatim JSON. Every Phase 1 paper had
+    both, so a reader met the pipeline's verdict before the research question.
+    The method is kept for its call site and is deliberately inert; the facts
+    live in review_packet.md beside the paper.
+    """
+
+    def test_a_flagged_run_gets_no_block(self, tmp_path: Path) -> None:
         w = _writer(tmp_path)
         out = w._inject_unverified_flag(_TEX, {"overall_verdict": "REVISE"})
-        assert UNVERIFIED_MARKER in out
-        assert out.index(UNVERIFIED_MARKER) < out.index("\\section{Introduction}")
-        assert "Appendix: Automated Critic Review Report" in out
-        assert out.index("Appendix:") < out.index("\\end{document}")
+        assert out == _TEX
+        assert UNVERIFIED_MARKER not in out
+        assert "Appendix: Automated Critic Review Report" not in out
 
-    def test_unflagged_run_untouched(self, tmp_path: Path) -> None:
+    def test_an_unflagged_run_is_untouched(self, tmp_path: Path) -> None:
         w = _writer(tmp_path)
         assert w._inject_unverified_flag(_TEX, {"overall_verdict": "PASS"}) == _TEX
 
-    def test_idempotent(self, tmp_path: Path) -> None:
-        w = _writer(tmp_path)
-        review = {"overall_verdict": "REVISE"}
-        once = w._inject_unverified_flag(_TEX, review)
-        twice = w._inject_unverified_flag(once, review)
-        assert twice == once
-        assert twice.count(UNVERIFIED_MARKER.split(".")[0].split(":")[0]) >= 1
-
-    def test_no_section_falls_back_to_begin_document(self, tmp_path: Path) -> None:
+    def test_a_document_without_sections_is_untouched(self, tmp_path: Path) -> None:
         w = _writer(tmp_path)
         tex = "\\documentclass{article}\n\\begin{document}\nProse.\n\\end{document}\n"
-        out = w._inject_unverified_flag(tex, {"unverified": True})
-        assert out.index("\\begin{document}") < out.index(UNVERIFIED_MARKER)
-        assert UNVERIFIED_MARKER in out
+        assert w._inject_unverified_flag(tex, {"unverified": True}) == tex
 
-    def test_block_constant_contains_marker(self) -> None:
-        """Writer injects UNVERIFIED_BLOCK; linter greps UNVERIFIED_MARKER.
-        The contract is that one contains the other."""
+    def test_the_constant_still_contains_its_marker(self) -> None:
+        """The linter still recognises the old marker in an archived paper."""
         assert UNVERIFIED_MARKER in UNVERIFIED_BLOCK
 
 

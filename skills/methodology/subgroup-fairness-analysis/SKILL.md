@@ -182,6 +182,70 @@ call `model.predict_proba()` on a non-existent fitted classifier in causal mode 
 NoneType error. The subgroup_performance.json was empty. The causal branch above gives
 the Analyst a method-appropriate path.
 
+## Phase 1d section 4: uncertainty is part of the estimate (F19)
+
+The table above is the MINIMUM shape. Phase 1d adds three things to every
+subgroup cell, because a point estimate without them is not interpretable:
+
+1. **n_positive.** AUC precision depends on the number of positive cases,
+   not on n. At a 4.3% base rate a 22-row cell holds about one positive; the
+   released paper reported that cell's AUC (.918) and used it in a
+   "performance gap" range.
+2. **A 95% bootstrap CI for the metric**, cluster-aware when school ids
+   exist.
+3. **An estimable flag.** n_positive < 10 means NOT ESTIMABLE: list the cell
+   if completeness requires it, never quote its metric, never include it in a
+   disparity range, never write a sentence about it.
+
+A comparison between subgroups needs a CI for the DIFFERENCE. Two
+non-overlapping per-cell intervals are not that interval. The abstract may
+state a direction only if the difference CI excludes zero; otherwise the
+paper says the subgroups were not distinguishable.
+
+### Certified helpers (call these, do not hand-roll)
+
+```python
+import analysis_helpers
+
+sub = analysis_helpers.subgroup_metrics(
+    y_true=test_y_arr,
+    y_pred=prob_best,
+    groups=test_protected["X1RACE"],       # pre-encoding labels
+    is_classification=True,
+    cluster_ids=test_school_ids,           # resample schools, not rows
+)
+for label, cell in sub["groups"].items():
+    # cell = {n, n_positive, metric, auc, auc_ci_lower, auc_ci_upper,
+    #         ci_method, estimable, reason}
+    results["subgroup_performance"].setdefault("X1RACE", {})[label] = cell
+
+diff = analysis_helpers.subgroup_difference_ci(
+    y_true=test_y_arr, y_pred=prob_best,
+    groups=test_protected["X1RACE"],
+    group_a="Black/African-American, non-Hispanic",
+    group_b="White, non-Hispanic",
+    cluster_ids=test_school_ids,
+)
+results["subgroup_difference"] = diff
+# diff["claim_permitted"] is the ONLY licence to state a direction.
+```
+
+`run_subgroup_analysis` keeps its historical schema and now also returns
+`n_positive`, `estimable`, `ci_method` and `<metric>_ci_lower/upper` per
+cell; its gap warning is computed over estimable cells only.
+
+### Critic rows
+
+| ID | Item | Severity | Check |
+|---|---|---|---|
+| `sub_01` | n_positive reported | major | Every subgroup cell records the number of positive cases; a base-rate estimate is not a substitute. |
+| `sub_02` | Cell intervals | major | Every estimable cell carries `<metric>_ci_lower/upper`. |
+| `sub_03` | Not-estimable rule | critical | A claim, comparison or gap range rests on a cell with n_positive < 10. |
+| `sub_04` | Difference interval | critical | A stated subgroup difference has no CI for the difference, or the CI includes zero and the abstract states a direction anyway. |
+
+Methods checker codes: `MISSING_SUBGROUP_CI`, `MISSING_SUBGROUP_N_POSITIVE`,
+`NOT_ESTIMABLE_CLAIMED`.
+
 ## Source provenance
 
 Canonical source: `agent_prompts/analyst.yaml` §"Subgroup Analysis"

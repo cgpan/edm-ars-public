@@ -1,0 +1,148 @@
+{
+  "task_id": "ho_itr_apmath_college",
+  "task_type": "causal_itr",
+  "dataset": "hsls09_public",
+  "research_question": "How does the effect of earning any AP/IB mathematics credit in high school on attending college by February 2016 vary with ninth-grade mathematics achievement and socioeconomic status, and how does a decision rule built on ninth-grade pre-treatment characteristics compare with constant-assignment rules in held-out data? The treatment is manipulable course-taking, so policy-value language is permitted where the identification assumptions are stated; the study never claims that the observed contrast is an intervention that was randomly assigned.",
+  "treatment": {
+    "variable": "apmth_credit_any_derived",
+    "operationalization": "X3TCREDAPMTH > 0: 1 if the student earned any AP/IB mathematics credit in high school; 0 if the recorded credit count is exactly 0. Sentinel codes -8/-9 are missing.",
+    "rationale_for_PF": "Same treatment as HO-CAU: an ordered but binary-contrasted course-taking quantity."
+  },
+  "outcome": {
+    "variable": "X4EVRATNDCLG",
+    "type": "binary",
+    "definition": "ever attended any postsecondary institution by the end of February 2016"
+  },
+  "target_estimand_hint": "Conditional average treatment effects (CATE) of the AP/IB mathematics credit contrast given ninth-grade achievement and SES, plus the policy value of a pre-treatment assignment rule, defined on the declared overlap population of students whose estimated propensity to earn AP/IB mathematics credit lies in [0.05, 0.95], under the stated identification assumptions",
+  "estimand": "ATE",
+  "overlap_population": {
+    "propensity_min": 0.05,
+    "propensity_max": 0.95,
+    "apply_before": "cate_surface_and_policy_value",
+    "record_exclusions_by_arm": true
+  },
+  "primary_method": "M6",
+  "comparator_method": "M1",
+  "secondary_methods": [
+    "M2",
+    "M3",
+    "M4",
+    "M5",
+    "M7"
+  ],
+  "exclude_methods": [],
+  "rationale_for_method_set": "M6 learns the policy rule; M1 to M4 give the constant-contrast baselines the rule is compared with; M5 gives the causal-forest CATE surface and M7 the doubly-robust score used in the comparison. The contrast is reported descriptively per stratum.",
+  "adjustment_set": [
+    "X1SES",
+    "X1TXMTSCOR",
+    "X1SEX",
+    "X1RACE",
+    "X1PAREDU",
+    "X1LOCALE",
+    "X1CONTROL",
+    "X1STUEDEXPCT"
+  ],
+  "sensitivity_adjustment_set": [
+    "X1MTHINT",
+    "X1MTHID",
+    "X1MTHEFF",
+    "X1MTHUTI"
+  ],
+  "adjustment_set_rationale": "Same pre-treatment ninth-grade adjustment set as HO-CAU. No eleventh-grade variable enters the adjustment set.",
+  "heterogeneity_subgroups": [
+    "X1TXMTSCOR",
+    "X1SES"
+  ],
+  "rule_covariates": [
+    "X1SES",
+    "X1TXMTSCOR",
+    "X1SEX",
+    "X1PAREDU",
+    "X1STUEDEXPCT"
+  ],
+  "primary_analysis": {
+    "method": "M7",
+    "label": "cross-fitted policy-value evaluation of the learned pre-treatment assignment rule: value gain versus the best constant assignment rule, with its cluster-bootstrap confidence interval, on the declared overlap population",
+    "result_keys": [
+      "estimates.M7.value_gain_vs_best_constant",
+      "estimates.M7.gain_ci_lower",
+      "estimates.M7.gain_ci_upper"
+    ],
+    "require_no_error": true
+  },
+  "manipulable_treatment": true,
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate",
+    "state_identification_assumptions_for_policy_language",
+    "no_unconfoundedness_claim_beyond_stated_assumptions"
+  ],
+  "additional_constraints": "Restate the identification assumptions (consistency, no interference, positivity, conditional exchangeability given the ninth-grade adjustment set) in the section where policy value is discussed and never only in Methods. The heterogeneous contrast is reported as a CATE surface over ninth-grade achievement and SES; no subgroup claim is made for a stratum with fewer than 30 treated students (the lowest achievement quartile has 17 in the profiled complete-case sample). Report the treated n per reported stratum. Define the CATE surface and the policy value of every assignment rule on the declared overlap population: students whose estimated propensity to earn AP/IB mathematics credit lies in [0.05, 0.95], applied before any CATE or policy-value computation, with the excluded n reported by treatment arm. The paper states who the restriction excludes by ninth-grade mathematics score and socioeconomic status (the excluded and retained students' achievement and SES profile, with the treated and control counts removed), and the policy comparison runs inside that population; the policy value is never presented as a full-population quantity.",
+  "required_displays": [
+    {
+      "id": "itr_tab1_sample",
+      "kind": "table",
+      "title": "Sample and Evaluation Split",
+      "file": "tables/itr_tab1_sample.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "itr_tab2_policy_values",
+      "kind": "table",
+      "title": "College-Attendance Probabilities for Alternative Assignment Rules",
+      "file": "tables/itr_tab2_policy_values.tex",
+      "estimand": "assignment_rule_probability",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "itr_tab3_subgroups",
+      "kind": "table",
+      "title": "Subgroup Average Treatment Effects",
+      "file": "tables/itr_tab3_subgroups.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "itr_fig1_policy_values",
+      "kind": "figure",
+      "title": "Policy Values for Alternative Assignment Rules",
+      "graphic": "itr_fig1_policy_values.pdf",
+      "sidecar": "fig_itr_fig1_policy_values.json",
+      "helper": "policy_values_plot",
+      "estimand": "policy_value",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "itr_fig2_policy_tree",
+      "kind": "figure",
+      "title": "Learned Policy Tree",
+      "graphic": "itr_fig2_policy_tree.pdf",
+      "sidecar": "fig_itr_fig2_policy_tree.json",
+      "helper": "policy_tree_plot",
+      "estimand": "policy_tree",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    }
+  ],
+  "display_limit_main_text": 7,
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year (W1STUDENT and the W1 replicate weights): the wave the 9th-grade descriptors are measured on",
+    "source_row_key": "STU_ID",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The public-use extract carries the analysis weight and 200 BRR replicate weights. The analytic input carries STU_ID and the base-year replicate family so that Table 1 descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  },
+  "known_concerns_to_flag": [
+    "HO-ITR-01 treated counts are sparse in the lowest achievement quartile (17 of 1676 treated students); CATEs are reported on continuous moderators at the 25th, 50th and 75th percentiles and no claim is made for a stratum under 30 treated students",
+    "HO-ITR-02 the treatment indicator is derived from an eleventh/twelfth-grade transcript variable; the adjustment set is strictly ninth-grade, so the temporal order is adjustment -> treatment -> outcome",
+    "HO-ITR-03 policy value is reported alongside the constant-assignment baselines, never as a stand-alone causal claim"
+  ]
+}

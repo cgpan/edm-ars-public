@@ -1,0 +1,19 @@
+# Phase 1f: the repository is ~21G (data/raw is 18G), so a plain
+# "docker build ." ships an 18G build context and the r4 build either times out
+# or copies data it never uses. The sandbox image only needs the files its
+# Dockerfile COPYs; everything else is excluded here.
+data/
+output/
+runs/
+work/
+.venv/
+.git/
+.cache/
+findings_memory/
+repos/
+tmp_orch_test*/
+__pycache__/
+*.pyc
+.DS_Store
+.env
+.env.txt

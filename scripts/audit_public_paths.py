@@ -209,6 +209,10 @@ def scan_history(root: Path) -> list[tuple[str, Path, int, str]]:
                     continue
                 if is_obvious_fixture(label, match.group(0)):
                     continue
+                if label == "personal-email" and is_latex_csname_token(
+                    text, match.start()
+                ):
+                    continue
                 hits.append(
                     (label, Path(f"{sha[:8]}:{path}"), lineno + 1, match.group(0))
                 )
@@ -316,6 +320,21 @@ STUDY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 
 
+def is_latex_csname_token(text: str, start: int) -> bool:
+    """True when *start* is inside a LaTeX control-sequence definition.
+
+    Generated number macros are written as
+    \expandafter\newcommand\csname num@<artifact.path>\endcsname and the
+    token after the @ looks like a domain to the personal-email pattern. A
+    control-sequence name is not an address: the local part is preceded by
+    \csname, so it cannot identify a person or leak an inbox. This is a
+    false-positive fix, not a weakening: real email addresses elsewhere in the
+    same file are still reported.
+    """
+    window = text[max(0, start - 16): start]
+    return window.endswith("\\csname ") or window.endswith("\\csname num")
+
+
 def scan(
     paths: list[Path],
     root: Path,
@@ -338,6 +357,10 @@ def scan(
                 if is_obvious_fixture(label, match.group(0)):
                     continue
                 if label == "personal-name" and path.name in IDENTITY_EXEMPT_FILES:
+                    continue
+                if label == "personal-email" and is_latex_csname_token(
+                    text, match.start()
+                ):
                     continue
                 hits.append((label, path.relative_to(root), lineno + 1, match.group(0)))
     return hits

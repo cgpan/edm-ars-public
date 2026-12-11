@@ -104,8 +104,17 @@ def causal_soo_carve_out(research_spec, source_dataframe):
     # Build the analytic feature set: treatment + adjustment_set
     feature_cols = [treatment_col] + list(adjustment_set)
 
+    # A student with no treatment value is not analysed. Drop those rows on
+    # the SOURCE column, right after the rows with no outcome and BEFORE the
+    # treatment is coded: an empty cell compared with a median is False, and
+    # the cast below would put that student into the control group.
+    source_dataframe = source_dataframe[source_dataframe[outcome_col].notna()]
+    source_dataframe = source_dataframe[source_dataframe[treatment_col].notna()].copy()
+
     # If treatment is operationalized (e.g., median_split_binary),
-    # apply the operationalization here.
+    # apply the operationalization here. The median is the DEFINITION of the
+    # treatment, not a fitted parameter: it is taken on all remaining rows,
+    # unweighted, before the train/test split, and "at or above" is 1.
     operationalization = research_spec["treatment"].get("operationalization")
     if operationalization == "median_split_binary":
         median = source_dataframe[treatment_col].median()
@@ -113,6 +122,10 @@ def causal_soo_carve_out(research_spec, source_dataframe):
             source_dataframe[treatment_col] >= median
         ).astype(int)
         feature_cols = [treatment_col + "_binary"] + list(adjustment_set)
+    # The treatment column goes to no imputer, scaler or encoder. The host
+    # counts these rows and the two arms from the same file and compares
+    # train_X.csv and test_X.csv with its count (the user message has the
+    # numbers).
 
     # Standard train/test split (cluster-aware where applicable)
     # ... split logic ...

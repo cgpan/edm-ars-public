@@ -45,8 +45,16 @@
 
 %% Additional packages for tables and figures
 \usepackage{booktabs}
+% Phase 1b §3.1: dataset variable names print literally.
+\providecommand{\varname}[1]{\texttt{\detokenize{#1}}}
+\providecommand{\varpath}[1]{\texttt{\detokenize{#1}}}
 \usepackage{graphicx}
 \usepackage{threeparttable}
+
+%% Generated numeric macros (src/numbers.py). Guarded: a run whose Writer
+%% failed to produce the artifact must still compile, and a paper that uses
+%% no macros is still a paper.
+\input{numbers}
 
 \begin{document}
 

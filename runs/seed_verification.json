@@ -1,0 +1,687 @@
+{
+  "schema": "seed_verification_v2",
+  "created": "2026-11-02T14:35:51+00:00",
+  "seeds_path": "repos/edm-ars-public/data_registry/literature_seeds.yaml",
+  "recheck": true,
+  "only": [],
+  "summary": {
+    "schema": "literature_seeds_report_v1",
+    "n_works": 47,
+    "n_verified": 47,
+    "n_unverified": 0,
+    "n_methods": 38,
+    "n_venue_records": 47,
+    "n_dropped": 6,
+    "topics": {
+      "measurement_invariance_irt": {
+        "n": 14,
+        "verified": 14,
+        "methods": 14
+      },
+      "self_efficacy_educational_choice": {
+        "n": 6,
+        "verified": 6,
+        "methods": 0
+      },
+      "causal_inference": {
+        "n": 9,
+        "verified": 9,
+        "methods": 9
+      },
+      "treatment_rules": {
+        "n": 6,
+        "verified": 6,
+        "methods": 6
+      },
+      "dropout_prediction": {
+        "n": 10,
+        "verified": 10,
+        "methods": 7
+      },
+      "survey_design": {
+        "n": 2,
+        "verified": 2,
+        "methods": 2
+      }
+    }
+  },
+  "canon_reachability": {
+    "ok": true,
+    "families": {
+      "psychometric_measurement": {
+        "topic_canon": 20,
+        "methods_canon": 14,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "causal_effect": {
+        "topic_canon": 15,
+        "methods_canon": 9,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "treatment_rule": {
+        "topic_canon": 12,
+        "methods_canon": 6,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "dropout_prediction": {
+        "topic_canon": 10,
+        "methods_canon": 7,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "generic_prediction": {
+        "topic_canon": 16,
+        "methods_canon": 7,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      }
+    }
+  },
+  "venue_availability": {
+    "available": 47,
+    "unavailable": 0
+  },
+  "dropped_seeds": [
+    {
+      "id": "nces_hsls09_documentation",
+      "topic": "survey_design",
+      "title": "High School Longitudinal Study of 2009 (HSLS 09) base-year data file documentation",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "zumbo1999",
+      "topic": "measurement_invariance_irt",
+      "title": "A handbook on the theory and methods of differential item functioning (DIF)",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "hernan_robins2020",
+      "topic": "causal_inference",
+      "title": "Causal inference - what if",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "knowles2015",
+      "topic": "dropout_prediction",
+      "title": "Of needles and haystacks - building an accurate statewide dropout early warning system in Wisconsin",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "bandura1997",
+      "topic": "self_efficacy_educational_choice",
+      "title": "Self-efficacy: the exercise of control",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "mcdonald1999",
+      "topic": "measurement_invariance_irt",
+      "title": "Test Theory: A Unified Treatment",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    }
+  ],
+  "api": {
+    "requests": 48,
+    "cache_hits": 107,
+    "failures": 8,
+    "budget_exhausted": false
+  },
+  "api_errors": [],
+  "elapsed_s": 55.6,
+  "results": [
+    {
+      "id": "meredith1993",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "vandenberg_lance2000",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "millsap2011",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "putnick_bornstein2016",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "chen2007",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "cheung_rensvold2002",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "hu_bentler1999",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "samejima1969",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "jodoin_gierl2001",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "flora_curran2004",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "rhemtulla2012",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "wu_estabrook2016",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "rosseel2012",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "chalmers2012",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "mcdonald1999",
+      "topic": "measurement_invariance_irt",
+      "status": "unverified",
+      "cached": false,
+      "sources": []
+    },
+    {
+      "id": "pajares1996",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "usher_pajares2008",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "betz_hackett1983",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "lent_brown_hackett1994",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "eccles_wigfield2002",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "wang2013",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "rosenbaum_rubin1983",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "stuart2010",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "austin2011",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "crump2009",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "bang_robins2005",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "vanderweele_ding2017",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "cinelli_hazlett2020",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "rosenbaum2002",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "imbens_rubin2015",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "murphy2003",
+      "topic": "treatment_rules",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "qian_murphy2011",
+      "topic": "treatment_rules",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "zhao2012",
+      "topic": "treatment_rules",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "kitagawa_tetenov2018",
+      "topic": "treatment_rules",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "athey_wager2021",
+      "topic": "treatment_rules",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "wager_athey2018",
+      "topic": "treatment_rules",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "finn1989",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "bowers2013",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "balfanz2007",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "baker_hawn2022",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "gardner2019",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "delong1988",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "van_calster2019",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "steyerberg2019",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "collins2024",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "rumberger2011",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "wolter2007",
+      "topic": "survey_design",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "lumley2010",
+      "topic": "survey_design",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    }
+  ]
+}

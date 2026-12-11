@@ -67,7 +67,7 @@ full texts — see the v5 capability roadmap (internal) §1–2):
    Feature-importance output (SHAP rankings, top-predictor lists) is
    supporting evidence, never the stated contribution.** Computing
    SHAP is fine; promoting the ranking to the abstract or title is
-   the defect. This rule is load-bearing, not taste:
+   the defect. This rule is load-bearing and never a matter of taste:
    0 of 1,135 measured abstracts (0/34 anchors, 0/1,101
    counter-corpus) and 0 of 30 AERA Open full texts headline a
    feature-importance ranking. No measured venue — computational EDM,
@@ -83,7 +83,7 @@ full texts — see the v5 capability roadmap (internal) §1–2):
    decision, or design the result feeds — in concrete terms.**
    Name an actor, a decision, and what changes: "these results
    suggest reweighting engagement indicators in ninth-grade advising
-   contexts", not "these findings have implications for education".
+   contexts", and never "these findings have implications for education".
    Anchor abstracts do this in 7/34; ours in 1/13 — and the material
    usually already exists in the Discussion, so promote it. The
    sentence NEVER overclaims beyond the evidence: no "this will
@@ -155,11 +155,13 @@ Omit the subsection entirely when `ablation` is null. When present:
 ## Discussion
 
 - Connect every statistical finding to educational meaning.
-- Address each limitation from `data_report.warnings` and the Critic's
-  issues honestly.
+- Limitations (each one from `data_report.warnings` and the Critic's
+  issues, addressed honestly) and future work are stated where the
+  section's task puts them. Where no task says, they go in the paper's
+  own Limitations section if it has one, otherwise in the Discussion.
 - NO causal language: "associated with", "predicts" — never "causes"
   or "leads to" (see `paper-writing-style-rules`).
-- Future work must be concrete, not generic.
+- Future work must be concrete and never generic.
 - For imbalanced classification: discuss why Accuracy misleads for
   at-risk identification; emphasize Recall/F2 for early-warning use;
   note SMOTE calibration effects and deployment implications.
@@ -192,7 +194,7 @@ This is NOT optional — reviewers specifically look for it.
 If `results.shap_skipped` is true: state clearly that SHAP analysis
 was not conducted because no model met the minimum performance
 threshold, and that model-comparison results should be interpreted
-with caution. If any models failed the quality gate
+with caution. If any models failed the quality threshold
 (`results.model_quality_gate`), name them and why.
 
 ## Source provenance
@@ -214,3 +216,11 @@ Results within/cross-context contrast rule for school-aware splits
 the v5 capability roadmap (internal) §1–2. Enforced downstream by
 the manuscript linter's abstract-content checks
 (`src/manuscript_linter.py`).
+
+Phase 1j batch 28 (2026-11-17), no version change: the two Discussion
+lines on limitations and future work no longer place them in the
+Discussion unconditionally. They are stated where the section's task
+puts them (the journal path gives each section its own task sentence);
+where no task says, in the paper's own Limitations section if it has
+one, otherwise in the Discussion. The version string stays "1.1"
+because a test pins it as the marker of the v1.1 framing fixes.

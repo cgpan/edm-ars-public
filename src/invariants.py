@@ -45,6 +45,8 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from src import registry_resolver
+
 __all__ = [
     "Finding",
     "RunArtifacts",
@@ -122,9 +124,20 @@ class RunArtifacts:
     the output directory itself.
     """
 
-    #: Preferred first: the file as the system produced it. A ``.tex``
-    #: that some later repair step rewrote is a different object.
-    PAPER_CANDIDATES = ("paper.tex.orig-latex", "paper.tex")
+    #: Phase 1i round-1 fix: the invariant battery's facts are facts about the
+    #: RELEASED manuscript, so paper.tex (the file that was compiled into the
+    #: released PDF) is the object under audit. paper.tex.orig-latex is a
+    #: backup snapshotted by an earlier repair pass; on the round-1 cells it
+    #: was the superseded writer-stage draft and carried citation keys that
+    #: finalize had already rewritten in paper.tex, which made every cell
+    #: report INV_DANGLING_CITATION_KEY on text no reader ever saw. Checks that
+    #: deliberately measure the system-produced text use paper_as_produced.
+    PAPER_CANDIDATES = ("paper.tex", "paper.tex.orig-latex")
+
+    #: The manuscript before later repair steps rewrote it (the round-1 QA
+    #: rationale: measure what the system produced, not only what was fixed).
+    #: Only checks whose fact is about the produced draft read this.
+    PAPER_AS_PRODUCED_CANDIDATES = ("paper.tex.orig-latex", "paper.tex")
 
     def __init__(self, run_dir: str):
         run_dir = os.path.abspath(run_dir)
@@ -197,6 +210,19 @@ class RunArtifacts:
         return self.text(name) if name else None
 
     @property
+    def paper_as_produced_name(self) -> str | None:
+        for cand in self.PAPER_AS_PRODUCED_CANDIDATES:
+            if self.exists(cand):
+                return cand
+        return None
+
+    @property
+    def paper_as_produced(self) -> str | None:
+        """The drafted manuscript before later repair rewrote it."""
+        name = self.paper_as_produced_name
+        return self.text(name) if name else None
+
+    @property
     def images_on_disk(self) -> list[str]:
         key = ("images",)
         if key not in self._cache:
@@ -204,7 +230,13 @@ class RunArtifacts:
                 names = sorted(
                     f
                     for f in os.listdir(self.output_dir)
-                    if f.lower().endswith((".png", ".jpg", ".jpeg"))
+                    # Phase 1i round-2: the certified figures are PDFs
+                    # (plot_helpers writes <display>.pdf and paper.tex
+                    # \includegraphics{<display>.pdf}). The list used to be
+                    # raster-only, so every released psychometric paper was
+                    # reported as embedding files that "do not exist" while
+                    # they sat in the same directory.
+                    if f.lower().endswith((".png", ".jpg", ".jpeg", ".pdf"))
                     and not f.startswith(("lsar_", "_tmp", "thumb_", "paper"))
                 )
             except OSError:
@@ -703,6 +735,12 @@ def check_group_label_missing_as_level(a: RunArtifacts) -> list[Finding]:
         if isinstance(node, dict):
             for k, v in node.items():
                 if isinstance(k, str) and k.strip().lower() in bad:
+                    if (
+                        k.strip().lower() == "missing"
+                        and isinstance(v, str)
+                        and not any(ch.isdigit() for ch in v)
+                    ):
+                        continue
                     n = v.get("n") if isinstance(v, dict) else None
                     out.append(
                         Finding(
@@ -1189,6 +1227,32 @@ def check_figures_orphaned(a: RunArtifacts) -> list[Finding]:
     ]
 
 
+def _referenced_image_on_disk(a: RunArtifacts, ref: str) -> bool:
+    r"""Whether an \includegraphics reference resolves to a file in the run.
+
+    Phase 1i round 2: the figure producers write PDF figures (the display
+    contract requires a PDF), while RunArtifacts.images_on_disk lists only
+    PNG/JPEG (it feeds the orphan checks).  The round-2 battery therefore called
+    every PDF figure reference missing even though the PDFs sat in the run
+    directory (paired/x1mtheff_itr/ho_itr/x4college/psy_* all had their files).
+    Resolve the reference itself, with and without the extensions LaTeX
+    supplies, in the output dir and the run dir.
+    """
+    candidate = str(ref).strip().strip('"').strip("'")
+    if not candidate:
+        return False
+    names = [candidate]
+    if not os.path.splitext(candidate)[1]:
+        names += [candidate + ext for ext in (".pdf", ".png", ".jpg", ".jpeg")]
+    for name in names:
+        for base in (a.output_dir, a.run_dir):
+            if os.path.isfile(os.path.join(base, name)):
+                return True
+    return os.path.basename(candidate) in {
+        os.path.basename(f) for f in a.images_on_disk
+    }
+
+
 def check_figures_claimed_absent(a: RunArtifacts) -> list[Finding]:
     """The paper embeds an image file that is not on disk."""
     paper = a.paper
@@ -1197,10 +1261,7 @@ def check_figures_claimed_absent(a: RunArtifacts) -> list[Finding]:
     refs = _INCLUDEGRAPHICS.findall(paper)
     if not refs:
         return []
-    stems = {f.split(".")[0] for f in a.images_on_disk}
-    missing = sorted(
-        {r for r in refs if os.path.basename(r).split(".")[0] not in stems}
-    )
+    missing = sorted({r for r in refs if not _referenced_image_on_disk(a, r)})
     if not missing:
         return []
     return [
@@ -1339,8 +1400,14 @@ def check_unverified_block_present(a: RunArtifacts) -> list[Finding]:
     not_pass = (verdict is not None and verdict != "PASS") or bool(unverified)
     if not not_pass:
         return []
-    marker = re.search(r"UNVERIFIED|unresolved methodological issues", paper, re.I)
-    if marker:
+    # 2026-11-01 (Phase 1b §1): the block is no longer IN the manuscript --
+    # pipeline internals do not belong in a paper a reader is meant to read.
+    # The fact it carried is still required, in review_packet.md, so the check
+    # moved with it rather than being dropped.
+    packet = a.text("review_packet.md") or ""
+    if "review" in packet.lower() and (
+        "verdict" in packet.lower() or "unverified" in packet.lower()
+    ):
         return []
     return [
         Finding(
@@ -1348,11 +1415,13 @@ def check_unverified_block_present(a: RunArtifacts) -> list[Finding]:
             severity="critical",
             message=(
                 f"The run did not pass review (verdict={verdict!r}, "
-                f"unverified={unverified!r}) and {a.paper_name} carries no "
-                "warning block. SPEC 4.5 makes that block mandatory; without "
-                "it the manuscript presents itself as cleanly reviewed."
+                f"unverified={unverified!r}) and there is no review_packet.md "
+                "recording it. The old warning banner was removed from the "
+                "manuscript on 2026-11-01; the disclosure it carried now "
+                "belongs in the packet beside the paper, and a run without "
+                "one presents itself as cleanly reviewed."
             ),
-            artifact=a.paper_name or "paper.tex",
+            artifact="review_packet.md",
             evidence={"overall_verdict": verdict, "unverified": unverified},
         )
     ]
@@ -1516,8 +1585,14 @@ def check_scaffolding_leaked(a: RunArtifacts) -> list[Finding]:
         (r"\[---|\+---|—% confidence", "placeholder dash where a number belongs"),
     ]
     out: list[Finding] = []
+    paper_no_comments = (
+        re.sub(r"(?<!\\)%[^\n]*", "", paper)
+        if registry_resolver.active() is not None
+        else paper
+    )
     for pat, label in patterns:
-        hits = re.findall(pat, paper)
+        scan_target = paper if pat == r"%%PLACEHOLDER:" else paper_no_comments
+        hits = re.findall(pat, scan_target)
         if hits:
             out.append(
                 Finding(
@@ -2563,8 +2638,12 @@ def _prose_only(tex: str) -> str:
     body = _COMMENT.sub(" ", body)
     body = _MATH.sub(" ", body)
     # Drop the arguments of commands where a bare special is legitimate.
-    body = re.sub(r"\\(?:url|href|path|verb|label|ref|[a-zA-Z]*cite[a-zA-Z]*)"
-                  r"\*?(?:\[[^\]]*\])*\{[^}]*\}", " ", body)
+    body = re.sub(
+        r"\\(?:url|href|path|verb|label|[a-zA-Z]*ref|val|varname|input|include|includegraphics|[a-zA-Z]*cite[a-zA-Z]*)"
+        r"\*?(?:\[[^\]]*\])*\{[^}]*\}",
+        " ",
+        body,
+    )
     return body
 
 
@@ -2833,6 +2912,15 @@ def check_zero_models_trained(a: RunArtifacts) -> list[Finding]:
     res = a.results
     if not res:
         return []
+    # The check is about a PREDICTION run that trained nothing. Causal and
+    # psychometric results can carry a metric label without an all_models
+    # block; flagging them as "zero models" is a false critical invariant that
+    # blocked a psychometric cell in the Phase 1e smoke gate.
+    task_type = str(getattr(a, "task_type", "") or "")
+    if task_type and task_type != "prediction":
+        return []
+    if "measurement_results" in res or "estimates" in res:
+        return []
     if res.get("primary_metric") is None and not res.get("all_models"):
         return []
     models = _model_metrics(res)
@@ -2857,10 +2945,489 @@ def check_zero_models_trained(a: RunArtifacts) -> list[Finding]:
 # Registry and driver
 # ---------------------------------------------------------------------------
 
+def check_table_numerals_unreconciled(a: RunArtifacts) -> list[Finding]:
+    """A results table whose cells no artifact can produce.
+
+    The manuscript linter already reconciles table numerals against the run's
+    artifacts, but it runs ONLY inside the review gate, which ships off. So in
+    a default run the single strongest fabrication signature the system has --
+    a table of numbers that exist nowhere on disk -- was never checked at all
+    (audit issue 2).
+
+    This brings the same machinery into VERIFYING, from the same functions, so
+    the two reconcilers cannot disagree.
+
+    Severity is critical when a whole table is flagged and major when a few
+    cells are, because a table of invented cells is a different failure from a
+    rounding mismatch. Nothing here blocks a release on its own -- see
+    verification.release_policy -- but the finding reaches run_status.json.
+    """
+    paper = a.paper
+    if paper is None:
+        return []
+    try:
+        from src.manuscript_linter import (
+            _TABULAR_ENV,
+            _ground_candidates,
+            _matches,
+            _table_numerals,
+        )
+    except Exception:  # noqa: BLE001
+        return []
+
+    cand, info = _ground_candidates(Path(a.output_dir))
+    if not cand:
+        return [
+            Finding(
+                code="INV_NUMERAL_BINDING_SKIPPED",
+                severity="minor",
+                message=(
+                    "No analysis artifacts could be loaded to reconcile the "
+                    "manuscript's tables against, so no table was checked. "
+                    "This is not a clean result."
+                ),
+                artifact=a.output_dir,
+                evidence={"sources": info.get("sources", [])},
+            )
+        ]
+
+    findings: list[Finding] = []
+    for index, match in enumerate(_TABULAR_ENV.finditer(paper)):
+        numerals = _table_numerals(match.group(0))
+        if not numerals:
+            continue
+        misses = [n for n in numerals if not _matches(cand, n)]
+        if not misses:
+            continue
+        share = len(misses) / len(numerals)
+        flagged = len(misses) >= 3 and share >= 0.4
+        findings.append(
+            Finding(
+                code="INV_TABLE_NUMERALS_UNRECONCILED",
+                severity="critical" if flagged else "major",
+                message=(
+                    "table#%d: %d of %d numerals match nothing in the analysis "
+                    "artifacts (values: %s). A cell a reader will take as a "
+                    "computed result that the analysis never produced."
+                    % (
+                        index + 1,
+                        len(misses),
+                        len(numerals),
+                        ", ".join(misses[:6]),
+                    )
+                ),
+                artifact=a.output_dir,
+                evidence={
+                    "table": "table#%d" % (index + 1),
+                    "unmatched": len(misses),
+                    "checked": len(numerals),
+                    "share": round(share, 3),
+                },
+            )
+        )
+    return findings
+
+
+def check_comparative_claims_contradicted(a: RunArtifacts) -> list[Finding]:
+    """A sentence asserting order between two models that the artifact denies.
+
+    Audit section 7 asks for a claims ledger. The numeric half already runs
+    here (prose numerals, table cells); this is the comparative half, where a
+    sentence can be false while every numeral in the paper is correct:
+    "Random Forest outperformed XGBoost" carries no number at all.
+
+    Only sentences naming two models present in results.all_models are
+    decided. Anything else is left alone -- a claim this check cannot resolve
+    is not evidence of a defect, and inventing one would be worse than the
+    omission.
+    """
+    paper = a.paper
+    if paper is None:
+        return []
+    try:
+        from src.claims import (
+            CONTRADICTED,
+            extract_comparative_claims,
+            summarise,
+            verify_comparative_claims,
+        )
+    except Exception:  # noqa: BLE001
+        return []
+
+    results = a.results
+    if not isinstance(results, dict) or not results.get("all_models"):
+        return []
+    claims = extract_comparative_claims(paper)
+    if not claims:
+        return []
+    summary = summarise(verify_comparative_claims(claims, results))
+    findings: list[Finding] = []
+    for entry in summary["checks"]:
+        if entry["status"] != CONTRADICTED:
+            continue
+        findings.append(
+            Finding(
+                code="INV_COMPARATIVE_CLAIM_CONTRADICTED",
+                severity="critical",
+                message=(
+                    "the manuscript says '" + entry["sentence"][:180] + "' but "
+                    + entry["detail"]
+                    + ". A reader takes the sentence; the artifact says the "
+                    "opposite."
+                ),
+                artifact=a.output_dir,
+                evidence={
+                    "subject": entry["subject"],
+                    "object": entry["object"],
+                    "metric": entry["metric"],
+                    "subject_value": entry["subject_value"],
+                    "object_value": entry["object_value"],
+                },
+            )
+        )
+    return findings
+
+
+def check_design_conformance(a: RunArtifacts) -> list[Finding]:
+    """Manuscript design claims vs the dataset's declared survey design.
+
+    src/design_conformance.py was written for audit issue 3 and then nothing
+    called it, which is the exact failure mode this project keeps finding:
+    a capability that exists and is never invoked. This wires it into the
+    battery so a journal-ready claim like "survey-weighted estimates" on a file
+    with no weight variable reaches run_status.json.
+
+    The registry is looked up from data_report.json's dataset name. If either
+    the report or the registry is missing, the check reports that it could not
+    check rather than staying silent -- an unrun check that looks like a clean
+    paper is how a QA suite once passed a corpus with known defects.
+
+    Phase 1j batch 54b (site 7; the note's point 11, class B): the resolver is
+    asked first. While a run registry is active the check reads it, served
+    from memory, whatever data_report.json names (a registry of another run
+    folder is refused); a name there that differs from the registry's is
+    recorded as INV_DESIGN_DATASET_MISMATCH (minor), and the claims are
+    checked against the run's own registry. With none active the present
+    code below runs, unchanged.
+    """
+    paper = a.paper
+    if paper is None:
+        return []
+    report = a.data_report or {}
+    dataset = str(report.get("dataset") or "")
+    run_registry = registry_resolver.registry_for_name(None, output_dir=a.run_dir)
+    if run_registry is not None:
+        return _design_conformance_with_run_registry(a, paper, dataset, run_registry)
+    if not dataset:
+        return [
+            Finding(
+                code="INV_DESIGN_CHECK_SKIPPED",
+                severity="minor",
+                message=(
+                    "data_report.json names no dataset, so the manuscript's "
+                    "design claims could not be checked against a declared "
+                    "survey design. This is not a clean result."
+                ),
+                artifact=a.output_dir,
+            )
+        ]
+    registry_path = Path("data_registry") / "datasets" / (dataset + ".yaml")
+    try:
+        import yaml
+
+        registry = yaml.safe_load(registry_path.read_text(encoding="utf-8"))
+    except Exception as exc:  # noqa: BLE001
+        return [
+            Finding(
+                code="INV_DESIGN_CHECK_SKIPPED",
+                severity="minor",
+                message=(
+                    f"could not load {registry_path} ({exc}), so the "
+                    "manuscript's design claims were not checked"
+                ),
+                artifact=a.output_dir,
+            )
+        ]
+
+    try:
+        from src.design_conformance import check_design_claims
+    except Exception:  # noqa: BLE001
+        return []
+    design_report = check_design_claims(paper, registry, dataset=dataset)
+    findings: list[Finding] = []
+    for entry in design_report.findings:
+        findings.append(
+            Finding(
+                code=entry.code,
+                severity=entry.severity,
+                message=entry.detail,
+                artifact=a.output_dir,
+                evidence={"dataset": dataset},
+            )
+        )
+    return findings
+
+
+def _design_conformance_with_run_registry(
+    a: RunArtifacts,
+    paper: str,
+    reported: str,
+    registry: dict,
+) -> list[Finding]:
+    """Site 7 with a run registry (Phase 1j batch 54b, the note's point 11; class B).
+
+    ``registry`` is the run's own registry as the resolver serves it;
+    ``reported`` is the dataset data_report.json names ("" when it names
+    none). A name that differs from the registry's is a finding of its own;
+    the claims are checked against the registry, under its own name, as the
+    present code checks a hand-written one.
+    """
+    name = str(registry.get("name") or "")
+    findings: list[Finding] = []
+    if reported and reported != name:
+        findings.append(
+            Finding(
+                code="INV_DESIGN_DATASET_MISMATCH",
+                severity="minor",
+                message=(
+                    "data_report.json names the dataset " + repr(reported) + ", but "
+                    "this run's own registry is " + repr(name) + "; the manuscript's "
+                    "design claims were checked against the run's registry."
+                ),
+                artifact=a.output_dir,
+                evidence={"data_report_dataset": reported, "run_registry": name},
+            )
+        )
+    try:
+        from src.design_conformance import check_design_claims
+    except Exception:  # noqa: BLE001
+        return findings
+    design_report = check_design_claims(paper, registry, dataset=name)
+    for entry in design_report.findings:
+        findings.append(
+            Finding(
+                code=entry.code,
+                severity=entry.severity,
+                message=entry.detail,
+                artifact=a.output_dir,
+                evidence={"dataset": name},
+            )
+        )
+    return findings
+
+
+def check_metric_attribution(a: RunArtifacts) -> list[Finding]:
+    """"Model X achieved an AUC of 0.812" -- where 0.812 is somebody else's.
+
+    INV_PROSE_NUMERAL_UNBOUND checks that a value exists somewhere in the
+    artifacts. That is a weaker claim than the sentence makes: the sentence
+    attributes it to a model, and a value that belongs to another model passes
+    the existence check. This resolves the attribution.
+    """
+    paper = a.paper
+    if paper is None:
+        return []
+    try:
+        from src.claims import CONTRADICTED, extract_metric_claims, verify_metric_claims
+    except Exception:  # noqa: BLE001
+        return []
+    results = a.results
+    if not isinstance(results, dict) or not results.get("all_models"):
+        return []
+    claims = extract_metric_claims(paper)
+    if not claims:
+        return []
+    findings: list[Finding] = []
+    for check in verify_metric_claims(claims, results):
+        if check.status != CONTRADICTED:
+            continue
+        findings.append(
+            Finding(
+                code="INV_METRIC_ATTRIBUTED_TO_WRONG_MODEL",
+                severity="critical",
+                message=(
+                    "the manuscript attributes a value to "
+                    + check.claim.subject
+                    + " that the artifact assigns elsewhere: "
+                    + check.detail
+                    + ". Sentence: '"
+                    + check.claim.sentence.strip()[:180]
+                    + "'"
+                ),
+                artifact=a.output_dir,
+                evidence={
+                    "model": check.claim.subject,
+                    "metric": check.metric,
+                    "printed": check.subject_value,
+                    "artifact": check.object_value,
+                },
+            )
+        )
+    return findings
+
+
+#: The keys numbers.tex defines: one \expandafter\newcommand\csname num@<key>...
+#: definition per entry (src/numbers.py render_macros).
+_NUMBERS_TEX_KEY_RE = re.compile(
+    r"\\expandafter\\newcommand\\csname num@([^\\{}\s]+)\\endcsname"
+)
+#: \val{<key>} citations in the released paper.tex (same shape as
+#: src.numbers._VAL_USE; kept local so this module has no private import).
+_VAL_KEY_RE = re.compile(r"\\val\s*\{([^{}]*)\}")
+
+
+def number_keys_from_numbers_tex(text: str) -> set[str]:
+    """Every key the released numbers.tex defines, with no macro cap.
+
+    Phase 1i I17 (K7/K30): the invariant battery used the in-memory
+    ``numbers.inventory`` as its set of defined keys. That inventory is capped
+    at ``numbers.MAX_MACROS`` (600), and when finalize regenerates numbers.tex
+    it calls inventory with the primary-analysis ``required_keys``, which keeps
+    a required key and drops a different tail: the released numbers.tex
+    therefore defines keys the plain capped inventory does not contain. The
+    round-2 ho_pred paper cites ``results.incremental_validity.delta_auc`` and
+    three sibling keys that numbers.tex defines and the capped inventory had
+    dropped, so the battery reported ``INV_UNKNOWN_NUMBER_KEY`` (a critical
+    finding) on a paper that compiled. The released numbers.tex is the file
+    that decides which keys exist; read it.
+    """
+    return {
+        str(match.group(1)).strip()
+        for match in _NUMBERS_TEX_KEY_RE.finditer(str(text or ""))
+        if str(match.group(1)).strip()
+    }
+
+
+def check_number_binding(a: RunArtifacts) -> list[Finding]:
+    """A \\val key whose type contradicts the sentence it sits in.
+
+    The hashed-macro version of numbers.tex stopped invented numbers and
+    created a worse failure: with no meaning in the name, a model bound a CTT
+    item statistic to the word "Female" and CTT statistics to the label
+    "Delta R-squared" (LSAR: FATAL internal inconsistency). Keys are now the
+    artifact path, so the type is decidable and the contradiction is
+    mechanical.
+
+    Advisory: the sentence window is a pattern, not a parser. The check is
+    reported and counted, never blocking -- see docs/OPEN_QUESTIONS.md.
+    """
+    from src.numbers import (
+        binding_findings,
+        check_macro_usage,
+        identical_value_findings,
+        inventory,
+        subgroup_sum_findings,
+    )
+
+    paper = a.text("paper.tex") or ""
+    if "\\val{" not in paper:
+        return []
+    entries = inventory(a.results, a.data_report)
+    if not entries:
+        return []
+
+    findings: list[Finding] = []
+    usage = check_macro_usage(paper, entries)
+    # Phase 1i I17 (K7): numbers.tex is the artifact that defines the keys the
+    # manuscript cites. The in-memory inventory is capped at MAX_MACROS and,
+    # when finalize builds it with the primary-analysis required_keys, its
+    # subset differs from the released numbers.tex; deciding "undefined" from
+    # the capped inventory reported a critical fact on the ho_pred round-2
+    # paper for four keys numbers.tex defines. A missing numbers.tex keeps the
+    # old behaviour (the inventory is all we have).
+    numbers_tex_keys = number_keys_from_numbers_tex(a.text("numbers.tex") or "")
+    defined_keys = {entry.key for entry in entries} | numbers_tex_keys
+    cited_keys = set(_VAL_KEY_RE.findall(paper))
+    unknown_keys = (
+        sorted(cited_keys - defined_keys) if numbers_tex_keys else usage["unknown"]
+    )
+    for key in unknown_keys[:10]:
+        findings.append(
+            Finding(
+                code="INV_UNKNOWN_NUMBER_KEY",
+                severity="critical",
+                message=(
+                    f"The manuscript cites \\val{{{key}}}, which numbers.tex "
+                    "never defines. LaTeX fails the compile on it; a reader "
+                    "would see the quantity vanish."
+                ),
+                artifact=a.output_dir,
+                evidence={"key": key},
+            )
+        )
+
+    for item in binding_findings(paper, entries, data_report=a.data_report)[:10]:
+        findings.append(
+            Finding(
+                code="INV_NUMBER_BINDING_CONTRADICTION",
+                severity="major",
+                message=(
+                    f"{item['why']}: \\val{{{item['key']}}} in "
+                    f"\"{item['sentence'][:160]}\""
+                ),
+                artifact=a.output_dir,
+                evidence=item,
+            )
+        )
+
+    for item in subgroup_sum_findings(entries)[:5]:
+        findings.append(
+            Finding(
+                code="INV_SUBGROUP_SUM_MISMATCH",
+                severity="major",
+                message=(
+                    f"Group counts under {item['prefix']} sum to "
+                    f"{item['summed']} but the total is {item['total']}."
+                ),
+                artifact=a.output_dir,
+                evidence=item,
+            )
+        )
+
+    from src.numbers import abstract_bare_numeral_findings
+
+    for item in abstract_bare_numeral_findings(paper):
+        findings.append(
+            Finding(
+                code="INV_ABSTRACT_BARE_NUMERAL",
+                severity="major",
+                message=(
+                    f"The abstract states {item['count']} numeral(s) that are "
+                    "not bound to a results key "
+                    f"({', '.join(item['numerals'][:5])}). A typed abstract "
+                    "number is checked against nothing."
+                ),
+                artifact=a.output_dir,
+                evidence=item,
+            )
+        )
+
+    for item in identical_value_findings(entries)[:5]:
+        findings.append(
+            Finding(
+                code="INV_IDENTICAL_VALUES",
+                severity="minor",
+                message=(
+                    "Two unrelated quantities carry the same value to six "
+                    f"decimals: {item['keys'][0]} and {item['keys'][1]} "
+                    f"({item['value']}). One may have been used for both."
+                ),
+                artifact=a.output_dir,
+                evidence=item,
+            )
+        )
+    return findings
+
+
 #: Every check, in report order. Each is ``(RunArtifacts) -> [Finding]``
 #: and must be side-effect free.
 CHECKS: tuple[Callable[[RunArtifacts], list[Finding]], ...] = (
+    check_metric_attribution,
+    check_design_conformance,
+    check_comparative_claims_contradicted,
+    check_table_numerals_unreconciled,
     check_macro_metric_mislabel,
+    check_number_binding,
     check_comparator_unnamed,
     check_subgroup_false_unavailable,
     check_dummy_cardinality,

@@ -4,17 +4,170 @@
   "dataset": "hsls09_public",
   "research_question": "Do the HSLS:09 mathematics self-efficacy and utility scales measure the same constructs equivalently across student sex and socioeconomic status - item functioning (DIF) and measurement invariance evidence for two scales widely used as predictors in EDM research?",
   "scale_name": "HSLS math self-efficacy + utility",
-  "item_columns": ["S1MTESTS", "S1MTEXTBOOK", "S1MSKILLS", "S1MASSEXCL", "S1MUSELIFE", "S1MUSECLG", "S1MUSEJOB"],
+  "item_columns": [
+    "S1MTESTS",
+    "S1MTEXTBOOK",
+    "S1MSKILLS",
+    "S1MASSEXCL",
+    "S1MUSELIFE",
+    "S1MUSECLG",
+    "S1MUSEJOB"
+  ],
   "reverse_items": [],
-  "response_labels": {"Strongly agree": 4, "Agree": 3, "Disagree": 2, "Strongly disagree": 1},
+  "response_labels": {
+    "Strongly agree": 4,
+    "Agree": 3,
+    "Disagree": 2,
+    "Strongly disagree": 1
+  },
   "factor_model": "EFF =~ S1MTESTS + S1MTEXTBOOK + S1MSKILLS + S1MASSEXCL\nUTI =~ S1MUSELIFE + S1MUSECLG + S1MUSEJOB",
-  "grouping_vars": ["X1SEX", "X1SESQ5"],
+  "grouping_vars": [
+    "X1SEX",
+    "X1SESQ5"
+  ],
   "grouping_notes": "X1SEX: Male/Female labels. X1SESQ5: use the two extreme quintiles (First quintile (lowest) vs Fifth quintile (highest)) as the DIF/invariance groups; other rows keep NaN group.",
-  "method_battery": ["P1", "P2", "P3", "P5", "P6"],
+  "grouping_levels": {
+    "X1SESQ5": [
+      "First quintile (lowest)",
+      "Fifth quintile (highest)"
+    ]
+  },
+  "method_battery": [
+    "P1",
+    "P2",
+    "P3",
+    "P5",
+    "P6"
+  ],
   "target_population": "HSLS:09 ninth graders enrolled in a fall 2009 mathematics course (item legitimate skips excluded by design)",
   "known_concerns_to_flag": [
     "PSY-01 legit-skip missingness: claims describe enrolled students",
-    "PSY-02 4-point ordinal items under MLR",
-    "PSY-04 X1SESQ5 has 5 levels: extremes-only grouping must be named"
-  ]
+    "PSY-04 X1SESQ5 has 5 levels: extremes-only grouping must be named",
+    "The analysis plan was revised for PSY-02: ordinal CFA with WLSMV is primary; MLR on numeric scores is a labelled sensitivity"
+  ],
+  "estimator_plan": {
+    "primary": "WLSMV",
+    "ordinal_items": true,
+    "numeric_sensitivity": "MLR",
+    "declaration": "Ordinal CFA with WLSMV is the primary estimator for the four-category items; MLR on numeric-scored items is a labelled sensitivity analysis."
+  },
+  "primary_analysis": {
+    "method": "P6",
+    "label": "measurement invariance ladder (configural -> metric -> scalar) by student sex and by SES quintile extremes",
+    "result_keys": [
+      "measurement_results.P6_invariance.X1SEX",
+      "measurement_results.P6_invariance.X1SESQ5"
+    ],
+    "require_no_error": true
+  },
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "sensitivity": "brr_replicate_wave_matched",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The primary estimate stays the unweighted analytic-sample one, but the analytic input carries STU_ID and the base-year BRR replicate family, so Table 1 population descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate.",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year_student",
+    "source_row_key": "STU_ID",
+    "source_row_key_survives_to": "analytic_input.csv (data_manifest.json brr block)"
+  },
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate"
+  ],
+  "manipulable_treatment": false,
+  "required_displays": [
+    {
+      "id": "psy_tab0_invariance",
+      "kind": "table",
+      "title": "Measurement Invariance Tests by Grouping Variable",
+      "required": true,
+      "main_text": true,
+      "order": 1,
+      "file": "tables/psy_tab0_invariance.tex"
+    },
+    {
+      "id": "psy_tab2_fit",
+      "kind": "table",
+      "title": "Model Fit Statistics",
+      "required": true,
+      "main_text": true,
+      "order": 2,
+      "file": "tables/psy_tab2_fit.tex"
+    },
+    {
+      "id": "psy_tab3_loadings",
+      "kind": "table",
+      "title": "Standardized Loadings and Reliability",
+      "required": true,
+      "main_text": true,
+      "order": 3,
+      "file": "tables/psy_tab3_loadings.tex"
+    },
+    {
+      "id": "psy_tab4_dif",
+      "kind": "table",
+      "title": "Differential Item Functioning by Item",
+      "required": true,
+      "main_text": true,
+      "order": 4,
+      "file": "tables/psy_tab4_dif.tex"
+    },
+    {
+      "id": "psy_tab1_items",
+      "kind": "table",
+      "title": "Item Descriptions and Response Distributions",
+      "required": true,
+      "main_text": true,
+      "order": 5,
+      "file": "tables/psy_tab1_items.tex"
+    },
+    {
+      "id": "psy_fig1_loadings",
+      "kind": "figure",
+      "title": "Standardized Loadings With Confidence Intervals",
+      "required": true,
+      "main_text": true,
+      "order": 6,
+      "graphic": "psy_fig1_loadings.pdf",
+      "sidecar": "fig_psy_fig1_loadings.json",
+      "helper": "loadings_dotplot",
+      "estimand": "standardized_loading"
+    },
+    {
+      "id": "psy_fig2_dif",
+      "kind": "figure",
+      "title": "DIF Effect Sizes Against Flagging Thresholds",
+      "required": true,
+      "main_text": true,
+      "order": 7,
+      "graphic": "psy_fig2_dif.pdf",
+      "sidecar": "fig_psy_fig2_dif.json",
+      "helper": "dif_dotplot",
+      "estimand": "dif_effect_size"
+    },
+    {
+      "id": "psy_fig1_information",
+      "kind": "figure",
+      "title": "Test Information and Conditional Standard Error",
+      "required": false,
+      "main_text": false,
+      "order": 101,
+      "graphic": "psy_fig1_information.pdf",
+      "sidecar": "fig_psy_fig1_information.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information"
+    },
+    {
+      "id": "psy_fig_a2_information_by_group",
+      "kind": "figure",
+      "title": "Test Information by Group",
+      "required": false,
+      "main_text": false,
+      "order": 102,
+      "graphic": "psy_fig_a2_information_by_group.pdf",
+      "sidecar": "fig_psy_fig_a2_information_by_group.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information"
+    }
+  ],
+  "display_limit_main_text": 7
 }

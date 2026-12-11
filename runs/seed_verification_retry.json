@@ -1,0 +1,256 @@
+{
+  "schema": "seed_verification_v2",
+  "created": "2026-11-02T14:27:35+00:00",
+  "seeds_path": "repos/edm-ars-public/data_registry/literature_seeds.yaml",
+  "recheck": false,
+  "only": [
+    "zumbo1999",
+    "mcdonald1999",
+    "bandura1997",
+    "imbens_rubin2015",
+    "hernan_robins2020",
+    "rumberger2011",
+    "knowles2015",
+    "lumley2010"
+  ],
+  "summary": {
+    "schema": "literature_seeds_report_v1",
+    "n_works": 49,
+    "n_verified": 49,
+    "n_unverified": 0,
+    "n_methods": 39,
+    "n_venue_records": 45,
+    "n_dropped": 4,
+    "topics": {
+      "measurement_invariance_irt": {
+        "n": 15,
+        "verified": 15,
+        "methods": 15
+      },
+      "self_efficacy_educational_choice": {
+        "n": 7,
+        "verified": 7,
+        "methods": 0
+      },
+      "causal_inference": {
+        "n": 9,
+        "verified": 9,
+        "methods": 9
+      },
+      "treatment_rules": {
+        "n": 6,
+        "verified": 6,
+        "methods": 6
+      },
+      "dropout_prediction": {
+        "n": 10,
+        "verified": 10,
+        "methods": 7
+      },
+      "survey_design": {
+        "n": 2,
+        "verified": 2,
+        "methods": 2
+      }
+    }
+  },
+  "canon_reachability": {
+    "ok": true,
+    "families": {
+      "psychometric_measurement": {
+        "topic_canon": 22,
+        "methods_canon": 15,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "causal_effect": {
+        "topic_canon": 16,
+        "methods_canon": 9,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "treatment_rule": {
+        "topic_canon": 13,
+        "methods_canon": 6,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "dropout_prediction": {
+        "topic_canon": 10,
+        "methods_canon": 7,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      },
+      "generic_prediction": {
+        "topic_canon": 17,
+        "methods_canon": 7,
+        "required": {
+          "topic_canon": 5,
+          "methods_canon": 3
+        },
+        "reachable": true
+      }
+    }
+  },
+  "venue_availability": {
+    "available": 45,
+    "unavailable": 4
+  },
+  "dropped_seeds": [
+    {
+      "id": "nces_hsls09_documentation",
+      "topic": "survey_design",
+      "title": "High School Longitudinal Study of 2009 (HSLS 09) base-year data file documentation",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "zumbo1999",
+      "topic": "measurement_invariance_irt",
+      "title": "A handbook on the theory and methods of differential item functioning (DIF)",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "hernan_robins2020",
+      "topic": "causal_inference",
+      "title": "Causal inference - what if",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    },
+    {
+      "id": "knowles2015",
+      "topic": "dropout_prediction",
+      "title": "Of needles and haystacks - building an accurate statewide dropout early warning system in Wisconsin",
+      "reason": "unverifiable: no Crossref/OpenAlex title match",
+      "checks": [
+        {
+          "source": "crossref_search",
+          "status": "no_match"
+        },
+        {
+          "source": "openalex_search",
+          "status": "no_match"
+        }
+      ]
+    }
+  ],
+  "api": {
+    "requests": 40,
+    "cache_hits": 7,
+    "failures": 24,
+    "budget_exhausted": false
+  },
+  "api_errors": [],
+  "elapsed_s": 58.4,
+  "results": [
+    {
+      "id": "zumbo1999",
+      "topic": "measurement_invariance_irt",
+      "status": "unverified",
+      "cached": false,
+      "sources": []
+    },
+    {
+      "id": "mcdonald1999",
+      "topic": "measurement_invariance_irt",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "bandura1997",
+      "topic": "self_efficacy_educational_choice",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "imbens_rubin2015",
+      "topic": "causal_inference",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search",
+        "openalex_doi"
+      ]
+    },
+    {
+      "id": "hernan_robins2020",
+      "topic": "causal_inference",
+      "status": "unverified",
+      "cached": false,
+      "sources": []
+    },
+    {
+      "id": "rumberger2011",
+      "topic": "dropout_prediction",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search"
+      ]
+    },
+    {
+      "id": "knowles2015",
+      "topic": "dropout_prediction",
+      "status": "unverified",
+      "cached": false,
+      "sources": []
+    },
+    {
+      "id": "lumley2010",
+      "topic": "survey_design",
+      "status": "verified",
+      "cached": false,
+      "sources": [
+        "crossref_search"
+      ]
+    }
+  ]
+}

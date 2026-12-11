@@ -6,6 +6,7 @@ can access dataset-specific constants without hardcoding them.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import Any, Mapping
 
 
 class DatasetAdapter(ABC):
@@ -199,6 +200,81 @@ class ASSISTments0910Adapter(DatasetAdapter):
         return []  # no demographics in the public log
 
 
+#: Phase 1j batch 54a (class B: agents are told it, through the data report's
+#: warnings). The multilevel warning of every run with a run registry; no
+#: warning text is taken from a registry.
+GENERATED_MULTILEVEL_WARNING = (
+    "Any nesting of the units (for example, students in schools) is not "
+    "modeled. This is a limitation."
+)
+
+
+class GeneratedDatasetAdapter(DatasetAdapter):
+    """The adapter of a run that holds a registry of its own (batch 54a).
+
+    It is made from the registry's content and sha256 and reads nothing after,
+    so an adapter object does not change when the run's registry is reset. It
+    is not in ``_DATASET_REGISTRY``: the factory gives it only while a run
+    registry is active, for that registry's own name. Its fields (the note's
+    point 8): the name; ``temporal_order``, else ``[]``; the declared missing
+    codes (``missingness.sentinel_codes_or_labels``, where the hand-written
+    registries declare them), else ``[]``; ``levels.student`` as the sample
+    size, an int (refused if absent); ``data_file``; the variables flagged
+    ``protected_attribute: true``, else ``[]``. ``[]`` and an int, because
+    the task templates call two of them as defaults of ``.get()``.
+    """
+
+    def __init__(self, registry: Mapping[str, Any], sha256: str) -> None:
+        from src import registry_resolver
+
+        where = "for the generic adapter"
+        name = registry.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise registry_resolver.RunRegistryError(
+                "The run registry " + where + " has no name."
+            )
+        self._name = name
+        self._sample_size = registry_resolver.sample_size(registry, where)
+        order = registry.get("temporal_order")
+        self._temporal_order = list(order) if isinstance(order, (list, tuple)) else []
+        missingness = registry.get("missingness")
+        codes = (
+            missingness.get("sentinel_codes_or_labels")
+            if isinstance(missingness, Mapping)
+            else None
+        )
+        self._missing_codes = list(codes) if isinstance(codes, (list, tuple)) else []
+        self._data_file = str(registry.get("data_file") or "")
+        protected = [
+            str(entry["name"])
+            for entry in registry_resolver.variable_entries(registry)
+            if entry.get("protected_attribute") is True and entry.get("name")
+        ]
+        self._protected = list(dict.fromkeys(protected))
+        self.registry_sha256 = str(sha256)
+
+    def get_name(self) -> str:
+        return self._name
+
+    def get_temporal_order(self) -> list[str]:
+        return list(self._temporal_order)
+
+    def get_missing_codes(self) -> list:
+        return list(self._missing_codes)
+
+    def get_sample_size(self) -> int:
+        return self._sample_size
+
+    def get_raw_data_filename(self) -> str:
+        return self._data_file
+
+    def get_multilevel_warning(self) -> str | None:
+        return GENERATED_MULTILEVEL_WARNING
+
+    def get_protected_attributes(self) -> list[str]:
+        return list(self._protected)
+
+
 _DATASET_REGISTRY: dict[str, type[DatasetAdapter]] = {
     "hsls09_public": HSLS09Adapter,
     "els_2002": ELS2002Adapter,
@@ -208,7 +284,24 @@ _DATASET_REGISTRY: dict[str, type[DatasetAdapter]] = {
 
 
 def create_dataset_adapter(dataset_name: str) -> DatasetAdapter:
-    """Create a DatasetAdapter instance for the given dataset name."""
+    """Create a DatasetAdapter instance for the given dataset name.
+
+    Phase 1j batch 54a (the note's point 5): while a run registry is active,
+    the generic adapter is given for that registry's own name only, and
+    another name is refused with a plain error. With none active, every name
+    is handled as before, an unknown one refused with the same message.
+    """
+    from src import registry_resolver
+
+    current = registry_resolver.active()
+    if current is not None:
+        if dataset_name != current.name:
+            raise registry_resolver.RunRegistryError(
+                "A run registry for dataset " + repr(current.name) + " is active in "
+                "this process; no adapter is given for dataset " + repr(dataset_name)
+                + " while it is: a run with a run registry reads only its own registry."
+            )
+        return GeneratedDatasetAdapter(current.content(), current.sha256)
     cls = _DATASET_REGISTRY.get(dataset_name)
     if cls is None:
         raise ValueError(

@@ -9,7 +9,9 @@ from typing import Any
 
 import yaml
 
-from src.agents.base import BaseAgent, parse_llm_json
+from src import dataset_texts, prompt_layout
+from src.agents.base import BaseAgent, TruncatedResponseError, parse_llm_json
+from src.results_view import agent_data_report_view, agent_results_view
 
 _VALID_VERDICTS = {"PASS", "REVISE", "ABORT"}
 # Default valid agents for revision targeting (overridden by TaskTemplate at runtime)
@@ -30,6 +32,32 @@ _REQUIRED_REVIEW_KEYS = {
 
 
 _OPTIONAL_REVIEW_KEYS: set[str] = {"novelty_review"}
+
+#: Phase 1g section 7.2 I37: the Critic has its own token budget.  The review is
+#: one large JSON deliverable (LENS A/B/C scratchpad + the report), and 8,192
+#: tokens cut both cycle-2 responses in rev2_ITR_r3 mid-JSON.  The prompt YAML
+#: carries the budget; this floor keeps a config that predates the key from
+#: resolving back to the old 8,192 ceiling.
+#: Phase 1j WP-T T4: 1.5 x the Critic's 1i 99th-percentile completion (10,736
+#: tokens -> 16,104), lowered from the old 16,384 floor; never raised.
+#: Evidence: runs/phase1j_output_caps.md.
+_CRITIC_MIN_MAX_TOKENS = 16104
+#: One truncation retry doubles the budget, never past this ceiling.
+_CRITIC_MAX_MAX_TOKENS = 65536
+
+#: Appended to the second call when the first response hit the ceiling: a
+#: shorter schema needs less room, so the retry changes both the budget and the
+#: shape it asks for.
+_COMPACT_SCHEMA_INSTRUCTION = (
+    "\n\nCOMPACT SCHEMA (the previous response was cut off at the token "
+    "ceiling). Re-emit the COMPLETE review_report as ONE json code block and "
+    "nothing else: keep these top-level keys - overall_verdict, "
+    "overall_quality_score, problem_formulation_review, data_preparation_review, "
+    "analysis_review, substantive_review, revision_instructions; make every "
+    "section a short object (score + at most 3 short issue strings); put each "
+    "agents revision instructions in one short sentence list; omit "
+    "novelty_review, all explanatory prose and every repeated quotation."
+)
 
 
 class Critic(BaseAgent):
@@ -61,6 +89,10 @@ class Critic(BaseAgent):
         cycle = revision_cycle if revision_cycle is not None else self.ctx.revision_cycle
 
         registry = self.load_registry()
+        # Phase 1h H5: only the registry entries this spec uses reach the prompt.
+        from src.registry_context import registry_for_prompt
+
+        registry = registry_for_prompt(registry, spec)
         task_template = self.load_task_template()
         checklist = self._load_checklist()
 
@@ -77,18 +109,21 @@ class Critic(BaseAgent):
             pre_critic_failures=pre_critic_failures or [],
         )
 
-        llm_response = self.call_llm(user_message)
+        llm_response = self._review_response(user_message)
 
-        # Extract the LAST ```json block — response may have reasoning preamble
-        # (LENS A/B/C sections) before the final JSON deliverable
-        json_text = self._extract_last_json_block(llm_response)
+        # Phase 1g section 7.2 I37: parse the LAST COMPLETE JSON object, never
+        # the whole text.  The LENS A/B/C scratchpad precedes the deliverable,
+        # and a response cut off at the token ceiling has no closing fence, so
+        # both an unterminated block and the raw text are unusable.
+        json_text = self._extract_last_json_object(llm_response)
         try:
             review_report = parse_llm_json(json_text)
         except json.JSONDecodeError as first_err:
             # F-B2-CRITIC-MALFORMED-JSON (Phase B first live run): the LLM
-            # occasionally emits an unterminated string / truncated JSON.
+            # occasionally emits an unterminated string / malformed JSON.
             # One targeted re-prompt before the SPEC §8 abort — same
-            # philosophy as the DE/Analyst fix loops.
+            # philosophy as the DE/Analyst fix loops.  The re-prompt asks for
+            # the compact schema and the Critic's own (larger) budget.
             self.ctx.log.append({
                 "timestamp": datetime.utcnow().isoformat(),
                 "agent": self.agent_name,
@@ -103,8 +138,10 @@ class Critic(BaseAgent):
                 f"({first_err}). Re-emit the COMPLETE review_report as a single "
                 "valid ```json code block. Escape all quotes and newlines "
                 "inside strings; do not truncate."
+                + _COMPACT_SCHEMA_INSTRUCTION,
+                max_tokens=self._review_retry_budget(self._critic_budget()),
             )
-            json_text = self._extract_last_json_block(retry_response)
+            json_text = self._extract_last_json_object(retry_response)
             review_report = parse_llm_json(json_text)  # 2nd failure aborts per SPEC §8
             llm_response = retry_response
         review_report = self._validate_review_report(review_report)
@@ -159,6 +196,155 @@ class Critic(BaseAgent):
         return text
 
     # ------------------------------------------------------------------
+    # I37: own token budget, truncation retry, last complete JSON object
+    # ------------------------------------------------------------------
+
+    def _critic_budget(self) -> int:
+        """The Critic's own output budget; never the old 8,192 ceiling."""
+        base = int(getattr(self, "max_tokens", 0) or 0)
+        return max(base, _CRITIC_MIN_MAX_TOKENS)
+
+    def _review_retry_budget(self, budget: int) -> int:
+        """A larger budget for the one truncation retry (capped)."""
+        doubled = max(int(budget) * 2, int(budget) + 4096)
+        return min(doubled, _CRITIC_MAX_MAX_TOKENS)
+
+    def _review_response(self, user_message: str) -> str:
+        """One review call, with ONE truncation-aware retry.
+
+        The provider's stop reason is read through the base agent's
+        on_truncation="raise" policy, so a "length" finish is a fact rather
+        than something inferred from the text.  The retry doubles the budget
+        and asks for the compact schema.  If the retry is cut too, the last
+        complete JSON object in its partial text is still usable (the caller
+        parses it); the truncation record stays used, so the run blocks on
+        truncated_output honestly.
+        """
+        budget = self._critic_budget()
+        try:
+            return self.call_llm(
+                user_message, max_tokens=budget, on_truncation="raise"
+            )
+        except TruncatedResponseError as first:
+            self.ctx.log.append({
+                "timestamp": datetime.utcnow().isoformat(),
+                "agent": self.agent_name,
+                "message": (
+                    "Critic response truncated at the "
+                    f"{getattr(first, 'max_tokens', budget)}-token ceiling "
+                    f"(stop_reason={getattr(first, 'stop_reason', 'length')!r}); "
+                    "one retry with a larger budget and the compact schema."
+                ),
+            })
+            retry_budget = self._review_retry_budget(budget)
+            try:
+                retry_text = self.call_llm(
+                    user_message + _COMPACT_SCHEMA_INSTRUCTION,
+                    max_tokens=retry_budget,
+                    on_truncation="raise",
+                )
+            except TruncatedResponseError as second:
+                # Keep the final truncation record as used: its content (the
+                # last complete JSON object) is what the review will use.  The
+                # earlier truncated response was superseded.
+                self._mark_truncations_replaced(keep=1)
+                self.ctx.log.append({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": self.agent_name,
+                    "message": (
+                        "Critic retry truncated again at the "
+                        f"{getattr(second, 'max_tokens', retry_budget)}-token "
+                        "ceiling; parsing the last complete JSON object from "
+                        "the partial response."
+                    ),
+                })
+                return str(getattr(second, "partial_text", "") or "")
+            self._mark_truncations_replaced(keep=0)
+            return retry_text
+
+    def _mark_truncations_replaced(self, *, keep: int = 0) -> None:
+        """Mark the Critic's superseded truncation records as not used.
+
+        Phase 1d section 1: a truncation blocks only when its content was
+        used.  A response the larger-budget retry replaced was not used, so
+        its record must not make truncated_output fire.
+        """
+        try:
+            records = self._truncation_records()
+        except Exception:  # noqa: BLE001 - the release fact still has ctx.errors
+            return
+        mine = [
+            record
+            for record in records
+            if isinstance(record, dict)
+            and record.get("agent") == self.agent_name
+            and not record.get("replaced_by_retry")
+            and str(record.get("disposition") or "") == "truncated_output_used"
+            and record.get("policy") == "raise"
+        ]
+        superseded = mine[: max(0, len(mine) - int(keep))]
+        for record in superseded:
+            record["used"] = False
+            record["disposition"] = "truncated_output_replaced"
+            record["retried"] = True
+            record["replaced_by_retry"] = True
+            record["replaced_at"] = datetime.utcnow().isoformat()
+        if superseded:
+            self.ctx.log.append({
+                "timestamp": datetime.utcnow().isoformat(),
+                "agent": self.agent_name,
+                "message": (
+                    "TRUNCATION REPLACED BY RETRY (truncated_output_replaced): "
+                    + str(len(superseded))
+                    + " Critic response(s) were superseded by a larger-budget "
+                    "retry; their content was not used."
+                ),
+            })
+
+    @staticmethod
+    def _is_complete_json_object(text: str) -> bool:
+        try:
+            payload = json.loads(text)
+        except (TypeError, ValueError):
+            return False
+        return isinstance(payload, dict)
+
+    @classmethod
+    def _extract_last_json_object(cls, text: str) -> str:
+        """The last COMPLETE JSON object in an LLM response.
+
+        Never returns an unterminated block and never returns the whole text.
+        A complete fenced JSON block is preferred (the multi-persona protocol
+        puts the deliverable last); otherwise the last balanced object anywhere
+        in the response, which is what a response cut off mid-fence still
+        yields when its JSON object completed before the cut.
+        """
+        source = text or ""
+        matches = list(re.finditer(r"```json\s*\n(.*?)```", source, re.DOTALL))
+        if matches:
+            candidate = matches[-1].group(1).strip()
+            if cls._is_complete_json_object(candidate):
+                return candidate
+        decoder = json.JSONDecoder()
+        best = ""
+        index = 0
+        while True:
+            start = source.find("{", index)
+            if start < 0:
+                break
+            try:
+                payload, end = decoder.raw_decode(source[start:])
+            except json.JSONDecodeError:
+                index = start + 1
+                continue
+            if isinstance(payload, dict):
+                best = source[start:start + end]
+                index = start + end
+            else:
+                index = start + 1
+        return best
+
+    # ------------------------------------------------------------------
     # File loaders
     # ------------------------------------------------------------------
 
@@ -166,7 +352,11 @@ class Critic(BaseAgent):
         """Load the methodological checklist YAML used during review."""
         checklist_path = self.task_template.get_critic_checklist_path()
         with open(checklist_path, encoding="utf-8") as f:
-            return yaml.safe_load(f) or {}
+            raw_text = f.read()
+        source = "rubric:" + os.path.basename(checklist_path)
+        dataset_name = getattr(getattr(self, "ctx", None), "dataset_name", None)
+        raw_text = dataset_texts.substitute(source, raw_text, dataset_name)
+        return yaml.safe_load(raw_text) or {}
 
     # ------------------------------------------------------------------
     # Message builders
@@ -231,50 +421,55 @@ class Critic(BaseAgent):
         max_cycles = self.ctx.max_revision_cycles
         at_max = revision_cycle >= max_cycles
 
+        # Phase 1j WP-T T1: the run-shared blocks first, then the per-call
+        # artifacts, then the per-call tail. The T0 replay
+        # (runs/phase1j_cache_layout.md) found the three YAML blocks identical
+        # in 98 of 98 consecutive Critic-call pairs, while results.json changed
+        # in 96: the registry stays first so a shared prefix survives when the
+        # revision cycle changes the artifacts.
+        #
+        # The Task Template and the Methodological Checklist stay AFTER the
+        # artifacts, where the Critic has read them in every run since 1g: T1
+        # first moved them to the front, and the owner's review of 2026-11-06
+        # put them back: moving them costs 5.5 points of same-run cache
+        # (7.9 points same-round) in the after-T1 table, about $0.002 a run at
+        # the smoke rounds' price, and it is a prompt-order change the Critic's
+        # judgment does not need. The registry and the other run-stable blocks
+        # stay first (owner's call, 2026-11-06).
         parts = [
-            "## Run Configuration (settings this run's checklist depends on)",
-            "```json",
-            json.dumps(self._checklist_relevant_config(), indent=2),
-            "```",
-            "",
-            "## research_spec.json",
-            "```json",
-            json.dumps(research_spec or {}, indent=2),
-            "```",
-            "",
-            "## literature_context.json",
-            "```json",
-            json.dumps(literature_context or {}, indent=2),
-            "```",
-            "",
-            "## data_report.json",
-            "```json",
-            json.dumps(data_report or {}, indent=2),
-            "```",
-            "",
-            "## results.json",
-            "```json",
-            json.dumps(results_object or {}, indent=2),
-            "```",
-            "",
-            "## Dataset Registry (YAML)",
-            "```yaml",
-            yaml.dump(registry, default_flow_style=False, allow_unicode=True),
-            "```",
-            "",
-            "## Task Template",
-            "```yaml",
-            yaml.dump(task_template, default_flow_style=False, allow_unicode=True),
-            "```",
-            "",
-            "## Methodological Checklist",
-            "```yaml",
-            yaml.dump(checklist, default_flow_style=False, allow_unicode=True),
-            "```",
-            "",
-            "## Revision Context",
-            f"- current_revision_cycle: {revision_cycle}",
-            f"- max_revision_cycles: {max_cycles}",
+            "## Dataset Registry (YAML)\n"
+            + prompt_layout.yaml_block(
+                yaml.dump(registry, default_flow_style=False, allow_unicode=True)
+            ),
+            "## Run Configuration (settings this run's checklist depends on)\n"
+            + prompt_layout.json_block(self._checklist_relevant_config()),
+        ]
+        if findings_memory_summary:
+            # Near-constant across a run's calls (96 of 98 pairs in the T0
+            # replay): keep it in the shared head, where it is served from
+            # the cache, instead of in the per-call tail.
+            parts += [
+                "## Findings Memory Summary\n" + findings_memory_summary,
+            ]
+        parts += [
+            "## research_spec.json\n" + prompt_layout.json_block(research_spec or {}),
+            "## literature_context.json\n"
+            + prompt_layout.json_block(literature_context or {}),
+            "## data_report.json\n"
+            + prompt_layout.data_report_block(agent_data_report_view(data_report or {}, results_object)),
+            "## results.json\n"
+            # Phase 1j WP1: the compact view (per-unit arrays summarized out).
+            + prompt_layout.json_block(agent_results_view(results_object or {})),
+            # Owner's review of T1: read the template and the checklist after
+            # the artifacts, as in 1g-1i, not before them.
+            "## Task Template\n"
+            + prompt_layout.yaml_block(
+                yaml.dump(task_template, default_flow_style=False, allow_unicode=True)
+            ),
+            "## Methodological Checklist\n"
+            + prompt_layout.yaml_block(
+                yaml.dump(checklist, default_flow_style=False, allow_unicode=True)
+            ),
         ]
 
         if at_max:
@@ -300,27 +495,27 @@ class Critic(BaseAgent):
                 "the issues were left unresolved."
             )
 
-        if findings_memory_summary:
-            parts += [
-                "",
-                "## Findings Memory Summary",
-                findings_memory_summary,
-            ]
-
         if pre_critic_failures:
             failure_lines = [
                 f"- [{f.severity}] {f.check_id} (target: {f.target_agent}): {f.message}"
                 for f in pre_critic_failures
             ]
             parts += [
-                "",
-                "## Pre-Critic Automated Checks (already confirmed — do not re-derive)",
-                "The following issues were detected deterministically before this review:",
-                "\n".join(failure_lines),
-                "Treat these as confirmed findings when scoring the relevant sections.",
+                "## Pre-Critic Automated Checks (already confirmed — do not re-derive)\n"
+                "The following issues were detected deterministically before this review:\n"
+                + "\n".join(failure_lines)
+                + "\nTreat these as confirmed findings when scoring the relevant sections.",
             ]
 
-        return "\n".join(parts)
+        # T1: the revision counter changes on every call, so it closes the
+        # prompt: attempt counters stay out of the shared head (plan section
+        # 8.2), and an earlier differing byte would cut the cached prefix.
+        parts += [
+            "## Revision Context\n"
+            f"- current_revision_cycle: {revision_cycle}\n"
+            f"- max_revision_cycles: {max_cycles}",
+        ]
+        return prompt_layout.compose_blocks(parts)
 
     # ------------------------------------------------------------------
     # Validation

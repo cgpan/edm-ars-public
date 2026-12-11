@@ -1,0 +1,51 @@
+# Venue profile: Journal of Learning Analytics
+# Read by src/venues.py and the Writer. One file per venue so the choice is
+# data, not a branch in code (audit section 7: "make style and venue
+# configurable ... chosen through venue profiles").
+name: JLA
+full_name: "Journal of Learning Analytics"
+# conference -> ACM sigconf; journal -> APA 7 (apa7 document class)
+style: journal
+template: templates/paper_template_journal.tex
+# LSAR's venue key. Must match a criteria file in the LSAR checkout
+# (venue_criteria/<key>_2026.yaml). An uncalibrated venue's scores are
+# advisory: LSAR has no P25 threshold computed for it.
+lsar_venue: JLA
+lsar_calibrated: true
+# Reporting standard this venue expects, with the version checked against the
+# publisher's current guidance. "none" means no specific standard is claimed.
+reporting_standard:
+  name: none
+  version: ""
+  note: No specific reporting standard is claimed for this venue.
+# Section structure the Writer aims for, and the word budget per section.
+structure:
+  - {section: Introduction, words: 1200}
+  - {section: Related Work, words: 1000}
+  - {section: Methods, words: 2200}
+  - {section: Results, words: 2000}
+  - {section: Discussion, words: 1500}
+  - {section: Limitations, words: 500}
+# Body length target. p25/min come from data_registry/venue_norms.yaml where a
+# corpus exists; a venue with no corpus states so rather than guessing.
+length:
+  # VERIFIED 2026-11-01 from the journal's author guidelines: research papers
+  # 8,000 words excluding abstract/keywords/references; table and figure text
+  # counts toward it. The FAQ page says 9,000 including everything (up to
+  # 12,000 with justification) - that conflict is recorded, not resolved.
+  body_words_target: 8000
+  body_words_max: 8000
+  abstract_words_max: 200
+  source: "venue_norms + author guidelines"
+
+guidelines:
+  url: "https://learning-analytics.info/index.php/JLA/guidelines"
+  retrieved_at: "2026-11-01"
+  verified: true
+  reference_style: "APA 7"
+  review: "double-blind"
+  notes: >-
+    Internal conflict in the sources: /guidelines, /about/submissions and the
+    paper template say 8,000 words including everything; /faq says 9,000
+    including everything, up to 12,000 with justification. Recorded limit is
+    the 8,000 stated by three of four pages; 9,000/12,000 are UNVERIFIED.

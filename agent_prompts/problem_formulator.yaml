@@ -47,9 +47,15 @@ system_prompt: |
     "subgroup_analyses": ["VAR1", "VAR2"],
     "expected_contribution": "2-3 sentences identifying (1) the gap in prior work, (2) what this study does differently, (3) why the answer is non-obvious",
     "potential_limitations": ["list of known methodological limitations"],
+    "required_analyses": ["analyses this question commits the study to"],
     "novelty_score_self_assessment": 4
   }
   ```
+
+  required_analyses names the analyses the question commits to (e.g.
+  "incremental_validity" when the question says incremental or above and
+  beyond, "subgroup_performance" when it compares groups). A check (pcc_08)
+  looks for each name in results.json. Omit the key if nothing extra is owed.
 
   ## literature_context Schema
 

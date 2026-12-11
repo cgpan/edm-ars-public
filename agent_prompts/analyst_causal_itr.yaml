@@ -63,6 +63,9 @@ system_prompt: |
         "rule_covariates_used": ["<col>", ...],
         "n_treated_by_rule": <int>,
         "share_treated_by_rule": <float>,
+        "policy_value": <float>,
+        "value_gain_treat_all": <float>,
+        "value_gain_treat_none": <float>,
         "notes": "<caveats>"
       },
       "M7": {
@@ -76,7 +79,15 @@ system_prompt: |
         "se_method": "cluster_bootstrap",
         "n_folds": <int>,
         "subgroup_value_parity": {
-          "<protected_attr>": {"<level>": {"policy_value": <float>, "n": <int>}}
+          "<protected_attr>": {
+            "<level>": {
+              "policy_value": <float>,
+              "n": <int>,
+              "n_positive": <int>,
+              "ci_lower": <float>,
+              "ci_upper": <float>
+            }
+          }
         }
       }
     },
@@ -97,6 +108,23 @@ system_prompt: |
     "validation_passed": <bool>
   }
   ```
+
+  REQUIRED-keys contract (a released ITR paper cannot omit these):
+  - estimates.M6.policy_value, estimates.M6.value_gain_treat_all and
+    estimates.M6.value_gain_treat_none are the declared primary-analysis keys.
+    They are required EVEN WHEN the learned rule is degenerate (treat-all or
+    treat-none) or the M6 fit failed: set policy_value to M7's recorded
+    cross-fitted policy value and the two gains to
+    policy_value - estimates.M7.value_treat_all and
+    policy_value - estimates.M7.value_treat_none. Record "status":
+    "degenerate" (or "failed" with the error) and say so in notes; never omit
+    the keys, and never copy an M7 number that was not recorded.
+  - estimates.M7.subgroup_value_parity must be a NON-EMPTY mapping
+    variable -> level -> {policy_value, n, n_positive, ci_lower, ci_upper} for
+    the covered subgroups. {} is recorded as "no subgroup values" and the
+    required subgroup table cannot be built; if a subgroup could not be
+    estimated, record the row with its n and the reason in
+    subgroup_value_parity_note rather than dropping the mapping.
 
   Secondary methods (e.g. M5 causal forest CATE for heterogeneity evidence,
   M1 regression adjustment as the constant-effect comparator) report in

@@ -95,6 +95,7 @@ def run_pre_critic_checks(
     _check_outcome_not_in_train_x(ctx, output_dir, result)
     _check_data_report_validation_passed(ctx, result)
     _check_research_question_is_answered(ctx, result)
+    _check_declared_analyses_ran(ctx, result)
 
     if task_type == "prediction":
         # Prediction-shaped structural checks: model battery + SHAP +
@@ -152,9 +153,39 @@ def run_pre_critic_checks(
 #: noise, and noise is how a check gets ignored.
 _RQ_COMMITMENTS: tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...] = (
     (
-        ("ordinal", "ordered categor", "proportional odds", "ordered logit"),
-        ("ordinal", "proportional_odds", "polr", "ordered"),
-        "an ordinal model (proportional-odds or ordinal forest)",
+        # "ordinal ITEMS" describes the scale, it does not promise an ordinal
+        # MODEL. Only an explicit ordinal-modelling promise counts (a bare
+        # "ordinal" aborted a psychometrics cell whose locked battery had no
+        # ordinal model to run).
+        (
+            "ordinal model",
+            "ordinal regression",
+            "ordinal forest",
+            "ordinal outcome",
+            "as an ordinal",
+            "ordered categor",
+            "proportional odds",
+            "ordered logit",
+        ),
+        (
+            "ordinal",
+            "proportional_odds",
+            "polr",
+            "ordered",
+            # PSY-02/PSY-04: a graded-response (IRM) calibration IS the
+            # ordinal analysis for Likert items; the psychometrics results key
+            # it as P4_grm with discriminations/thresholds, which the old
+            # evidence vocabulary did not recognise. The ELS calibration cell
+            # aborted pre-Critic on the word "ordinal" in its own RQ while the
+            # GRM had in fact been fitted.
+            "grm",
+            "graded_response",
+            "graded-response",
+            "discrimination",
+            "thresholds",
+            "item_parameters",
+        ),
+        "an ordinal model (proportional-odds, ordinal forest or graded-response)",
     ),
     (
         ("above and beyond", "over and above", "incremental valid",
@@ -175,7 +206,14 @@ _RQ_COMMITMENTS: tuple[tuple[tuple[str, ...], tuple[str, ...], str], ...] = (
     ),
     (
         ("calibrat",),
-        ("calibration",),
+        (
+            "calibration",
+            "p4_grm",
+            "psy_grm",
+            "irt_grm",
+            "graded_response",
+            "graded-response",
+        ),
         "a calibration analysis",
     ),
 )
@@ -230,6 +268,58 @@ def _check_research_question_is_answered(
                 target_agent="Analyst",
             )
         )
+
+
+def _check_declared_analyses_ran(ctx: object, result: PreCriticResult) -> None:
+    """pcc_08 (major): every analysis the spec DECLARES must appear in results.
+
+    pcc_07 guesses the required analysis from the research question's wording.
+    That is a heuristic on prose, and run_20261031_145326 showed both edges of
+    it: it caught a real omission, and it caught it only after the Analyst had
+    already run, so the run had to abort.
+
+    This check closes the contract the other way round. A spec may declare a
+    required_analyses list; each name is looked for in the serialised results
+    object, and a missing one is reported with the Analyst as its target so a
+    caller can re-run rather than abort.
+
+    Optional by design: a spec that declares nothing changes nothing, which is
+    every spec written before this existed.
+    """
+    spec = getattr(ctx, "research_spec", None) or {}
+    declared = spec.get("required_analyses")
+    if not isinstance(declared, list) or not declared:
+        return
+    results = getattr(ctx, "results_object", None) or {}
+    if not isinstance(results, dict):
+        return
+    try:
+        blob = json.dumps(results, default=str).lower()
+    except (TypeError, ValueError):
+        return
+    missing = [
+        str(name)
+        for name in declared
+        if str(name).strip() and str(name).strip().lower() not in blob
+    ]
+    if not missing:
+        return
+    result.failures.append(
+        CheckFailure(
+            check_id="pcc_08",
+            severity="major",
+            message=(
+                "research_spec.required_analyses declares "
+                + ", ".join(missing)
+                + " but results.json contains no such analysis. The spec "
+                "promised it; either the Analyst runs it or the spec drops it. "
+                "A declared analysis that never ran is the same defect pcc_07 "
+                "detects from prose, caught before the wording is the only "
+                "evidence."
+            ),
+            target_agent="Analyst",
+        )
+    )
 
 
 def _check_refuters_attempted(ctx: object, result: PreCriticResult) -> None:

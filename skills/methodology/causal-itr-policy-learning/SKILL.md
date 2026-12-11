@@ -70,8 +70,17 @@ Do NOT re-implement the recipe: call the shipped helpers
 
 ```python
 gamma = analysis_helpers.itr_dr_pseudo_outcomes(df, T, Y, adjustment_cols, groups=school_ids)
-tree, rule_text, share = analysis_helpers.itr_learn_policy_tree(df, gamma, rule_covariate_cols)
+tree, rule_text, share, rule_covariates_used = analysis_helpers.itr_learn_policy_tree(
+    df, gamma, rule_covariate_cols
+)
 ```
+
+The helper returns FOUR values. `rule_covariates_used` is the list of
+covariates the fitted tree actually splits on, read from the tree itself.
+Report it verbatim in `estimates.M6.rule_covariates_used`; never report the
+offered `rule_covariate_cols` as if they were used, and never walk
+`tree.tree_` by hand (a hand-rolled walk tested `node.feature >= 0` on
+numpy arrays and crashed with "truth value ... ambiguous").
 
 `itr_learn_policy_tree` raises ValueError on a degenerate rule (share
 outside [0.02, 0.98]) - catch it and report "no meaningful targeting
@@ -95,13 +104,93 @@ a hand-rolled re-implementation).
 
 `estimates.M6` per the causal_itr Analyst prompt: `policy_rule_text`,
 `tree_depth`, `rule_covariates_used`, `n_treated_by_rule`,
-`share_treated_by_rule`, `notes`.
+`share_treated_by_rule`, `policy_value`, `value_gain_treat_all`,
+`value_gain_treat_none`, `notes`.
+
+### Required-keys contract (a released ITR paper cannot omit these)
+
+These are the spec's declared primary-analysis keys; the round-1
+ho_itr cell blocked with primary_analysis_failed because a degenerate
+treat-all rule recorded status="failed" and omitted them.
+
+- `estimates.M6.policy_value` = the recorded cross-fitted policy value.
+- `estimates.M6.value_gain_treat_all` =
+  `policy_value - estimates.M7.value_treat_all`.
+- `estimates.M6.value_gain_treat_none` =
+  `policy_value - estimates.M7.value_treat_none`.
+- A degenerate rule is a FINDING, not a reason to omit keys: keep the keys,
+  set `status` to "degenerate"/"failed", and say in `notes` that the rule
+  does not beat the best constant. These are arithmetic on recorded M7
+  numbers; never compute an M7 number the evaluation did not record. The
+  deterministic seat belt `src.itr_contract.ensure_primary_analysis_keys`
+  fills the same keys at ANALYZING, but the generated code must record them.
+
+`estimates.M7.subgroup_value_parity` must be a NON-EMPTY
+variable -> level -> `{policy_value, n, n_positive, ci_lower, ci_upper}`
+mapping for the covered subgroups; `{}` means "no subgroup values" and the
+required `itr_tab3_subgroups` table cannot be built. If a subgroup could not
+be estimated, record the row with its n and put the reason in
+`subgroup_value_parity_note` rather than dropping the mapping.
 
 ## Failures prevented
 
 Rule-covariate leakage (conditioning on unactionable covariates);
 in-sample policy evaluation; black-box uninterpretable regimes;
 degenerate near-constant rules reported as "targeting".
+
+## Phase 1d section 4: spec soundness and crash honesty
+
+### The exposure must be manipulable, or the estimand hypothetical
+
+A causal-ITR spec whose treatment is a median split of a measured
+psychological construct (e.g. `X1MTHEFF` math self-efficacy) is not
+estimating the effect of an intervention a school could assign. "Above vs
+below median self-efficacy" is a naturally occurring state; the policy value
+of "being above median" is not the effect of any counselling program.
+
+Before planning M6/M7, the spec MUST contain ONE of:
+
+```yaml
+# Option A: an explicit hypothetical intervention
+hypothetical_intervention:
+  intervention: "assignment to a support program intended to raise math self-efficacy"
+  definition: "the intervention shifts the latent factor score by the observed above-median vs below-median contrast"
+  target_population: "HSLS:09 Wave-4 respondents, overlap population"
+  assumptions: ["no unmeasured confounding", "consistency", "positivity"]
+  estimand: "policy value of assigning the intervention by the learned rule"
+```
+
+or be reframed as a PREDICTION / associational heterogeneity question (which
+subgroup has higher college attendance), with no policy-value language.
+
+If neither is present, the methods checker reports
+`NON_MANIPULABLE_EXPOSURE` and the run must reframe or add the block — the
+prose cannot repair a spec that asks for unassignable effects.
+
+### Helper call signature: column names OR aligned arrays
+
+The ITR helpers accept a column name or an aligned 1-D array for
+`treatment_col`/`outcome_col`:
+
+```python
+gamma = analysis_helpers.itr_dr_pseudo_outcomes(
+    df, "X1MTHEFF_binary", "X4EVRATNDCLG", adj_cols, groups=school_ids)
+# or: analysis_helpers.itr_dr_pseudo_outcomes(df, T, Y, adj_cols, groups=school_ids)
+```
+
+They validate the length and raise a clear error. The released ITR run passed
+the treatment/outcome VECTORS into the column-name slots; the helper indexed
+`df[array]`, raised `None of [Index([...])] are in the [columns]`, and BOTH M6
+and M7 crashed. A default "no meaningful targeting rule" object was then
+recorded and written up as a finding (FATAL in the LSAR review). After any
+helper exception:
+
+- record `estimates.M6.status = "failed"` / `estimates.M7 = nulls` — never a
+  default object that looks like a learned rule;
+- set `primary_estimate_present: false` and let the release gate see it;
+- the paper may report the failed attempt in one Methods sentence and lead
+  with the valid comparator (M1), never with "the rule collapses to a
+  constant" as if it were learned.
 
 ## Source provenance
 

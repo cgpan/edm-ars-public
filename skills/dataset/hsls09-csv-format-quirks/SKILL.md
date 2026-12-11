@@ -41,6 +41,11 @@ in the past.
 | `X4EVERDROP` | `"Yes"`, `"No"` (not `1`, `0`) |
 | Missing values | `"Missing"`, `"Unit non-response"`, `"Item legitimate skip/NA"`, `"Data suppressed"`, `"Component not applicable"`, `"Don't know"` |
 
+Some binary variables are **not** Yes/No. `X4EVRAPPCLG` is
+`"Applied or registered"` / `"Never applied or registered"`. Always read the
+variable's own labels (the user message's Value labels block and the registry
+codebook) before recoding -- never assume Yes/No.
+
 ## NEVER do this
 
 ```python
@@ -56,16 +61,18 @@ final results will be junk.
 
 ## DO this instead
 
-1. **First**, replace the documented missing labels (text) and NCES
-   negative sentinels (numeric) with `NaN` (see `hsls09-missing-codes`):
+1. **First**, replace the documented missing labels (text) with `NaN`.
+   Reserved numeric codes are per column, never one list for the whole
+   frame (see `hsls09-missing-codes`: the host has already emptied `-8`,
+   `-9` and every whole negative number below a continuous variable's
+   range; `-1.00` is a real score of several scales):
 
    ```python
-   missing_codes = [-1, -4, -5, -6, -7, -8, -9]
    missing_labels = [
        "Missing", "Unit non-response", "Item legitimate skip/NA",
        "Data suppressed", "Component not applicable", "Don't know",
    ]
-   df = df.replace(missing_codes + missing_labels, pd.NA)
+   df = df.replace(missing_labels, pd.NA)
    ```
 
 2. **For categorical predictors**, label-encode the remaining text
@@ -78,15 +85,46 @@ final results will be junk.
        df[col] = LabelEncoder().fit_transform(df[col].astype(str))
    ```
 
-3. **For binary outcomes with text labels** (e.g., `"Yes"`/`"No"`), map
-   explicitly:
+3. **For binary/categorical recodes, map each variable from ITS OWN labels**
+   (I33). The user message gives the observed label set per variable and the
+   registry gives the codebook labels. Never apply a global
+   `{"Yes": 1, "No": 0}` map: HSLS:09 outcomes include labels such as
+   `"Applied or registered"` / `"Never applied or registered"`, and a wrong
+   map silently turns every value into `NaN`.
 
    ```python
-   df[outcome] = df[outcome].map({"Yes": 1, "No": 0})
+   # RIGHT -- per-variable mapping from the observed labels / registry codebook
+   df[outcome] = df[outcome].map({
+       "Applied or registered": 1,
+       "Never applied or registered": 0,
+   })
    ```
 
 4. **Only call `pd.to_numeric()`** on columns you have already confirmed
    are continuous/numeric.
+
+## Mandatory: a recode that leaves 0 rows is a hard error (I33)
+
+Two rules, both enforced by the pipeline:
+
+1. A binary or categorical recode takes its labels from **that variable's**
+   observed values and registry codebook -> nowhere else. The user message
+   prints the observed label set for every binary/categorical spec variable.
+2. If the recode leaves 0 rows (or a single class for the outcome), **raise a
+   `ValueError` that prints the observed label set**:
+
+   ```python
+   observed = df[outcome].value_counts(dropna=False)
+   if len(df) == 0 or len(observed) < 2:
+       raise ValueError(
+           "Outcome recode left no usable rows; observed labels: "
+           + observed.to_dict().__repr__()
+       )
+   ```
+
+   The pipeline records the observed label sets in `data_report.json` and the
+   DataEngineer retry prints them. An empty frame must never flow on to
+   `train_test_split` as "With n_samples=0".
 
 ## Mandatory: Cardinality guard before one-hot encoding
 

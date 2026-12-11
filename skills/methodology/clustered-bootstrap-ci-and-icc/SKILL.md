@@ -34,6 +34,31 @@ This skill assumes a `pseudo_school_id` (or analogous cluster ID) exists
 for both train and test partitions. The DataEngineer-side skill
 `school-aware-train-test-split` is the upstream dependency.
 
+## Design-based inference helpers
+
+When the dataset registry declares a usable cluster identifier, prefer a
+cluster-robust or design-effect-corrected interval over a row-level one,
+and record which you used:
+
+```python
+# Cluster-robust standard errors for an OLS/difference regression
+cr = analysis_helpers.cluster_robust_ols_se(train_X, train_y, cluster_ids)
+results['cluster_robust'] = {
+    'n_clusters': cr['n_clusters'],
+    'se_ratio': cr['se_ratio'],   # > 1 means clustering mattered
+}
+
+# No cluster identifiers but a known ICC: inflate the interval, say so
+de = analysis_helpers.design_effect_ci(estimate, se_naive, icc, mean_cluster_size)
+results['design_effect'] = de
+```
+
+A registry that declares cluster.validated_against_ground_truth: false
+(HSLS:09 pseudo-schools) means the ICC rests on a reconstruction nobody
+verified: report the cluster count, call the clusters approximate, and do
+not let a negligible ICC carry a population claim.
+src/design_conformance.py checks the manuscript against that declaration.
+
 ## a) ICC for the outcome variable
 
 Compute the intraclass correlation on the test set using the cluster IDs:

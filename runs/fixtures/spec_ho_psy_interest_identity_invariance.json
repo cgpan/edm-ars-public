@@ -1,0 +1,167 @@
+{
+  "task_id": "ho_psy_interest_identity_invariance",
+  "task_type": "psychometrics",
+  "dataset": "hsls09_public",
+  "research_question": "Do the HSLS:09 mathematics interest scale (S1MENJOYING, S1MWASTE, S1MBORING, with S1MWASTE and S1MBORING reverse-coded as the codebook specifies) and the mathematics identity scale (S1MPERSON1, S1MPERSON2) measure the same two constructs equivalently across student sex (X1SEX) and across school control (X1CONTROL, public vs Catholic or other private)? Specifically: is the two-factor interest/identity structure supported by ordinal CFA, are the scales internally consistent, do the items function differentially, and at what level of measurement invariance (configural, metric, scalar) do the scales hold across the two grouping variables - and therefore which group mean comparisons are licensed?",
+  "scale_name": "HSLS:09 mathematics interest + mathematics identity",
+  "item_columns": [
+    "S1MENJOYING",
+    "S1MWASTE",
+    "S1MBORING",
+    "S1MPERSON1",
+    "S1MPERSON2"
+  ],
+  "reverse_items": [
+    "S1MWASTE",
+    "S1MBORING"
+  ],
+  "response_labels": {
+    "Strongly agree": 4,
+    "Agree": 3,
+    "Disagree": 2,
+    "Strongly disagree": 1
+  },
+  "factor_model": "INT =~ S1MENJOYING + S1MWASTE + S1MBORING\nID =~ S1MPERSON1 + S1MPERSON2",
+  "grouping_vars": [
+    "X1SEX",
+    "X1CONTROL"
+  ],
+  "grouping_notes": "X1SEX: Male/Female. X1CONTROL: 'Public' vs 'Catholic or other private'. Neither grouping variable has a third usable level in the extract.",
+  "method_battery": [
+    "P1",
+    "P2",
+    "P3",
+    "P5",
+    "P6"
+  ],
+  "target_population": "HSLS:09 ninth graders enrolled in a fall 2009 mathematics course who answered the five interest and identity items",
+  "estimator_plan": {
+    "primary": "WLSMV",
+    "ordinal_items": true,
+    "numeric_sensitivity": "MLR",
+    "declaration": "Ordinal CFA with WLSMV is the primary estimator for the four-category items; MLR on numeric-scored items is a labelled sensitivity analysis."
+  },
+  "primary_analysis": {
+    "method": "P6",
+    "label": "measurement invariance ladder (configural -> metric -> scalar) for the interest and identity factors by sex and by school control",
+    "result_keys": [
+      "measurement_results.P6_invariance.X1SEX",
+      "measurement_results.P6_invariance.X1CONTROL"
+    ],
+    "require_no_error": true
+  },
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year (W1STUDENT and the W1 replicate weights): the wave the 9th-grade descriptors are measured on",
+    "source_row_key": "STU_ID",
+    "representativeness_claim": "forbidden_unless_weighted_estimate",
+    "recorded_limitation": "The public-use extract carries the analysis weight and 200 BRR replicate weights. The analytic input carries STU_ID and the base-year replicate family so that Table 1 descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  },
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_brr_estimate",
+    "no_group_mean_comparison_below_scalar_invariance"
+  ],
+  "known_concerns_to_flag": [
+    "HO-INV-01 identity has two indicators. The codebook allows the pair only in a two-factor model; the identification check in the feasibility profile gives configural df = 8, metric df = 13 and scalar df = 28 for the two-group ladder, so the model is identified at every step, but the identity factor's loadings and reliability are interpreted with corresponding caution",
+    "HO-INV-02 item missingness on the interest items includes legitimate skips (n=2113) from students not enrolled in a fall 2009 mathematics course; the analytic population is students enrolled in that course and the paper says so",
+    "HO-INV-03 some response categories are sparse in the private-school group (smallest category n = 128 for S1MWASTE); the analysis function collapses an empty category globally and records the mapping",
+    "HO-INV-04 the profiled complete-case n is 18806 (sex groups 9433/9373; control groups 15125/3681)"
+  ],
+  "required_displays": [
+    {
+      "id": "psy_tab0_invariance",
+      "kind": "table",
+      "title": "Measurement Invariance Tests by Grouping Variable",
+      "file": "tables/psy_tab0_invariance.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "psy_tab2_fit",
+      "kind": "table",
+      "title": "Model Fit Statistics",
+      "file": "tables/psy_tab2_fit.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "psy_tab3_loadings",
+      "kind": "table",
+      "title": "Standardized Loadings and Reliability",
+      "file": "tables/psy_tab3_loadings.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "psy_tab4_dif",
+      "kind": "table",
+      "title": "Differential Item Functioning by Item",
+      "file": "tables/psy_tab4_dif.tex",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "psy_tab1_items",
+      "kind": "table",
+      "title": "Item Descriptions and Response Distributions",
+      "file": "tables/psy_tab1_items.tex",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "psy_fig1_loadings",
+      "kind": "figure",
+      "title": "Standardized Loadings With Confidence Intervals",
+      "graphic": "psy_fig1_loadings.pdf",
+      "sidecar": "fig_psy_fig1_loadings.json",
+      "helper": "loadings_dotplot",
+      "estimand": "standardized_loading",
+      "required": true,
+      "main_text": true,
+      "order": 6
+    },
+    {
+      "id": "psy_fig2_dif",
+      "kind": "figure",
+      "title": "DIF Effect Sizes Against Flagging Thresholds",
+      "graphic": "psy_fig2_dif.pdf",
+      "sidecar": "fig_psy_fig2_dif.json",
+      "helper": "dif_dotplot",
+      "estimand": "dif_effect_size",
+      "required": true,
+      "main_text": true,
+      "order": 7
+    },
+    {
+      "id": "psy_fig1_information",
+      "kind": "figure",
+      "title": "Test Information and Conditional Standard Error",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig1_information.pdf",
+      "sidecar": "fig_psy_fig1_information.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "order": 8
+    },
+    {
+      "id": "psy_fig_a2_information_by_group",
+      "kind": "figure",
+      "title": "Test Information by Group",
+      "required": false,
+      "main_text": false,
+      "graphic": "psy_fig_a2_information_by_group.pdf",
+      "sidecar": "fig_psy_fig_a2_information_by_group.json",
+      "helper": "psychometric_info_plot",
+      "estimand": "test_information",
+      "order": 9
+    }
+  ],
+  "display_limit_main_text": 7
+}

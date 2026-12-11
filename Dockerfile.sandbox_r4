@@ -1,0 +1,99 @@
+# EDM-ARS sandbox r4 — clean rebuild from requirements-sandbox.txt (Phase 1f §3)
+# Python analysis environment + R psychometrics helpers + the Python causal
+# stack in ONE image.
+#
+# Build: docker build -f Dockerfile.sandbox_r4 -t edm-ars-sandbox:r4 .
+# Never docker-commit this image; rebuild from this file instead.
+#
+# Why r4 exists (H7, Phase 1e): the clean r3 image shipped neither dowhy nor
+# econml, its import check tested neither, and its Dockerfile was extended in
+# place with docker commit in 1d (that is how statsmodels/networkx got into r2
+# — and why a clean rebuild dropped the causal stack). dowhy and econml are now
+# pinned in requirements-sandbox.txt, and the build check below imports EVERY
+# module derived by scripts/scan_sandbox_imports.py, so a package the declared
+# analyses import cannot be missing from a built image again.
+FROM python:3.11.9-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Python build deps, a sans-serif font for APA figures (Liberation Sans /
+# DejaVu Sans), fontconfig so matplotlib/Pango can find it, and the R runtime.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        libgomp1 \
+        fonts-liberation \
+        fonts-dejavu-core \
+        fontconfig \
+        r-base-core \
+        r-cran-jsonlite \
+        r-cran-lavaan \
+        r-cran-mass \
+        r-cran-matrix \
+        cmake \
+        gfortran \
+        libblas-dev \
+        liblapack-dev \
+        libgfortran5 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-sandbox.txt /tmp/requirements-sandbox.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-sandbox.txt && \
+    rm /tmp/requirements-sandbox.txt && \
+    python -m pip check
+
+# Phase 1f §3: derive the import list statically from the repository's own
+# sources (the same script the stage-0 preflight runs) and import every name.
+# The sources are copied into the image so the derivation and the check run
+# inside the image itself; keep this COPY set in step with the globs in
+# scripts/scan_sandbox_imports.py.
+COPY scripts/scan_sandbox_imports.py /opt/edmars_sandbox_imports/scripts/scan_sandbox_imports.py
+COPY src/analysis_helpers.py src/plot_helpers.py src/r_bridge.py src/reader_labels.py src/task_template.py /opt/edmars_sandbox_imports/src/
+COPY src/figures/ /opt/edmars_sandbox_imports/src/figures/
+COPY agent_prompts/ /opt/edmars_sandbox_imports/agent_prompts/
+COPY data_registry/task_templates/ /opt/edmars_sandbox_imports/data_registry/task_templates/
+COPY skills/methodology/ /opt/edmars_sandbox_imports/skills/methodology/
+COPY skills/task-type/ /opt/edmars_sandbox_imports/skills/task-type/
+COPY r_helpers/ /opt/edmars_sandbox_imports/r_helpers/
+
+RUN python /opt/edmars_sandbox_imports/scripts/scan_sandbox_imports.py \
+        --root /opt/edmars_sandbox_imports \
+        --json-out /opt/edmars_sandbox_imports/sandbox_imports.json \
+        --r-check-script /tmp/check_r_packages.R \
+        --check
+
+# Pinned R packages (same versions as Phase 1b/1d r_versions.json).
+RUN R -e "install.packages('remotes', repos='https://cloud.r-project.org')"
+
+# mgcv is a recommended package the slim R image omits; mirt -> vegan needs it.
+# Pin the last releases that build on Debian bookworm's R 4.2.2.
+RUN R -e "remotes::install_version('mgcv', version='1.8-42', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('vegan', version='2.6-4', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('Deriv', version='4.1.3', repos='https://cloud.r-project.org', upgrade='never')"
+
+RUN R -e "remotes::install_version('lavaan', version='0.6.14', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('mirt', version='1.40', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('CDM', version='8.2-6', repos='https://cloud.r-project.org', upgrade='never')"
+
+# The R half of the derived import list: the library() calls of r_helpers/*.R,
+# written by the Python scan above and executed here.
+RUN Rscript /tmp/check_r_packages.R && rm /tmp/check_r_packages.R
+RUN Rscript -e "cat(as.character(getRversion()), '\n')"
+
+# Verify the sans-serif fonts are installed.
+RUN fc-list | grep -Ei 'liberation|dejavu' | head -5
+
+# The COPY above preserves the host files' 600 mode, so the baked scan sources
+# and manifest would be unreadable to the image's default (sandbox) user. Make
+# them readable: the recorded build check must be reproducible after the build
+# (docker run --entrypoint python edm-ars-sandbox:r4
+#  /opt/edmars_sandbox_imports/scripts/scan_sandbox_imports.py --root
+#  /opt/edmars_sandbox_imports --check).
+RUN chmod -R a+rX /opt/edmars_sandbox_imports
+
+RUN groupadd -r sandbox && useradd -r -g sandbox -m -d /home/sandbox sandbox
+
+ENV MPLBACKEND=Agg
+WORKDIR /workspace
+USER sandbox
+ENTRYPOINT ["python", "-c"]

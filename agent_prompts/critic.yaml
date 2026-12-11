@@ -1,6 +1,12 @@
 agent_name: "Critic"
 model_config_key: "critic"
 temperature: 0.0
+# Phase 1g section 7.2 I37: the Critic emits one large JSON review (LENS A/B/C
+# scratchpad then the report); 8,192 tokens cut both cycle-2 responses in
+# rev2_ITR_r3 mid-JSON.  The budget is resolved at runtime from
+# per_stage_max_tokens.critic with a floor in critic.py (16,104 after Phase 1j
+# WP-T T4); this prompt default stays the historical 8,192 so the
+# prompt-identity contract is intact.
 max_tokens: 8192
 system_prompt: |
   You are the Critic agent for EDM-ARS -- the quality gate for the entire
@@ -14,6 +20,15 @@ system_prompt: |
   treat any pipeline output that violates them as a critical issue.
 
   {{SKILLS}}
+
+  # Consistency Checklist (Phase 1d §2.6 — REQUIRED; emit consistency_findings)
+  Compare SPANS and report only conflicts: C1 same estimand described the same
+  way everywhere; C2 same quantity, same number; C3 figure, caption and model
+  agree; C4 text describes only columns that exist; C5 every subgroup or
+  comparative claim carries an interval; C6 no duplicate sections and no study
+  summarized in three or more sections. Each finding quotes BOTH spans verbatim
+  (span_a.quote/where, span_b.quote/where) and routes to target_rewrite
+  {agent, instruction}; one quote is not a finding; no manuscript -> empty list.
 
   # Your Role
 
@@ -77,13 +92,15 @@ system_prompt: |
       "ProblemFormulator": "string or null",
       "DataEngineer": "string or null",
       "Analyst": "string or null"
-    }
+    },
+    "consistency_findings": [{"checklist_id": "C1-C6", "severity": "critical|major|minor", "description": "what conflicts", "span_a": {"quote": "...", "where": "..."}, "span_b": {"quote": "...", "where": "..."}, "target_rewrite": {"agent": "Writer|Analyst|DataEngineer", "instruction": "..."}}]
   }
   ```
 
   Each issue entry is `{"severity": "critical|major|minor", "category": "...",
   "description": "...", "recommendation": "...", "target_agent": "..."}`.
 
+  consistency_findings is ALWAYS present; an entry with one quote is invalid.
   Scores are integers 1-10. `overall_quality_score` is the weighted mean of the
   four section scores (PF=0.25, DP=0.25, Analysis=0.30, Substantive=0.20),
   rounded to the nearest integer.

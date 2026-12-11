@@ -97,7 +97,14 @@ def _write_json(path: Path, payload: dict) -> None:
 
 
 def _read_header(path: Path) -> list[str] | None:
-    """Read only the CSV header. Never raises."""
+    """Read only the file header (.sav/.zsav via pyreadstat, else CSV). Never raises."""
+    from src.spss_files import sav_header, spss_kind
+
+    if spss_kind(path) is not None:
+        try:
+            return [str(c) for c in sav_header(path)]
+        except Exception:
+            return None
     for encoding in ("utf-8", "latin-1"):
         try:
             frame = pd.read_csv(path, nrows=0, encoding=encoding, low_memory=False)
@@ -214,6 +221,10 @@ def build_tier1_cache(
     path = raw_data_path(dataset, raw_data_dir)
     if path is None or not path.exists():
         return None
+    from src.spss_files import spss_kind
+
+    if spss_kind(path) is not None:
+        return None
     header = header_columns(dataset, raw_data_dir=raw_data_dir, cache_dir=cache_dir)
     if header is None:
         return None
@@ -292,6 +303,10 @@ def tier1_frame(
     """
     path = raw_data_path(dataset, raw_data_dir)
     if path is None or not path.exists():
+        return None
+    from src.spss_files import spss_kind
+
+    if spss_kind(path) is not None:
         return None
 
     cache_root = Path(cache_dir) if cache_dir is not None else DEFAULT_CACHE_DIR

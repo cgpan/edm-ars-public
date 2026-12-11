@@ -1,0 +1,30 @@
+EDM-ARS THIRD-PARTY NOTICE — vendored nature-figure audit scripts
+==========================================================================
+
+Source: Yuan1z0825/nature-skills
+URL:    https://github.com/Yuan1z0825/nature-skills
+Pinned commit: 69817e4dad8bfc52fa4e59a9d8355e4264a4d3a7
+License: Apache License, Version 2.0
+License copy in this repository:
+  skills/figures/nature-figure-audit/LICENSE-APACHE-2.0
+Upstream license path: LICENSE (repository root)
+
+Upstream files vendored (kept unmodified under upstream/):
+  skills/nature-figure/scripts/audit_pdf_text.py
+  skills/nature-figure/scripts/audit_figure_collisions.py
+
+Modified files (adapted to APA 7 figure sizes, PHASE1E_INSTRUCTIONS section 3.3):
+  audit_pdf_text_apa.py
+    - the minimum effective font size defaults to 8.0 pt at final size
+      (upstream default: 5.0 pt), which is the APA 7 floor;
+    - a header banner records the adaptation.
+  audit_figure_collisions_apa.py
+    - adds an "--apa" preset (8 pt text-clearance floor, 0.05 minimum overlap
+      ratio, 0.5 pt clipping tolerance) for figures drawn at final size;
+    - a header banner records the adaptation.
+
+No other upstream file was copied. The nature-figure OpenRouter and
+image-generation routes are expressly NOT vendored or used (owner instruction).
+
+The scripts are audit tools only: they do not generate figures and they are not
+a release gate. The fail-closed figure contract lives in src/figure_checks.py.

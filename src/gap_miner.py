@@ -14,6 +14,33 @@ phrase claims as "within the retrieved corpus".
 """
 from __future__ import annotations
 
+import re
+
+#: Keywords that are a fragment of an unrelated common word. "cate" is inside
+#: "educated", "certificate" and "dedicated"; "stem" inside "system"; "major"
+#: inside "majority". These match as whole tokens (plural allowed). Every
+#: other keyword is deliberately stem-shaped -- "graduat", "disparit",
+#: "predict" -- and must keep matching as a substring, which is the whole
+#: reason the list is written that way.
+#:
+#: Audit issue 12(b).
+WHOLE_TOKEN_KEYWORDS: frozenset[str] = frozenset(
+    {"cate", "stem", "gpa", "bias", "major", "theta"}
+)
+
+
+def _mentions(text: str, keyword: str) -> bool:
+    """Does *text* (already lowercased) mention *keyword*?
+
+    A keyword in WHOLE_TOKEN_KEYWORDS needs a token boundary on both sides; a
+    trailing "s"/"es" is allowed so "biases" and "stems" still count.
+    """
+    if keyword not in WHOLE_TOKEN_KEYWORDS:
+        return keyword in text
+    pattern = r"(?<![a-z])" + re.escape(keyword) + r"(?:e?s)?(?![a-z])"
+    return re.search(pattern, text) is not None
+
+
 OUTCOME_FAMILIES: dict[str, tuple[str, ...]] = {
     "achievement_scores": ("achievement", "test score", "math score", "theta"),
     "gpa": ("gpa", "grade point"),
@@ -45,11 +72,11 @@ def build_gap_matrix(s2_context: dict | None) -> dict:
     for text in texts:
         hit_outcomes = [
             o for o, kws in OUTCOME_FAMILIES.items()
-            if any(k in text for k in kws)
+            if any(_mentions(text, k) for k in kws)
         ]
         hit_methods = [
             m for m, kws in METHOD_FAMILIES.items()
-            if any(k in text for k in kws)
+            if any(_mentions(text, k) for k in kws)
         ]
         for o in hit_outcomes:
             for m in hit_methods:

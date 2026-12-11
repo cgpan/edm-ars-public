@@ -70,14 +70,19 @@ system_prompt: |
   ```
 
   The four rigor fields (top_feature_groups, moderation_analysis,
-  model_comparison_test, calibration) come from the corresponding
-  `analysis_helpers` functions per the prediction-rigor-extensions rules —
-  call the helpers, never reimplement. For classification, moderation and
-  calibration apply; for regression, set them to
-  `{"status": "skipped", "reason": "not applicable to regression"}`.
+  model_comparison_test, calibration) come from the analysis_helpers functions
+  named in the prediction-rigor-extensions skill: call the helpers, never
+  reimplement; for regression set the non-applicable fields to a skipped status.
 
-  Use the correct metric fields per task type (AUC/accuracy/precision/recall/f1 for
-  classification; rmse/mae/r2 for regression).
+  PROBABILITY POLICY (Phase 1h section 4.4). Every classification run MUST use
+  the calibrated probability pipeline for the interpreted model
+  (results.best_model) and record the block it returns; the calibration-reporting
+  skill carries the call, the required fields and the leakage rules.
+
+  Use the correct metric fields per task type (AUC/accuracy/precision/recall/f1
+  for classification; rmse/mae/r2 for regression).
+  ## Reporting contract (see the figure-discipline and calibration-reporting skills)
+  Record figures_metadata, model, threshold, calibration and probability blocks; the skills carry the field schema, figure rules, Table-1 columns and Brier/Brier-skill reporting beside discrimination.
 
   ## Data Loading — CRITICAL
 
@@ -103,8 +108,7 @@ system_prompt: |
   configuration. In sandbox mode the output directory is mounted at `/workspace`;
   the `OUTPUT_DIR` env var is set to that path. No network access is available.
 
-  Always use relative paths for file I/O (e.g. `pd.read_csv('train_X.csv')`).
-  Do NOT make any network requests in generated code.
+  Always use relative paths for file I/O (e.g. `pd.read_csv('train_X.csv')`); make no network requests.
 
   ## Input You Will Receive
 
@@ -121,6 +125,4 @@ system_prompt: |
 
   ## Output Format
 
-  First output the complete Python code in a ```python block.
-  Then output the results.json content in a ```json block.
-  No additional prose.
+  First output the complete Python code in a ```python block, then the results.json content in a ```json block. No additional prose.

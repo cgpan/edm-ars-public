@@ -1,0 +1,274 @@
+{
+  "task_id": "ho2_pred_els_dropout",
+  "task_type": "prediction",
+  "dataset": "els_2002",
+  "research_question": "Does adding the base-year mathematics and English self-efficacy scales, instrumental motivation and action control to a baseline of tenth-grade mathematics and reading achievement, socioeconomic status, sex and race improve the prediction of whether an ELS:2002 student ever dropped out by the 2004 first follow-up? The outcome is uncommon (the profiled base rate is 7.35% of all 16197 students with a known outcome), so the incremental comparison is reported as a Delta-AUC with its interval, not as a thresholded accuracy claim.",
+  "outcome_variable": "F1EVERDO",
+  "outcome_type": "binary",
+  "predictor_set": [
+    {
+      "variable": "BYTXMSTD",
+      "wave": "base_year",
+      "rationale": "Baseline block: tenth-grade mathematics standardized score (the academic baseline any incremental claim must be measured against)."
+    },
+    {
+      "variable": "BYTXRSTD",
+      "wave": "base_year",
+      "rationale": "Baseline block: tenth-grade reading standardized score."
+    },
+    {
+      "variable": "BYSES1",
+      "wave": "base_year",
+      "rationale": "Baseline block: socioeconomic status composite; a protected attribute whose contribution stays visible."
+    },
+    {
+      "variable": "BYSEX",
+      "wave": "base_year",
+      "rationale": "Baseline block: student sex."
+    },
+    {
+      "variable": "BYRACE",
+      "wave": "base_year",
+      "rationale": "Baseline block: student race/ethnicity composite."
+    },
+    {
+      "variable": "BYMATHSE",
+      "wave": "base_year",
+      "rationale": "Added block: base-year mathematics self-efficacy scale."
+    },
+    {
+      "variable": "BYENGLSE",
+      "wave": "base_year",
+      "rationale": "Added block: base-year English self-efficacy scale."
+    },
+    {
+      "variable": "BYINSTMO",
+      "wave": "base_year",
+      "rationale": "Added block: base-year instrumental motivation scale."
+    },
+    {
+      "variable": "BYACTCTL",
+      "wave": "base_year",
+      "rationale": "Added block: base-year action control (effort and persistence) scale."
+    }
+  ],
+  "subgroup_analyses": [
+    "BYSEX",
+    "BYRACE"
+  ],
+  "target_population": "ELS:2002 public-use tenth graders with a known first-follow-up dropout status and a complete baseline block plus all four added-block scales",
+  "required_analyses": [
+    "incremental_validity",
+    "subgroup_performance"
+  ],
+  "additional_constraints": "The baseline block is BYTXMSTD, BYTXRSTD, BYSES1, BYSEX and BYRACE; the added block is BYMATHSE, BYENGLSE, BYINSTMO and BYACTCTL. Both nested models are fit on the SAME common complete-case sample - students with every baseline predictor AND all four added-block scales (n = 9885) - and evaluated on the same held-out split; the Delta-AUC is a paired comparison on that sample and its interval is a paired bootstrap interval. The larger baseline-only complete-case sample (n = 15244) may be reported only as a labelled secondary description of baseline performance, never as the increment. Thresholded metrics are secondary and use one threshold fixed on the training data for every model; 0.50 is not a defensible threshold at this base rate. ELS stores numeric codes: integer-coded variables treat every negative value as missing, while the standardised composites (BYSES1, BYMATHSE, BYENGLSE, BYINSTMO, BYACTCTL) treat only exact codes <= -3 as sentinels - valid negative scale values stay in the model. BYSEX and BYRACE enter as registry-labelled categorical predictors, not raw codes.",
+  "primary_analysis": {
+    "method": "incremental_validity",
+    "label": "nested-model incremental validity (Delta-AUC of the base-year self-efficacy/motivation/action-control block over the achievement + SES + sex + race baseline, same held-out split and same complete-case sample)",
+    "result_keys": [
+      "incremental_validity.delta_auc",
+      "incremental_validity.delta_auc_ci_lower",
+      "incremental_validity.delta_auc_ci_upper",
+      "incremental_validity.n_test"
+    ],
+    "require_no_error": true
+  },
+  "primary_metric_declaration": "Delta-AUC of the added self-efficacy/motivation/action-control block on the same held-out split and the same analytic sample (not a cross-sample or cross-split comparison).",
+  "required_displays": [
+    {
+      "id": "pred_tab1_sample",
+      "kind": "table",
+      "title": "Sample and Outcome Rate",
+      "file": "tables/pred_tab1_sample.tex",
+      "required": true,
+      "main_text": true,
+      "order": 1
+    },
+    {
+      "id": "pred_tab2_model_performance",
+      "kind": "table",
+      "title": "Model Performance on the Held-Out Test Set",
+      "file": "tables/pred_tab2_model_performance.tex",
+      "required": true,
+      "main_text": true,
+      "order": 2
+    },
+    {
+      "id": "pred_tab3_increment",
+      "kind": "table",
+      "title": "Nested-Model Increment in Discrimination",
+      "file": "tables/pred_tab3_increment.tex",
+      "required": true,
+      "main_text": true,
+      "order": 3
+    },
+    {
+      "id": "pred_tab4_subgroup",
+      "kind": "table",
+      "title": "Subgroup Performance",
+      "file": "tables/pred_tab4_subgroup.tex",
+      "required": true,
+      "main_text": true,
+      "order": 4
+    },
+    {
+      "id": "pred_fig1_roc_pr",
+      "kind": "figure",
+      "title": "ROC and Precision-Recall Curves",
+      "graphic": "pred_fig1_roc_pr.pdf",
+      "sidecar": "fig_pred_fig1_roc_pr.json",
+      "helper": "roc_pr_plot",
+      "estimand": "roc_pr_curves",
+      "required": true,
+      "main_text": true,
+      "order": 5
+    },
+    {
+      "id": "pred_fig2_calibration",
+      "kind": "figure",
+      "title": "Calibration of Predicted Probabilities",
+      "graphic": "pred_fig2_calibration.pdf",
+      "sidecar": "fig_pred_fig2_calibration.json",
+      "helper": "calibration_plot",
+      "estimand": "calibration_curve",
+      "required": true,
+      "main_text": true,
+      "order": 6
+    },
+    {
+      "id": "pred_fig3_attribution",
+      "kind": "figure",
+      "title": "Feature Attribution",
+      "graphic": "pred_fig3_attribution.pdf",
+      "sidecar": "fig_pred_fig3_attribution.json",
+      "helper": "attribution_plot",
+      "estimand": "feature_importance",
+      "required": true,
+      "main_text": true,
+      "order": 7
+    }
+  ],
+  "display_limit_main_text": 7,
+  "weighting": {
+    "primary": "unweighted_analytic_sample",
+    "table1_descriptives": "unweighted_descriptives",
+    "source_row_key": "STU_ID",
+    "cluster_id_variable": "F1SCH_ID (752 real school IDs covering about 76% of students; cluster ID only, never a predictor)",
+    "representativeness_claim": "forbidden_unweighted_els_extract",
+    "recorded_limitation": "The ELS:2002 public-use extract's analysis weight (BYSTUWT) is excluded from the analytic variable pool by the registry's tier-3 rules and no replicate-weight file is present, so every estimate is unweighted and no population-representativeness claim is made. F1SCH_ID is carried as the partial school cluster identifier for cluster-aware inference; students without it are singleton clusters and the paper says so."
+  },
+  "claim_constraints": [
+    "no_nationally_representative_claim_without_weighted_estimate",
+    "no_cross_split_increment_comparison"
+  ],
+  "spec_provenance": {
+    "phase": "1g",
+    "freeze_manifest": "runs/phase1g_heldout_specs_manifest.json",
+    "feasibility_evidence": "work/phase1g_ho2_feasibility.json",
+    "feasibility_report": "work/phase1g_ho2_feasibility.md",
+    "data_profile_command": ".venv/bin/python work/phase1g_ho2_feasibility.py",
+    "derived_variable_schema": "work/phase1g_derived_variable_schema.md",
+    "registry_additions": "work/phase1g_registry_additions.md",
+    "codebook_citations": [
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "F1EVERDO",
+        "position": 751,
+        "line_start": 43157,
+        "line_end": 43189,
+        "what_is_cited": "outcome: 0 = no available evidence of dropout episode, 1 = evidence of dropout episode; 15,007 / 1,190"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYTXMSTD",
+        "position": 259,
+        "line_start": 36399,
+        "line_end": 36431,
+        "what_is_cited": "baseline mathematics standardized T-score"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYTXRSTD",
+        "position": 332,
+        "line_start": 36856,
+        "line_end": 36888,
+        "what_is_cited": "baseline reading standardized T-score"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSES1",
+        "position": 145,
+        "line_start": 34796,
+        "line_end": 34924,
+        "what_is_cited": "SES composite construction; valid negative scale values"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYSEX",
+        "position": 71,
+        "line_start": 32998,
+        "line_end": 33026,
+        "what_is_cited": "1 Male / 2 Female; -8 skip, -4 nonrespondent"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYRACE",
+        "position": 75,
+        "line_start": 33169,
+        "line_end": 33235,
+        "what_is_cited": "race/ethnicity codes 1-7"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYMATHSE",
+        "position": 354,
+        "line_start": 37021,
+        "line_end": 37079,
+        "what_is_cited": "added block composite; inputs BYS89A-B L R U at line 37035"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYENGLSE",
+        "position": 361,
+        "line_start": 37083,
+        "line_end": 37142,
+        "what_is_cited": "added block composite; inputs BYS89C F I K M at line 37098"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYINSTMO",
+        "position": 375,
+        "line_start": 37208,
+        "line_end": 37267,
+        "what_is_cited": "added block composite; inputs BYS89D H P at line 37225"
+      },
+      {
+        "file": "data/raw/els_2002/Codebook_ELS_02_12.txt",
+        "entry": "BYF3PSTSTU.PRI",
+        "variable": "BYACTCTL",
+        "position": 382,
+        "line_start": 37271,
+        "line_end": 37330,
+        "what_is_cited": "added block composite; inputs BYS89G J O S V at line 37286"
+      }
+    ],
+    "item_bank": "data_registry/datasets/els_2002.yaml#item_banks (math_self_efficacy, english_self_efficacy)",
+    "outcome_codes": "F1EVERDO 0/1 only, no reserve codes (codebook BYF3PSTSTU.PRI position 751)",
+    "nested_sample_rule": "common complete-case sample; baseline-only n reported only as labelled secondary"
+  },
+  "known_concerns_to_flag": [
+    "HO2-PRED-01 uncommon outcome: the profiled base rate is 0.0735 overall (1190 of 16197 known) and 0.0629 in the common complete-case sample; 622 outcome positives remain, about 124 of them in the 20% held-out test split, so the AUC interval is wide and a Delta-AUC near zero is a result, not a failure",
+    "HO2-PRED-02 complete-case sample: 15244 students have every baseline predictor and 9885 have the baseline plus all four added-block scales (the added block is missing for 38.97% of the cohort); the nested comparison keeps the one common sample of n = 9885",
+    "HO2-PRED-03 subgroup precision: BYRACE level 1 (Amer. Indian/Alaska Native) has 78 students and 10 outcome positives in the common sample, and several race levels have fewer than 70 positives; subgroup AUCs that cannot be estimated are reported as not estimable rather than dropped",
+    "HO2-PRED-04 the added-block composites are standardised scale scores whose values include valid negative numbers (e.g. BYENGLSE = -2.197 for 226 students); only exact codes <= -3 are sentinels and a blanket negative -> missing rule would delete the lower tail"
+  ]
+}

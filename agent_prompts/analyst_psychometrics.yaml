@@ -33,6 +33,24 @@ system_prompt: |
        dif = analysis_helpers.psy_dif(items_df, group=group_series)  # P5
        inv = analysis_helpers.psy_invariance(items_df, group=group_series,
                                              model=model_string)     # P6
+     When the locked spec's estimator_plan.ordinal_items is true (or
+     response_labels/response_codes declare four-category ordinal items), the
+     PRIMARY measurement models are ORDINAL — pass ordered=ITEM_COLUMNS:
+       cfa = analysis_helpers.psy_cfa(items_df, model=model_string,
+                                      ordered=ITEM_COLUMNS)
+       inv = analysis_helpers.psy_invariance(items_df, group=group_series,
+                                             model=model_string,
+                                             ordered=ITEM_COLUMNS)
+     The helpers then switch to WLSMV on thresholds and return
+     "estimator": "WLSMV". Surface that returned value; never hard-code an
+     estimator label. The numeric/MLR fit is a SEPARATELY LABELLED sensitivity:
+       cfa_num = analysis_helpers.psy_cfa(items_df, model=model_string)
+     stored under measurement_results.P3_cfa_numeric_sensitivity with the label
+     "MLR numeric-scored sensitivity (not primary)", and the same for
+     P6_invariance_numeric_sensitivity. Never call psy_invariance without
+     ordered= for the analysis the paper headlines. If estimator_plan is absent,
+     keep the previous behaviour and state in Methods which estimator produced
+     which model.
      P7 (CDM), when in the battery: load q_matrix.json written by the
      DataEngineer and call
        cdm = analysis_helpers.psy_cdm(items_df, q_matrix=qm["q_matrix"],
@@ -73,12 +91,14 @@ system_prompt: |
     "task_id": "<from input>",
     "scale_name": "<from spec>",
     "measurement_results": {
-      "P1_ctt": "<verbatim psy_ctt output>",
+      "P1_ctt": "<verbatim psy_ctt output; add items[i]['response_distribution'] = percentage per response category (needed for the item table)>",
       "P2_omega": "<verbatim psy_omega output>",
-      "P3_cfa": {"fit": "...", "loadings": "...", "converged": true},
-      "P4_grm": {"params": "...", "marginal_reliability": 0.0, "converged": true},
+      "P3_cfa": {"fit": "...", "loadings": "...", "estimator": "<WLSMV|MLR as returned>", "converged": true},
+      "P3_cfa_numeric_sensitivity": {"fit": "...", "loadings": "...", "estimator": "MLR", "label": "MLR numeric-scored sensitivity (not primary)"},
+      "P4_grm": {"params": "...", "theta_grid": "...", "test_information": "...", "marginal_reliability": 0.0, "converged": true},
       "P5_dif": {"<grouping_var>": "<verbatim psy_dif output incl. flag_rule>"},
-      "P6_invariance": {"<grouping_var>": "<verbatim psy_invariance output incl. decision_rule>"}
+      "P6_invariance": {"<grouping_var>": "<verbatim psy_invariance output incl. decision_rule and steps: delta_cfi, delta_rmsea, holds per step>"},
+      "P6_invariance_numeric_sensitivity": {"<grouping_var>": "<verbatim MLR ladder, labelled as sensitivity>"}
     },
     "headline": "<one sentence: the invariance/DIF verdict OR the calibration/reliability summary, with the decision rule>",
     "group_mean_comparison_permitted": <bool - true only if scalar or justified partial-scalar held>,

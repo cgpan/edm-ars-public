@@ -1,0 +1,145 @@
+{
+  "task_id": "paired_prediction_dropout_v1",
+  "task_type": "prediction",
+  "dataset": "hsls09_public",
+  "research_question": "Do 9th-grade non-cognitive factors (math identity, science identity, school belonging, school engagement) improve the prediction of high-school non-completion beyond 9th-grade math achievement and socioeconomic status?",
+  "outcome_variable": "dropout_derived",
+  "outcome_type": "binary",
+  "predictor_set": [
+    {
+      "variable": "X1TXMTSCOR",
+      "rationale": "Baseline standardized math achievement: the academic control any incremental claim must be measured against.",
+      "wave": "base_year"
+    },
+    {
+      "variable": "X1SES",
+      "rationale": "Socioeconomic status: the second core control, and a protected attribute whose contribution must be visible.",
+      "wave": "base_year"
+    },
+    {
+      "variable": "X1MTHEFF",
+      "rationale": "Math self-efficacy, the canonical non-cognitive predictor in this literature.",
+      "wave": "base_year"
+    },
+    {
+      "variable": "X1SCIID",
+      "rationale": "Science identity: domain-specific identity, hypothesised to buffer disengagement.",
+      "wave": "base_year"
+    },
+    {
+      "variable": "X1SCHOOLBEL",
+      "rationale": "School belonging: the theoretically central protective factor against dropout.",
+      "wave": "base_year"
+    },
+    {
+      "variable": "X1SCHOOLENG",
+      "rationale": "School engagement: behavioural and emotional investment in schooling.",
+      "wave": "base_year"
+    }
+  ],
+  "subgroup_analyses": [
+    "X1SEX",
+    "X1RACE"
+  ],
+  "target_population": "HSLS:09 public-use students with a known high-school completion status at the 2016 update",
+  "required_analyses": [
+    "incremental_validity",
+    "subgroup_performance"
+  ],
+  "additional_constraints": "Treat X1TXMTSCOR and X1SES as the baseline block and the four non-cognitive constructs as the added block. The incremental comparison must nest the added block inside the baseline block on the SAME held-out split, never across splits.",
+  "primary_analysis": {
+    "method": "incremental_validity",
+    "label": "nested-model incremental validity (Delta-AUC of the non-cognitive block over the achievement+SES baseline, same held-out split)",
+    "result_keys": [
+      "incremental_validity.delta_auc",
+      "incremental_validity.delta_auc_ci_lower",
+      "incremental_validity.delta_auc_ci_upper",
+      "incremental_validity.n_test"
+    ],
+    "require_no_error": true
+  },
+  "required_displays": [
+    {
+      "id": "pred_tab1_sample",
+      "kind": "table",
+      "title": "Sample and Outcome Rate",
+      "required": true,
+      "main_text": true,
+      "order": 1,
+      "file": "tables/pred_tab1_sample.tex"
+    },
+    {
+      "id": "pred_tab2_model_performance",
+      "kind": "table",
+      "title": "Model Performance on the Held-Out Test Set",
+      "required": true,
+      "main_text": true,
+      "order": 2,
+      "file": "tables/pred_tab2_model_performance.tex"
+    },
+    {
+      "id": "pred_tab3_increment",
+      "kind": "table",
+      "title": "Nested-Model Increment in Discrimination",
+      "required": true,
+      "main_text": true,
+      "order": 3,
+      "file": "tables/pred_tab3_increment.tex"
+    },
+    {
+      "id": "pred_tab4_subgroup",
+      "kind": "table",
+      "title": "Subgroup Performance",
+      "required": true,
+      "main_text": true,
+      "order": 4,
+      "file": "tables/pred_tab4_subgroup.tex"
+    },
+    {
+      "id": "pred_fig1_roc_pr",
+      "kind": "figure",
+      "title": "ROC and Precision-Recall Curves",
+      "required": true,
+      "main_text": true,
+      "order": 5,
+      "graphic": "pred_fig1_roc_pr.pdf",
+      "sidecar": "fig_pred_fig1_roc_pr.json",
+      "helper": "roc_pr_plot",
+      "estimand": "roc_pr_curves"
+    },
+    {
+      "id": "pred_fig2_calibration",
+      "kind": "figure",
+      "title": "Calibration of Predicted Probabilities",
+      "required": true,
+      "main_text": true,
+      "order": 6,
+      "graphic": "pred_fig2_calibration.pdf",
+      "sidecar": "fig_pred_fig2_calibration.json",
+      "helper": "calibration_plot",
+      "estimand": "calibration_curve"
+    },
+    {
+      "id": "pred_fig3_attribution",
+      "kind": "figure",
+      "title": "Feature Attribution",
+      "required": true,
+      "main_text": true,
+      "order": 7,
+      "graphic": "pred_fig3_attribution.pdf",
+      "sidecar": "fig_pred_fig3_attribution.json",
+      "helper": "attribution_plot",
+      "estimand": "feature_importance"
+    }
+  ],
+  "primary_metric_declaration": "Delta-AUC of the added non-cognitive block on the same held-out split (not a cross-split comparison).",
+  "display_limit_main_text": 7,
+  "weighting": {
+    "table1_descriptives": "brr_replicate_wave_matched_standard_errors",
+    "replicate_family": "base_year_student",
+    "source_row_key": "STU_ID",
+    "source_row_key_survives_to": "analytic_input.csv (data_manifest.json brr block)",
+    "sensitivity": "brr_replicate_wave_matched",
+    "recorded_limitation": "The primary estimate stays the unweighted analytic-sample one, but the analytic input carries STU_ID and the base-year BRR replicate family, so Table 1 population descriptives are reported with design-based (BRR) standard errors. No national-representativeness claim is made for any unweighted estimate."
+  }
+}

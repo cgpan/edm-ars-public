@@ -1,0 +1,63 @@
+{
+  "schema": "seed_venue_refresh_v1",
+  "created": "2026-11-02T14:28:21+00:00",
+  "seeds_path": "repos/edm-ars-public/data_registry/literature_seeds.yaml",
+  "n_refreshed": 1,
+  "venues": [
+    {
+      "id": "wang2013",
+      "before": "unavailable",
+      "after": "openalex",
+      "is_core": true,
+      "h_index": 267
+    }
+  ],
+  "api": {
+    "requests": 1,
+    "cache_hits": 1,
+    "failures": 0,
+    "budget_exhausted": false
+  },
+  "elapsed_s": 0.2,
+  "summary": {
+    "schema": "literature_seeds_report_v1",
+    "n_works": 48,
+    "n_verified": 48,
+    "n_unverified": 0,
+    "n_methods": 39,
+    "n_venue_records": 48,
+    "n_dropped": 5,
+    "topics": {
+      "measurement_invariance_irt": {
+        "n": 15,
+        "verified": 15,
+        "methods": 15
+      },
+      "self_efficacy_educational_choice": {
+        "n": 6,
+        "verified": 6,
+        "methods": 0
+      },
+      "causal_inference": {
+        "n": 9,
+        "verified": 9,
+        "methods": 9
+      },
+      "treatment_rules": {
+        "n": 6,
+        "verified": 6,
+        "methods": 6
+      },
+      "dropout_prediction": {
+        "n": 10,
+        "verified": 10,
+        "methods": 7
+      },
+      "survey_design": {
+        "n": 2,
+        "verified": 2,
+        "methods": 2
+      }
+    }
+  }
+}

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from pathlib import Path
 
+from src import dataset_texts
 from src.skills.composer import format_skills_for_prompt, resolve_references
 from src.skills.loader import load_skills_from_directory
 from src.skills.matcher import match_skills
@@ -74,7 +75,13 @@ class SkillRegistry:
             context=context,
             top_k_per_layer=top_k_per_layer,
         )
-        return resolve_references(matched, self._by_name)
+        composed = resolve_references(matched, self._by_name, dataset=dataset)
+        if dataset_texts.is_generated(dataset):
+            return [
+                dataset_texts.substituted_skill(skill, dataset)
+                for skill in composed
+            ]
+        return composed
 
     def format_for_prompt(
         self,

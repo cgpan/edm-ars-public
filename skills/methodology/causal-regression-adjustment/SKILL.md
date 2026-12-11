@@ -167,7 +167,34 @@ def regression_adjustment_ate(
 ) -> dict: ...
     # returns {"ate": float, "ci_lower": float, "ci_upper": float,
     #          "model_summary": str, "outcome_model_r2": float}
+
+def regression_adjustment_att(
+    df: pd.DataFrame,
+    treatment_col: str,
+    outcome_col: str,
+    covariates: list[str],
+    cluster_col: str | None = None,
+    family: Literal["gaussian", "binomial"] = "gaussian",
+    alpha: float = 0.05,
+    cluster_bootstrap: int | None = None,
+) -> dict: ...
+    # Marginal standardization over the TREATED: fit Y ~ T + X once, then
+    # ATT = mean over treated rows of y_hat(T=1, X_i) - y_hat(T=0, X_i).
+    # Returns {"att", "se", "ci_lower", "ci_upper", "cluster_se_method",
+    #          "family", "link", "att_coefficient", "n", "n_treated",
+    #          "n_control", "estimand", "model_diagnostics", "model_summary"}.
+    # Cluster-robust by default (cluster_col); cluster_bootstrap=N gives
+    # percentile inference on N cluster resamples. A rank-deficient design is
+    # refused with the dependent columns named -- reference-code the
+    # categorical covariates first (one reference level per dummy group).
 ```
+
+**Call the helper; never hand-roll M1.** Generated code that re-implements
+regression adjustment inline (statsmodels OLS/GLM with its own covariance) is a
+contract violation, and x4college showed why: a hand-rolled
+`cov_type="cluster"` fit on a rank-deficient design printed an SE about 17
+times too large (K2). The shipped helpers are the certified path; if the
+estimand is an ATT, call `regression_adjustment_att`.
 
 **Library pitfalls:**
 

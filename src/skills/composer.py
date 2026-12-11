@@ -30,17 +30,28 @@ _PER_TIER_DROP_SUFFIX = " -->"
 def resolve_references(
     matched: Iterable[Skill],
     all_skills: dict[str, Skill],
+    *,
+    dataset: str | None = None,
 ) -> list[Skill]:
     """Return matched skills followed by their transitive `references_skills`.
 
     References appear after their referrer. The same skill is never included
     twice. Cycles are broken with a warning. Missing references warn.
+
+    When ``dataset`` is given (Phase 1j batch 56a-1, class B), every skill
+    in ``matched`` is always included, while a referenced skill whose
+    :meth:`Skill.applies_to_dataset` is false for ``dataset`` is left out
+    (neither appended nor marked as output). Its own ``references_skills``
+    are still walked, each tested on its own ``applicable_datasets``, with
+    the left-out skill marked in progress so cycles and missing references
+    behave as without a dataset.
     """
+    dataset_name = dataset if isinstance(dataset, str) else None
     output: list[Skill] = []
     in_output: set[str] = set()
     in_progress: set[str] = set()
 
-    def visit(skill: Skill) -> None:
+    def visit(skill: Skill, *, is_matched: bool) -> None:
         # Order matters: check in_progress before in_output so we surface
         # cycles instead of silently deduping them.
         if skill.name in in_progress:
@@ -51,9 +62,10 @@ def resolve_references(
         if skill.name in in_output:
             return
         in_progress.add(skill.name)
-        # Add the skill itself first so referrer comes before referenced.
-        output.append(skill)
-        in_output.add(skill.name)
+        if is_matched or dataset_name is None or skill.applies_to_dataset(dataset_name):
+            # Add the skill itself first so referrer comes before referenced.
+            output.append(skill)
+            in_output.add(skill.name)
         for ref_name in skill.references_skills:
             ref = all_skills.get(ref_name)
             if ref is None:
@@ -63,12 +75,20 @@ def resolve_references(
                     ref_name,
                 )
                 continue
-            visit(ref)
+            visit(ref, is_matched=False)
         in_progress.discard(skill.name)
 
     for skill in matched:
-        visit(skill)
+        visit(skill, is_matched=True)
     return output
+
+
+#: Emitted when the mandatory tier alone exceeds a stage budget. Deliberately
+#: the same comment syntax as the per-tier drop diagnostic, and deliberately
+#: WITHOUT dropping anything: a mandatory skill is a rule that prevents silent
+#: corruption, so exceeding the budget is an authoring problem to surface, not
+#: a licence to delete the rule.
+_OVER_BUDGET_PREFIX = "<!-- Skill prompt over budget: "
 
 
 def format_skills_for_prompt(
@@ -76,6 +96,7 @@ def format_skills_for_prompt(
     max_chars: int = 30000,
     *,
     mandatory_chars_unlimited: bool = True,
+    max_total_chars: int | None = None,
 ) -> str:
     """Concatenate skill bodies under stable headers.
 
@@ -121,9 +142,32 @@ def format_skills_for_prompt(
     rendered = [_render(skill) for skill in ordered]
 
     if not mandatory_chars_unlimited:
-        return _legacy_uniform_cap(ordered, rendered, max_chars)
+        body = _legacy_uniform_cap(ordered, rendered, max_chars)
+    else:
+        body = _per_tier_cap(ordered, rendered, max_chars)
 
-    return _per_tier_cap(ordered, rendered, max_chars)
+    if max_total_chars is not None and len(body) > max_total_chars:
+        # Audit issue 10: mandatory skills bypass the per-layer cap AND the
+        # per-tier size budget, so the only character ceiling in the system
+        # applied to the non-mandatory tail of an already oversized prompt.
+        # 50 of the 70 shipped skills are mandatory. This is the budget they
+        # never had -- and it reports rather than truncates, because every
+        # skill here is a rule somebody wrote on purpose.
+        over = len(body) - max_total_chars
+        top = sorted(
+            ((len(r), s.name) for s, r in zip(ordered, rendered)),
+            reverse=True,
+        )[:5]
+        body += (
+            "\n\n" + _OVER_BUDGET_PREFIX
+            + f"{len(body)} chars against a {max_total_chars}-char stage budget "
+            f"({over} over). Largest units: "
+            + ", ".join(f"{name} ({n})" for n, name in top)
+            + ". Nothing was dropped: every unit here is a rule. Reduce the "
+            "budget by demoting or merging skills, not by truncating this "
+            "block. -->"
+        )
+    return body
 
 
 def _per_tier_cap(

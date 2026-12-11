@@ -13,7 +13,14 @@ from typing import Any
 import requests
 import yaml
 
+from src import dataset_texts
+from src import prompt_layout
+from src import registry_resolver
 from src.agents.base import BaseAgent, parse_llm_json
+from src.spec_contract import (
+    reconcile_refined_research_question,
+    write_reconciliation_record,
+)
 
 # Backward-compatible re-export of HSLS:09 temporal ordering
 from src.dataset_adapter import HSLS09_TEMPORAL_ORDER as TEMPORAL_ORDER  # noqa: F401
@@ -114,6 +121,30 @@ def _retrieval_rank_or_last(paper: dict) -> int:
         return _RANK_MISSING
 
 
+def _best_title_record(
+    paper: dict,
+    real_title_tokens: list[tuple[set[str], dict]],
+) -> dict | None:
+    """The authoritative search record whose title matches this paper best.
+
+    Phase 1i E4: a SUSPICIOUS paper (no id match) still has a matching search
+    result by title; its record is where venue/DOI live, so the merged
+    bibliography entry can be completed instead of marked UNVERIFIED.
+    """
+    title = str(paper.get("title") or "")
+    if not title:
+        return None
+    tokens = _tokenize_title(title)
+    best: tuple[float, dict] | None = None
+    for real_tokens, record in real_title_tokens:
+        similarity = _jaccard_similarity(tokens, real_tokens)
+        if similarity >= _JACCARD_THRESHOLD and (
+            best is None or similarity > best[0]
+        ):
+            best = (similarity, record)
+    return best[1] if best is not None else None
+
+
 def _verify_paper_three_layers(
     paper: dict,
     real_ids: set[str],
@@ -192,8 +223,14 @@ class ProblemFormulator(BaseAgent):
         registry = self.load_registry()
         task_template_data = self.load_task_template()
 
-        # Fetch literature BEFORE calling the LLM (S2 + arXiv merged)
-        s2_context = self._search_literature(user_prompt)
+        # Fetch literature BEFORE calling the LLM (S2 + arXiv merged).
+        #
+        # Audit issue 9(f): a locked research spec is an instruction about
+        # what to search for, and it was ignored here -- with --research-spec
+        # and no --prompt, the search used the hardcoded prediction/HSLS
+        # query list regardless of what the spec said the study was about.
+        literature_query = self._literature_query(user_prompt, locked_research_spec)
+        s2_context = self._search_literature(literature_query)
 
         if n_candidate_specs > 1:
             return self._run_multi_branch(
@@ -246,8 +283,40 @@ class ProblemFormulator(BaseAgent):
         parsed = parse_llm_json(llm_response)
 
         research_spec = parsed.get("research_spec") or {}
+        if locked_research_spec is not None:
+            research_spec, reconciliation = reconcile_refined_research_question(
+                locked_research_spec, research_spec
+            )
+            if reconciliation is not None:
+                record_path = write_reconciliation_record(
+                    self.ctx.output_dir, reconciliation
+                )
+                self.ctx.log.append({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": self.agent_name,
+                    "message": (
+                        "Refined research question reverted to the locked spec: "
+                        "it promised "
+                        + "; ".join(
+                            v.get("description", "?")
+                            for v in reconciliation["violations"]
+                        )
+                        + " which the locked spec does not declare"
+                        + (f" (record: {record_path})" if record_path else "")
+                    ),
+                })
+        research_spec = self._host_tie_words(research_spec, locked_research_spec, "ProblemFormulator, its spec")
         literature_context = parsed.get("literature_context") or s2_context
+        # PHASE1I section 5.4 (I32): keep the retrieval record (paper year,
+        # age windows, per-window counts) on the context the run persists, so
+        # the round's reference evidence can see what the search covered even
+        # though the LLM selects only a few papers to show.
+        if isinstance(s2_context.get("retrieval"), dict):
+            literature_context.setdefault("retrieval", s2_context["retrieval"])
         literature_context = self._filter_hallucinated_papers(literature_context, s2_context)
+        literature_context = self._filter_literature_quality(
+            literature_context, research_spec, registry
+        )
 
         self._log_validation_warnings(research_spec, registry)
 
@@ -307,6 +376,7 @@ class ProblemFormulator(BaseAgent):
             lit = self._filter_hallucinated_papers(
                 parsed.get("literature_context") or s2_context, s2_context
             )
+            lit = self._filter_literature_quality(lit, spec, registry)
             candidates.append(spec)
             literature_contexts.append(lit)
             prior_specs.append(_spec_one_liner(spec))
@@ -326,7 +396,22 @@ class ProblemFormulator(BaseAgent):
         best_idx = self._select_best_candidate(candidates, registry, studied_outcomes, user_prompt)
         best_spec = candidates[best_idx]
         best_lit = literature_contexts[best_idx]
+        if locked_research_spec is not None:
+            best_spec, reconciliation = reconcile_refined_research_question(
+                locked_research_spec, best_spec
+            )
+            if reconciliation is not None:
+                write_reconciliation_record(self.ctx.output_dir, reconciliation)
+                self.ctx.log.append({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": self.agent_name,
+                    "message": (
+                        "Refined research question reverted to the locked spec: "
+                        "it promised analyses the locked spec does not declare"
+                    ),
+                })
 
+        best_spec = self._host_tie_words(best_spec, locked_research_spec, "ProblemFormulator, the best of several branches")
         self._log_validation_warnings(best_spec, registry)
         self.ctx.log.append({
             "timestamp": datetime.utcnow().isoformat(),
@@ -353,10 +438,24 @@ class ProblemFormulator(BaseAgent):
         user_prompt: str | None = None,
     ) -> int:
         """Rule-based scoring; returns index of best candidate (no extra LLM call)."""
-        # Extract any HSLS variable names explicitly mentioned in the user prompt
+        # Extract any variable names explicitly mentioned in the user prompt
         explicit_outcomes: set[str] = set()
         if user_prompt:
             explicit_outcomes = set(re.findall(r"\b[A-Z][0-9][A-Z0-9_]+\b", user_prompt))
+            if isinstance(registry, dict) and dataset_texts.is_generated(
+                registry.get("name")
+            ):
+                for entry in registry_resolver.variable_entries(registry):
+                    vname = entry.get("name")
+                    if isinstance(vname, str) and vname.strip():
+                        tok = vname.strip()
+                        if re.search(
+                            r"(?<![A-Za-z0-9_])"
+                            + re.escape(tok)
+                            + r"(?![A-Za-z0-9_])",
+                            user_prompt,
+                        ):
+                            explicit_outcomes.add(tok)
 
         scores: list[float] = []
         for spec in candidates:
@@ -395,11 +494,51 @@ class ProblemFormulator(BaseAgent):
     # Semantic Scholar helpers
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _literature_query(
+        user_prompt: str | None,
+        locked_research_spec: dict | None,
+    ) -> str | None:
+        """What the literature search should be about.
+
+        An explicit prompt wins. Otherwise a locked spec supplies the
+        research question, and failing that the outcome: a search for a
+        spec's own subject beats a search for whatever the default query
+        list happens to say. Returning None keeps the old default-list
+        behaviour for a run with neither.
+        """
+        if user_prompt and user_prompt.strip():
+            return user_prompt
+        if not isinstance(locked_research_spec, dict):
+            return None
+        for key in ("research_question", "topic", "title"):
+            value = locked_research_spec.get(key)
+            if isinstance(value, str) and value.strip():
+                return value.strip()
+        outcome = locked_research_spec.get("outcome_label")
+        if isinstance(outcome, str) and outcome.strip():
+            task = locked_research_spec.get("task_type") or ""
+            return f"{outcome.strip()} {task} educational data mining".strip()
+        return None
+
     _DEFAULT_S2_QUERIES: list[str] = [
         "educational data mining prediction student achievement high school",
         "machine learning student outcome prediction longitudinal survey",
         "postsecondary access college enrollment academic predictors",
     ]
+
+    def _seed_queries(self) -> list[str]:
+        """Dataset-and-topic core searches from the registry (§4)."""
+        try:
+            registry = self.load_registry() or {}
+        except registry_resolver.RunRegistryError:
+            # Phase 1j batch 54a, rule 4 after its diff review: a refused run
+            # registry is never swallowed here.
+            raise
+        except Exception:  # noqa: BLE001
+            return []
+        seeds = registry.get("seed_queries") or []
+        return [str(seed) for seed in seeds if str(seed).strip()][:2]
 
     def _generate_search_queries(self, user_prompt: str | None) -> list[str]:
         """Use a lightweight LLM call to convert a user prompt into 3 short S2 keyword queries.
@@ -411,18 +550,32 @@ class ProblemFormulator(BaseAgent):
             return self._DEFAULT_S2_QUERIES
 
         try:
+            if dataset_texts.is_generated(
+                getattr(getattr(self, "ctx", None), "dataset_name", None)
+            ):
+                rules_block = (
+                    "- Each query must be 4–8 words (no more).\n"
+                    "- Use general educational/research terms — do NOT include dataset identifiers, "
+                    "raw variable codes, or year ranges.\n"
+                    "- Queries should cover: (1) the primary outcome or construct, "
+                    "(2) the methodology, (3) the broader domain.\n"
+                )
+            else:
+                rules_block = (
+                    "- Each query must be 4–8 words (no more).\n"
+                    "- Use general educational/ML terms — do NOT include dataset identifiers "
+                    "(e.g. 'HSLS:09', 'NCES'), variable names (e.g. 'X4EVRATNDCLG'), "
+                    "or year ranges.\n"
+                    "- Queries should cover: (1) the prediction outcome, "
+                    "(2) the methodology, (3) the broader domain.\n"
+                )
             instruction = (
                 "You are a research librarian helping search Semantic Scholar.\n"
                 "Given the research topic below, produce EXACTLY 3 short keyword search queries "
                 "suitable for the Semantic Scholar API.\n\n"
                 "Rules:\n"
-                "- Each query must be 4–8 words (no more).\n"
-                "- Use general educational/ML terms — do NOT include dataset identifiers "
-                "(e.g. 'HSLS:09', 'NCES'), variable names (e.g. 'X4EVRATNDCLG'), "
-                "or year ranges.\n"
-                "- Queries should cover: (1) the prediction outcome, "
-                "(2) the methodology, (3) the broader domain.\n"
-                "- Return ONLY a JSON array of 3 strings, no other text.\n\n"
+                + rules_block
+                + "- Return ONLY a JSON array of 3 strings, no other text.\n\n"
                 f"Research topic: {user_prompt}"
             )
             response = self.call_llm(instruction, max_tokens=512)
@@ -727,6 +880,161 @@ class ProblemFormulator(BaseAgent):
             paper["matched_query"] = self._SEMINAL_QUERY_TAG
         return papers
 
+    #: PHASE1I section 5.4 (I32 / K16): the age windows the retrieval covers,
+    #: relative to the paper's year (0-2, 3-5, 6-10, 11-20 years). The
+    #: reference composer's bins are le2/3_5/6_10/11_20; searching each window
+    #: separately is what puts candidates in the middle bins at all. The
+    #: recorded phase-1h pools were 64-100% from the last two years, so the
+    #: 3-5-year share was below the anchors' p10 in 10/14 drafts.
+    _AGE_WINDOWS: tuple[tuple[int, int, str], ...] = (
+        (0, 2, "0-2"),
+        (3, 5, "3-5"),
+        (6, 10, "6-10"),
+        (11, 20, "11-20"),
+    )
+
+    #: Target share of the retrieved pool per age window, from the pooled
+    #: pre-2022 anchor reference-age profile the composer uses
+    #: (src.literature_relevance.ANCHOR_REFERENCE_AGE_PROFILE, derived from
+    #: runs/phase1g_pre2022_anchor_profile.json). Normalised over the four
+    #: retrieval windows and used only to decide how many candidates each
+    #: window contributes to the trimmed pool.
+    _RETRIEVAL_WINDOW_SHARES: dict[str, float] = {
+        "0-2": 0.2315 / (0.2315 + 0.2247 + 0.2276 + 0.1877),
+        "3-5": 0.2247 / (0.2315 + 0.2247 + 0.2276 + 0.1877),
+        "6-10": 0.2276 / (0.2315 + 0.2247 + 0.2276 + 0.1877),
+        "11-20": 0.1877 / (0.2315 + 0.2247 + 0.2276 + 0.1877),
+    }
+
+    def _paper_year(self) -> int:
+        """The year the age windows are measured against.
+
+        PHASE1I section 5.4 defines the windows relative to the paper's year.
+        This pipeline writes each manuscript during the run, so the paper year
+        is the run year (UTC); a study can pin it with literature.paper_year
+        for a replay or a back-dated paper. The resolved value is recorded in
+        the retrieval record.
+        """
+        configured = (self.config.get("literature") or {}).get("paper_year")
+        if configured is not None:
+            try:
+                return int(configured)
+            except (TypeError, ValueError):
+                pass
+        return datetime.utcnow().year
+
+    @classmethod
+    def _window_year_range(cls, window: tuple[int, int, str], paper_year: int) -> str:
+        """S2 year filter for one age window: inclusive bounds."""
+        low, high, _label = window
+        return f"{paper_year - high}-{paper_year - low}"
+
+    @staticmethod
+    def _age_windows_enabled(cfg: dict) -> bool:
+        """Whether per-window retrieval is on (PHASE1I I32; default on).
+
+        semantic_scholar.age_windows: false restores the pre-1i single window
+        for a replay of an archived run; it is recorded in the retrieval
+        record so a fallback pool is never mistaken for a windowed one.
+        """
+        value = cfg.get("age_windows", True)
+        if isinstance(value, dict):
+            return bool(value.get("enabled", True))
+        return bool(value)
+
+    @classmethod
+    def _trim_pool_allocating_age_windows(
+        cls,
+        papers: list[dict],
+        max_results: int,
+        reserve: int,
+    ) -> list[dict]:
+        """Trim the merged pool while keeping candidates from EVERY age window.
+
+        The pre-1i trim sorted the pool by year and cut it at max_results, so a
+        run of recent results pushed every older candidate out of the pool the
+        composer sees. Here each age window keeps a quota derived from the
+        anchor reference-age profile, the seminal reservation is preserved, and
+        any remaining room is filled by the best-ranked leftovers. Ordering
+        inside a window is the service's own relevance order (retrieval_rank),
+        never the date.
+        """
+        if max_results <= 0:
+            return []
+        if len(papers) <= max_results:
+            return list(papers)
+        seminal = [
+            paper
+            for paper in papers
+            if paper.get("matched_query") == cls._SEMINAL_QUERY_TAG
+        ]
+        by_window: dict[str, list[dict]] = {}
+        for paper in papers:
+            if paper.get("matched_query") == cls._SEMINAL_QUERY_TAG:
+                continue
+            label = str(paper.get("retrieval_window") or "unwindowed")
+            by_window.setdefault(label, []).append(paper)
+        kept_seminal = seminal[: max(0, reserve)]
+        kept: list[dict] = list(kept_seminal)
+        slot_pool = max(0, max_results - len(kept))
+        if by_window:
+            labels = sorted(by_window)
+            shares = {
+                label: cls._RETRIEVAL_WINDOW_SHARES.get(
+                    label, 1.0 / max(1, len(labels))
+                )
+                for label in labels
+            }
+            exact = {label: slot_pool * shares[label] for label in labels}
+            # Every window keeps at least one slot, and the quotas never
+            # exceed the room available (largest-remainder correction).
+            quota = {label: min(max(1, int(exact[label])), len(by_window[label])) for label in labels}
+            while sum(quota.values()) > slot_pool:
+                reducible = [
+                    label
+                    for label in labels
+                    if quota[label] > 1
+                ]
+                if not reducible:
+                    break
+                victim = max(reducible, key=lambda label: quota[label] - exact[label])
+                quota[victim] -= 1
+            order = sorted(
+                labels, key=lambda label: -(exact[label] - int(exact[label]))
+            )
+            for label in order:
+                if sum(quota.values()) >= slot_pool:
+                    break
+                if quota[label] < len(by_window[label]):
+                    quota[label] += 1
+            for label in labels:
+                ordered = sorted(
+                    by_window[label],
+                    key=lambda paper: (
+                        _retrieval_rank_or_last(paper),
+                        -(paper.get("year") or 0),
+                    ),
+                )
+                kept.extend(ordered[: quota[label]])
+            used = {id(paper) for paper in kept}
+            leftovers = [paper for paper in papers if id(paper) not in used]
+            room = max_results - len(kept)
+            if room > 0:
+                leftovers.sort(
+                    key=lambda paper: (
+                        0
+                        if paper.get("matched_query") == cls._SEMINAL_QUERY_TAG
+                        else 1,
+                        _retrieval_rank_or_last(paper),
+                        -(paper.get("year") or 0),
+                    )
+                )
+                kept.extend(leftovers[:room])
+        else:
+            kept = list(papers[:max_results])
+        kept.sort(key=lambda paper: paper.get("year") or 0, reverse=True)
+        return kept
+
     def _search_semantic_scholar(self, user_prompt: str | None) -> dict:
         """Query S2 with multiple short keyword queries and return merged results.
 
@@ -763,41 +1071,116 @@ class ProblemFormulator(BaseAgent):
 
         # Generate short keyword queries from user_prompt via lightweight LLM call
         queries = self._generate_search_queries(user_prompt)
+        if (self.config.get("literature") or {}).get("seeded_queries"):
+            queries = list(dict.fromkeys(queries + self._seed_queries()))
         per_query_limit = max(max_results, 10)  # fetch at least 10 per query before dedup
 
-        # Run all queries and merge by paperId (dedup)
+        # Run all queries and merge by paperId (dedup).  PHASE1I section 5.4
+        # (I32/K16): each age window is searched once with EVERY query, so the
+        # composer receives candidates in the 3-5, 6-10 and 11-20-year bins.
         seen_ids: set[str] = set()
         merged_papers: list[dict] = []
+        paper_year = self._paper_year()
+        windows_enabled = self._age_windows_enabled(cfg)
+        retrieval: dict = {
+            "paper_year": paper_year,
+            "paper_year_source": (
+                "config.literature.paper_year"
+                if (self.config.get("literature") or {}).get("paper_year") is not None
+                else "run year (UTC)"
+            ),
+            "windows_enabled": windows_enabled,
+            "window_definition": "age in years relative to the paper year; "
+            "0-2, 3-5, 6-10, 11-20",
+            "queries": list(queries),
+            "windows": [],
+            "n_requests": 0,
+        }
+        request_count = 0
 
-        for i, query in enumerate(queries):
-            if i > 0:
-                # Brief inter-query delay (mirrors AutoResearchClaw's 1.5s inter-query pause)
-                time.sleep(1.0)
-            papers = self._run_single_s2_query(
-                query=query,
-                base_url=base_url,
-                limit=per_query_limit,
-                headers=headers,
-                max_retries=max_retries,
-                backoff_base=backoff_base,
-                backoff_factor=backoff_factor,
-                use_jitter=use_jitter,
-                delay_s=delay_s,
-                year_range=year_range,
-            )
+        def _merge(papers: list[dict], label: str | None = None) -> int:
+            added = 0
             for paper in papers:
                 pid = paper.get("paperId", "")
                 if pid and pid not in seen_ids:
                     seen_ids.add(pid)
+                    if label:
+                        paper["retrieval_window"] = label
                     merged_papers.append(paper)
-            self.ctx.log.append({
-                "timestamp": datetime.utcnow().isoformat(),
-                "agent": self.agent_name,
-                "message": (
-                    f"S2 query {i+1}/{len(queries)} '{query[:60]}': "
-                    f"{len(papers)} results, {len(merged_papers)} unique total"
-                ),
-            })
+                    added += 1
+            return added
+
+        if windows_enabled:
+            for low, high, label in self._AGE_WINDOWS:
+                window_range = self._window_year_range((low, high, label), paper_year)
+                window_returned = 0
+                window_new = 0
+                for i, query in enumerate(queries):
+                    if request_count:
+                        # Inter-query delay (AutoResearchClaw's 1.5 s pause).
+                        time.sleep(1.0)
+                    papers = self._run_single_s2_query(
+                        query=query,
+                        base_url=base_url,
+                        limit=per_query_limit,
+                        headers=headers,
+                        max_retries=max_retries,
+                        backoff_base=backoff_base,
+                        backoff_factor=backoff_factor,
+                        use_jitter=use_jitter,
+                        delay_s=delay_s,
+                        year_range=window_range,
+                    )
+                    request_count += 1
+                    window_returned += len(papers)
+                    window_new += _merge(papers, label)
+                    self.ctx.log.append({
+                        "timestamp": datetime.utcnow().isoformat(),
+                        "agent": self.agent_name,
+                        "message": (
+                            f"S2 age window {label} ({window_range}) query "
+                            f"{i+1}/{len(queries)} '{query[:60]}': "
+                            f"{len(papers)} results, {len(merged_papers)} unique total"
+                        ),
+                    })
+                retrieval["windows"].append(
+                    {
+                        "label": label,
+                        "age_low": low,
+                        "age_high": high,
+                        "year_range": window_range,
+                        "n_returned": window_returned,
+                        "n_new": window_new,
+                    }
+                )
+        else:
+            # Replay fallback: one window for every query (pre-1i behaviour).
+            for i, query in enumerate(queries):
+                if request_count:
+                    time.sleep(1.0)
+                papers = self._run_single_s2_query(
+                    query=query,
+                    base_url=base_url,
+                    limit=per_query_limit,
+                    headers=headers,
+                    max_retries=max_retries,
+                    backoff_base=backoff_base,
+                    backoff_factor=backoff_factor,
+                    use_jitter=use_jitter,
+                    delay_s=delay_s,
+                    year_range=year_range,
+                )
+                request_count += 1
+                added = _merge(papers)
+                self.ctx.log.append({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": self.agent_name,
+                    "message": (
+                        f"S2 query {i+1}/{len(queries)} '{query[:60]}': "
+                        f"{len(papers)} results, {len(merged_papers)} unique total"
+                    ),
+                })
+        retrieval["n_requests"] = request_count
 
         # Arc P5 (F-P5-DEPTH-RECENCY-SKEW): one extra UNWINDOWED request so
         # foundational work is reachable at all. Skipped when the topical
@@ -838,19 +1221,35 @@ class ProblemFormulator(BaseAgent):
                 ),
             })
 
-        # Sort by year descending, trim to max_results — but never trim away
-        # the seminal records, which by construction sort last.
+        # Trim to max_results while keeping candidates from every age window
+        # (and never trimming away the seminal records).
         merged_papers.sort(key=lambda p: p.get("year") or 0, reverse=True)
-        final_papers = self._trim_pool_preserving_seminal(
-            merged_papers,
-            max_results,
-            _int_cfg(sem_cfg, "reserved_pool_slots", _int_cfg(sem_cfg, "limit", 20)),
+        reserved = _int_cfg(
+            sem_cfg, "reserved_pool_slots", _int_cfg(sem_cfg, "limit", 20)
         )
+        if windows_enabled:
+            final_papers = self._trim_pool_allocating_age_windows(
+                merged_papers, max_results, reserved
+            )
+        else:
+            final_papers = self._trim_pool_preserving_seminal(
+                merged_papers, max_results, reserved
+            )
+        kept_by_window: dict[str, int] = {}
+        for paper in final_papers:
+            label = str(paper.get("retrieval_window") or "unwindowed")
+            kept_by_window[label] = kept_by_window.get(label, 0) + 1
+        retrieval["n_pool"] = len(merged_papers)
+        retrieval["n_kept"] = len(final_papers)
+        retrieval["n_kept_by_window"] = kept_by_window
+        retrieval["n_seminal_requests"] = 1 if (sem_cfg.get("enabled", True) and queries) else 0
+        retrieval["n_requests"] = request_count + int(retrieval["n_seminal_requests"])
 
         if not final_papers:
             return {
                 "search_query": queries[0],
                 "papers": [],
+                "retrieval": retrieval,
                 "novelty_evidence": (
                     "Semantic Scholar returned no results for any search query. "
                     "Citations will be placeholders."
@@ -860,6 +1259,7 @@ class ProblemFormulator(BaseAgent):
         return {
             "search_query": queries[0],  # primary query for reference
             "papers": final_papers,
+            "retrieval": retrieval,
             "novelty_evidence": "",
         }
 
@@ -870,87 +1270,87 @@ class ProblemFormulator(BaseAgent):
     _ARXIV_API_URL = "http://export.arxiv.org/api/query"
     _ARXIV_NS = {"atom": "http://www.w3.org/2005/Atom"}
 
-    def _search_arxiv(self, queries: list[str], max_results_per_query: int = 10) -> list[dict]:
-        """Query arXiv API with multiple keyword queries and return merged, deduped results.
+    def _search_arxiv(
+        self,
+        queries: list[str],
+        max_results_per_query: int | None = None,
+    ) -> list[dict]:
+        """Query arXiv through the shared, rate-limited client.
 
-        Returns paper dicts compatible with the S2 paper schema (paperId uses
-        the arXiv ID prefixed with ``arxiv:`` to avoid collision with S2 IDs).
+        The client enforces the three-second floor across processes, caches
+        responses on disk, and raises ArxivError instead of returning an
+        empty list when a request fails. A failure here is recorded on
+        ctx.errors (and therefore reaches the release decision) rather than
+        being a note in the log nobody reads.
+
+        What this method still owns is the per-query loop and the merge: two
+        queries can return the same paper, and the pool wants it once.
         """
-        seen_ids: set[str] = set()
+        from src.arxiv_client import ArxivClient, ArxivConfig, ArxivError
+
+        cfg = ArxivConfig.from_config(self.config)
+        if not cfg.enabled:
+            return []
+        client = ArxivClient(cfg, log=lambda message: self._log_arxiv(message))
+
         papers: list[dict] = []
-
-        for i, query in enumerate(queries):
-            if i > 0:
-                time.sleep(1.0)  # rate-limit courtesy
+        seen_ids: set[str] = set()
+        failures: list[str] = []
+        for index, query in enumerate(queries):
             try:
-                resp = requests.get(
-                    self._ARXIV_API_URL,
-                    params={
-                        "search_query": f"all:{query}",
-                        "start": 0,
-                        "max_results": max_results_per_query,
-                        "sortBy": "relevance",
-                        "sortOrder": "descending",
-                    },
-                    timeout=15,
+                found = client.search(query, max_results_per_query)
+            except ArxivError as exc:
+                failures.append(str(exc))
+                self.ctx.errors.append(
+                    f"arXiv literature search failed: {exc}"
                 )
-                if resp.status_code != 200:
-                    self.ctx.log.append({
-                        "timestamp": datetime.utcnow().isoformat(),
-                        "agent": self.agent_name,
-                        "message": f"arXiv query '{query[:50]}' HTTP {resp.status_code}",
-                    })
+                self.ctx.log.append({
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": self.agent_name,
+                    "message": f"arXiv query {index + 1}/{len(queries)} "
+                               f"'{query[:50]}' FAILED: {exc}",
+                })
+                continue
+            added = 0
+            for paper in found:
+                paper_id = paper.get("paperId", "")
+                if not paper_id or paper_id in seen_ids:
                     continue
+                seen_ids.add(paper_id)
+                papers.append(paper)
+                added += 1
+            self.ctx.log.append({
+                "timestamp": datetime.utcnow().isoformat(),
+                "agent": self.agent_name,
+                "message": (
+                    f"arXiv query {index + 1}/{len(queries)} '{query[:50]}': "
+                    f"{added} new results, {len(papers)} unique total"
+                ),
+            })
 
-                root = ET.fromstring(resp.text)
-                entries = root.findall("atom:entry", self._ARXIV_NS)
-                count = 0
-                for entry in entries:
-                    arxiv_id_url = entry.findtext("atom:id", "", self._ARXIV_NS)
-                    # arXiv ID is the last segment of the URL
-                    arxiv_id = arxiv_id_url.rsplit("/", 1)[-1] if arxiv_id_url else ""
-                    if not arxiv_id or arxiv_id in seen_ids:
-                        continue
-                    seen_ids.add(arxiv_id)
+        self.ctx.log.append({
+            "timestamp": datetime.utcnow().isoformat(),
+            "agent": self.agent_name,
+            "message": f"arXiv client stats: {client.stats.to_dict()}",
+        })
 
-                    title = (entry.findtext("atom:title", "", self._ARXIV_NS)
-                             .replace("\n", " ").strip())
-                    summary = (entry.findtext("atom:summary", "", self._ARXIV_NS)
-                               .replace("\n", " ").strip())
-                    authors_els = entry.findall("atom:author", self._ARXIV_NS)
-                    authors = [
-                        a.findtext("atom:name", "", self._ARXIV_NS)
-                        for a in authors_els
-                    ]
-                    published = entry.findtext("atom:published", "", self._ARXIV_NS)
-                    year = int(published[:4]) if published and len(published) >= 4 else None
-
-                    papers.append({
-                        "paperId": f"arxiv:{arxiv_id}",
-                        "title": title,
-                        "authors": authors,
-                        "year": year,
-                        "abstract": summary[:500],
-                        "source": "arxiv",
-                    })
-                    count += 1
-
-                self.ctx.log.append({
-                    "timestamp": datetime.utcnow().isoformat(),
-                    "agent": self.agent_name,
-                    "message": (
-                        f"arXiv query {i+1}/{len(queries)} '{query[:50]}': "
-                        f"{count} results, {len(papers)} unique total"
-                    ),
-                })
-            except Exception as exc:  # noqa: BLE001
-                self.ctx.log.append({
-                    "timestamp": datetime.utcnow().isoformat(),
-                    "agent": self.agent_name,
-                    "message": f"arXiv query '{query[:50]}' failed: {exc}",
-                })
-
+        if failures:
+            # Loud, and loudest when nothing at all came back: an empty
+            # literature pool is a fact about the search, not a finding.
+            if cfg.fail_on_error or len(failures) == len(queries):
+                self.ctx.errors.append(
+                    f"arXiv returned no results for {len(failures)} of "
+                    f"{len(queries)} queries; the literature pool is "
+                    "incomplete. See the arXiv client stats in pipeline.log."
+                )
         return papers
+
+    def _log_arxiv(self, message: str) -> None:
+        self.ctx.log.append({
+            "timestamp": datetime.utcnow().isoformat(),
+            "agent": self.agent_name,
+            "message": message,
+        })
 
     # ------------------------------------------------------------------
     # Combined literature search (S2 + arXiv)
@@ -971,6 +1371,8 @@ class ProblemFormulator(BaseAgent):
             return s2_context
 
         queries = self._generate_search_queries(user_prompt)
+        if (self.config.get("literature") or {}).get("seeded_queries"):
+            queries = list(dict.fromkeys(queries + self._seed_queries()))
         arxiv_per_query = int(arxiv_cfg.get("max_results_per_query", 10))
         arxiv_papers = self._search_arxiv(queries, max_results_per_query=arxiv_per_query)
 
@@ -1039,21 +1441,31 @@ class ProblemFormulator(BaseAgent):
         studied_outcomes: list[str] | None = None,
         locked_research_spec: dict | None = None,
     ) -> str:
-        parts = [
-            "## Dataset Registry (YAML)",
-            "```yaml",
-            yaml.dump(registry, default_flow_style=False, allow_unicode=True),
-            "```",
-            "",
-            "## Task Template",
-            "```yaml",
-            yaml.dump(task_template, default_flow_style=False, allow_unicode=True),
-            "```",
-            "",
-            "## Retrieved Literature (Semantic Scholar + arXiv)",
-            "```json",
-            json.dumps(s2_context, indent=2),
-            "```",
+        # Phase 1h H5: filter the registry to this run own spec when one is
+        # locked (the batch always locks one); an open-ended run with no spec
+        # keeps the full registry because its variable set is not known yet.
+        from src.registry_context import registry_for_prompt
+
+        prompt_spec = (
+            locked_research_spec
+            or getattr(self.ctx, "locked_research_spec", None)
+            or getattr(self.ctx, "research_spec", None)
+        )
+        registry = registry_for_prompt(registry, prompt_spec)
+        # Phase 1j WP-T T1: run-shared and near-shared blocks first, in a
+        # fixed order (src/prompt_layout.py); the per-call tail -- the draft
+        # (locked spec, earlier candidates), the critic's instructions, then
+        # the task brief last -- comes after them. The T0 replay
+        # (runs/phase1j_cache_layout.md) shows consecutive multi-branch calls
+        # share everything before the prior-candidate list, so that list and
+        # the instruction belong in the tail.
+        shared = [
+            "## Dataset Registry (YAML)\n"
+            + prompt_layout.yaml_block(yaml.dump(registry, default_flow_style=False, allow_unicode=True)),
+            "## Task Template\n"
+            + prompt_layout.yaml_block(yaml.dump(task_template, default_flow_style=False, allow_unicode=True)),
+            "## Retrieved Literature (Semantic Scholar + arXiv)\n"
+            + prompt_layout.json_block(s2_context),
         ]
         # V3.2 Arc D: deterministic design-feasibility report + gap
         # matrix. Computed here (not at call sites) so every PF path —
@@ -1065,6 +1477,9 @@ class ProblemFormulator(BaseAgent):
             from src.design_selector import format_design_report, select_design
 
             task_type = getattr(self.ctx, "task_type", None)
+            is_gen_pf = dataset_texts.is_generated(
+                getattr(self.ctx, "dataset_name", None)
+            )
             report = select_design(
                 registry,
                 question=user_prompt,
@@ -1073,92 +1488,100 @@ class ProblemFormulator(BaseAgent):
                     if task_type == "causal_itr"
                     else "causal"
                     if task_type == "causal_soo"
+                    else "psychometrics"
+                    if (task_type == "psychometrics" and is_gen_pf)
                     else None
                 ),
             )
-            parts += ["", format_design_report(report)]
+            shared.append(format_design_report(report))
         except Exception:
             pass
         try:
             from src.gap_miner import build_gap_matrix, format_gap_matrix
 
-            parts += ["", format_gap_matrix(build_gap_matrix(s2_context))]
+            shared.append(format_gap_matrix(build_gap_matrix(s2_context)))
         except Exception:
             pass
         if findings_memory_summary:
-            parts += [
-                "",
-                "## Findings Memory Summary",
-                findings_memory_summary,
+            shared += [
+                "## Findings Memory Summary\n" + findings_memory_summary,
             ]
         if studied_outcomes:
-            parts += [
-                "",
-                "## Studied Outcomes (already investigated in prior runs)",
-                "\n".join(f"  - {o}" for o in studied_outcomes),
-            ]
-        if prior_specs:
-            parts += [
-                "",
-                "## Prior Candidate Specs (already generated this session — generate something DIFFERENT)",
-                "\n".join(f"  {i + 1}. {s}" for i, s in enumerate(prior_specs)),
+            shared += [
+                "## Studied Outcomes (already investigated in prior runs)\n"
+                + "\n".join(f"  - {o}" for o in studied_outcomes),
             ]
         if user_prompt:
-            parts += [
-                "",
-                "## User Research Prompt",
-                user_prompt,
+            shared += [
+                "## User Research Prompt\n" + user_prompt,
             ]
-        if revision_instructions:
-            parts += [
-                "",
-                "## Revision Instructions from Critic",
-                revision_instructions,
-            ]
+        # T1 tail, in this order: the draft so far, the critique, the brief.
+        tail: list[str] = []
         # Phase 3b.5 (narrow exception #3): wire the locked research_spec
         # through to the user message so the causal_soo PF prompt's
         # "refine the locked spec" branch has the spec to refine.
         if locked_research_spec is not None:
-            parts += [
-                "",
-                "## Locked Research Spec (refine, do not redesign)",
-                "```json",
-                json.dumps(locked_research_spec, indent=2),
-                "```",
+            tail += [
+                "## Locked Research Spec (refine, do not redesign)\n"
+                + prompt_layout.json_block(locked_research_spec),
             ]
-            parts += [
-                "",
-                "## Task",
-                (
-                    "Refine the locked research_spec above per the system "
-                    "prompt's instructions. Apply the methodology skills (G1 "
-                    "DAG, G2 estimand definition, hsls09-causal-conventions) "
-                    "to the locked treatment, outcome, adjustment set, and "
-                    "method battery. Flag methodological concerns inline "
-                    "(ESC-07 median-split, IDF-02 post-treatment covariates, "
-                    "etc.). DO NOT redesign the study; the user has chosen "
-                    "the variables and methods deliberately. Select 8-12 of "
-                    "the most relevant papers from the retrieved literature "
-                    "to populate literature_context.papers (copy paperId, "
-                    "title, authors, year, abstract exactly). Return ONLY a "
-                    "JSON object with 'research_spec' and 'literature_context' "
-                    "keys, wrapped in a ```json code block."
-                ),
+        if prior_specs:
+            tail += [
+                "## Prior Candidate Specs (already generated this session — generate something DIFFERENT)\n"
+                + "\n".join(f"  {i + 1}. {s}" for i, s in enumerate(prior_specs)),
             ]
+        if revision_instructions:
+            tail += [
+                "## Revision Instructions from Critic\n" + revision_instructions,
+            ]
+        if locked_research_spec is not None:
+            if dataset_texts.is_generated(getattr(self.ctx, "dataset_name", None)):
+                skills_clause = "(G1 DAG, G2 estimand definition)"
+            else:
+                skills_clause = (
+                    "(G1 DAG, G2 estimand definition, hsls09-causal-conventions)"
+                )
+            task = (
+                "Refine the locked research_spec above per the system "
+                f"prompt's instructions. Apply the methodology skills {skills_clause} "
+                "to the locked treatment, outcome, adjustment set, and "
+                "method battery. Flag methodological concerns inline "
+                "(ESC-07 median-split, IDF-02 post-treatment covariates, "
+                "etc.). DO NOT redesign the study; the user has chosen "
+                "the variables and methods deliberately. Select 8-12 of "
+                "the most relevant papers from the retrieved literature "
+                "to populate literature_context.papers (copy paperId, "
+                "title, authors, year, abstract exactly). Return ONLY a "
+                "JSON object with 'research_spec' and 'literature_context' "
+                "keys, wrapped in a ```json code block."
+            )
         else:
-            parts += [
-                "",
-                "## Task",
-                (
-                    "Design a prediction research question using the HSLS:09 dataset. "
-                    "Select 8-12 of the most relevant papers from the retrieved literature "
-                    "(copy their paperId, title, authors, year, abstract exactly) to populate "
-                    "literature_context.papers. Ground the novelty claim using these papers. "
-                    "Return ONLY a JSON object with 'research_spec' and 'literature_context' "
-                    "keys, wrapped in a ```json code block."
-                ),
-            ]
-        return "\n".join(parts)
+            if dataset_texts.is_generated(
+                getattr(getattr(self, "ctx", None), "dataset_name", None)
+            ):
+                texts = dataset_texts.texts_for_run(self.ctx)
+                dataset_label = texts.quoted_name() or "the dataset"
+                question_kind = {
+                    "prediction": "a prediction research question",
+                    "causal_soo": "a causal (selection-on-observables) research question",
+                    "causal_itr": "a causal individualized-treatment-rule research question",
+                    "psychometrics": "a psychometric measurement research question",
+                }.get(
+                    str(getattr(self.ctx, "task_type", "") or ""),
+                    "a research question",
+                )
+                lead = f"Design {question_kind} using {dataset_label}. "
+            else:
+                lead = "Design a prediction research question using the HSLS:09 dataset. "
+            task = (
+                lead
+                + "Select 8-12 of the most relevant papers from the retrieved literature "
+                "(copy their paperId, title, authors, year, abstract exactly) to populate "
+                "literature_context.papers. Ground the novelty claim using these papers. "
+                "Return ONLY a JSON object with 'research_spec' and 'literature_context' "
+                "keys, wrapped in a ```json code block."
+            )
+        return prompt_layout.compose_blocks(shared, tail, "## Task\n" + task)
 
     def _filter_hallucinated_papers(self, literature_context: dict, s2_context: dict) -> dict:
         """Three-layer citation verification (inspired by AutoResearchClaw).
@@ -1174,6 +1597,11 @@ class ProblemFormulator(BaseAgent):
         """
         real_papers = s2_context.get("papers", [])
         real_ids = {p["paperId"] for p in real_papers if p.get("paperId")}
+        real_by_id = {
+            str(p.get("paperId")): p
+            for p in real_papers
+            if p.get("paperId")
+        }
 
         if not real_ids:
             # S2 returned nothing — discard any LLM-fabricated papers entirely
@@ -1196,9 +1624,26 @@ class ProblemFormulator(BaseAgent):
         for paper in literature_context.get("papers", []):
             status = _verify_paper_three_layers(paper, real_ids, real_title_tokens)
             if status == "VERIFIED":
-                verified.append({**paper, "verification_status": "VERIFIED"})
+                # Phase 1i round-1 E4 fix: the PF's own JSON carries the
+                # LLM-selected fields only (paperId,title,authors,year,abstract)
+                # and used to replace the authoritative search record. That
+                # dropped venue/DOI, so the bibliography builder marked every
+                # retrieved work UNVERIFIED and the completeness gate stripped
+                # the recent citations, leaving a seed-only, old bibliography
+                # (round-1 medians 13-16.5y, 0/10 in band). Merge the real
+                # record over the LLM copy: the search result is the source of
+                # bibliographic metadata.
+                authoritative = real_by_id.get(str(paper.get("paperId")))
+                merged = {**paper, **authoritative} if authoritative else dict(paper)
+                verified.append({**merged, "verification_status": "VERIFIED"})
             elif status == "SUSPICIOUS":
-                suspicious.append({**paper, "verification_status": "SUSPICIOUS"})
+                merged = dict(paper)
+                authoritative = _best_title_record(
+                    paper, real_title_tokens
+                )
+                if authoritative:
+                    merged = {**merged, **authoritative}
+                suspicious.append({**merged, "verification_status": "SUSPICIOUS"})
                 self.ctx.log.append({
                     "timestamp": datetime.utcnow().isoformat(),
                     "agent": self.agent_name,
@@ -1211,6 +1656,81 @@ class ProblemFormulator(BaseAgent):
 
         all_papers = verified + suspicious
         return {**literature_context, "papers": all_papers}
+
+    def _filter_literature_quality(
+        self, literature_context: dict, spec: dict, registry: dict
+    ) -> dict:
+        """§4: relevance threshold and source-quality flags, applied once."""
+        from src.literature_quality import filter_and_annotate, write_report
+
+        papers = literature_context.get("papers") or []
+        seeds = [
+            str(seed)
+            for seed in (registry.get("seed_literature") or [])
+            if seed
+        ]
+        kept, report = filter_and_annotate(
+            papers,
+            spec,
+            seeds=seeds,
+            output_dir=self.ctx.output_dir,
+            run_guard=getattr(self.ctx, "run_guard", None),
+            stage=str(getattr(self.ctx, "current_state", "") or ""),
+        )
+        write_report(self.ctx.output_dir, report)
+        setattr(self.ctx, "literature_filter", report)
+        self.ctx.log.append(
+            {
+                "timestamp": datetime.utcnow().isoformat(),
+                "agent": self.agent_name,
+                "message": (
+                    f"Literature filter: kept {report['n_kept']}/"
+                    f"{report['n_in']} at relevance >= {report['threshold']}; "
+                    f"{report['n_low_visibility']} low-visibility venue(s)"
+                ),
+            }
+        )
+        return {**literature_context, "papers": kept, "filter_report": report}
+
+    def _host_tie_words(self, spec, locked_research_spec, where):
+        """Phase 1j batch 33: the host's words for a declared median split.
+
+        In ``research_question``, ``treatment_contrast`` and every string
+        under ``treatment`` (src/tie_words.py). Each application that finds
+        something adds an entry, saying ``where`` it ran and in which
+        revision cycle, to tie_word_reconciliation.json, which keeps the
+        ProblemFormulator's text.
+        """
+        from src.tie_words import reconcile_tie_words, write_record
+
+        try:
+            repaired, record = reconcile_tie_words(locked_research_spec, spec)
+        except Exception as exc:  # noqa: BLE001 - a failed repair leaves the spec as written
+            self.ctx.errors.append("Tie-word repair skipped: " + str(exc))
+            return spec
+        if record is None:
+            return repaired
+        where = f"{where}, revision cycle {int(getattr(self.ctx, 'revision_cycle', 0) or 0)}"
+        try:
+            path = write_record(self.ctx.output_dir, record, where)
+        except (OSError, ValueError) as exc:  # a record that cannot be written is not fatal
+            path = None
+            self.ctx.errors.append("Tie-word record not written: " + str(exc))
+        self.ctx.log.append({
+            "timestamp": datetime.utcnow().isoformat(),
+            "agent": self.agent_name,
+            "message": (
+                "Median split worded in the host's terms in "
+                + (", ".join(change["field"] for change in record["changes"]) or "no field")
+                + "; other fields with a contrary wording, not changed: "
+                + str(len(record["contrary_elsewhere_not_changed"]))
+                + "; still found by the broad detector where the list repairs: "
+                + str(len(record["broad_detector_after_repair"]))
+                + f" ({where}"
+                + (f"; record: {path})" if path else ")")
+            ),
+        })
+        return repaired
 
     def _log_validation_warnings(self, research_spec: dict, registry: dict) -> None:
         warnings = self._validate_spec(research_spec, registry)

@@ -18,7 +18,10 @@ Arc Q can flip them on by populating the registry block.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+
+from src import dataset_texts
 
 # Intents the question classifier recognizes (deterministic keywords;
 # the caller may also pass an explicit intent).
@@ -68,6 +71,11 @@ def _block(registry: dict) -> dict:
     return (registry or {}).get("design_feasibility") or {}
 
 
+def _is_generated_registry(registry: dict) -> bool:
+    name = registry.get("name") if isinstance(registry, Mapping) else None
+    return dataset_texts.is_generated(name)
+
+
 def rd_feasible(registry: dict) -> DesignVerdict:
     rv = _block(registry).get("running_variables") or []
     usable = [r for r in rv if isinstance(r, dict) and r.get("cutoff") is not None]
@@ -76,6 +84,11 @@ def rd_feasible(registry: dict) -> DesignVerdict:
             f"running variable(s) with documented cutoffs: "
             f"{[r.get('name') for r in usable]}"
         ], executable_task_type=None)
+    if _is_generated_registry(registry):
+        return DesignVerdict("rd", False, [
+            "no running variable with a documented cutoff in the registry's "
+            "design_feasibility block"
+        ])
     return DesignVerdict("rd", False, [
         "no running variable with a documented cutoff in the registry's "
         "design_feasibility block (public-use files typically coarsen or "
@@ -133,6 +146,15 @@ def did_feasible(registry: dict) -> DesignVerdict:
                              executable_task_type="causal_did")
 
     if partner:
+        if _is_generated_registry(registry):
+            return DesignVerdict("did", True, [
+                f"a partner cohort ({partner}) is documented, so DiD is "
+                "data-feasible in principle — but this registry is neither a "
+                "harmonized panel (design_feasibility.panel_ready) nor does it "
+                "declare policy-timing variables, so causal_did is NOT "
+                "executable on this dataset as-is; it must first be harmonized "
+                "onto a panel dataset"
+            ], executable_task_type=None)
         return DesignVerdict("did", True, [
             f"a partner cohort ({partner}) is documented, so DiD is "
             "data-feasible in principle — but this registry is neither a "
@@ -141,6 +163,12 @@ def did_feasible(registry: dict) -> DesignVerdict:
             "executable on this dataset as-is; it must first be harmonized "
             "onto a panel dataset (see did_els_hsls_panel)"
         ], executable_task_type=None)
+
+    if _is_generated_registry(registry):
+        return DesignVerdict("did", False, [
+            "single-cohort dataset with no documented policy-timing variation; "
+            "DiD needs cross-cohort or policy-shock structure"
+        ])
 
     return DesignVerdict("did", False, [
         "single-cohort dataset with no documented policy-timing variation; "
@@ -234,7 +262,13 @@ def select_design(
         )
     }
 
-    if intent == "prediction":
+    if intent == "psychometrics":
+        recommended = "psychometrics"
+        rationale = (
+            "question intent is psychometric measurement evaluation "
+            "(scale structure, reliability, item functioning, and invariance)"
+        )
+    elif intent == "prediction":
         recommended = "prediction"
         rationale = "question intent is predictive; supervised ML applies"
     elif intent == "targeting":
@@ -296,10 +330,16 @@ def format_design_report(report: dict) -> str:
             # run it on THIS dataset.
             status = "FEASIBLE but NOT EXECUTABLE here"
         lines.append(f"  - {design}: {status} — {v['reasons'][0]}")
-    lines.append(
-        "Include a `design_memo` object in research_spec: "
-        '{"chosen_design": ..., "feasibility_evidence": ..., '
-        '"rejected_alternatives": [{"design": ..., "reason": ...}]} '
-        "consistent with this report."
-    )
+    if report.get("recommended_task_type") == "psychometrics":
+        lines.append(
+            "Locked measurement study: retain `task_type = \"psychometrics\"` "
+            "and do not narrate alternative prediction or causal designs in the manuscript."
+        )
+    else:
+        lines.append(
+            "Include a `design_memo` object in research_spec: "
+            '{"chosen_design": ..., "feasibility_evidence": ..., '
+            '"rejected_alternatives": [{"design": ..., "reason": ...}]} '
+            "consistent with this report."
+        )
     return "\n".join(lines)

@@ -1,0 +1,236 @@
+name: project_star
+tier: 2
+tier_note: Machine-generated draft. Tier 1 requires a human review of every field's
+  provenance and confidence; this file cannot promote itself.
+provenance:
+  source: codebook
+  n_entries: 18
+  n_missing_codes: 0
+  document: documentation/star_variables.json
+  data_file: data/star.csv
+fields:
+- name: id
+  label: factor with 11598 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 0
+    pointer: variables[0]
+    quote: factor with 11598 level(s)
+  confidence: documented
+  missing_codes: []
+  notes:
+  - documented as categorical factor; stored numerally in the CSV
+- name: sch
+  label: factor with 80 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 1
+    pointer: variables[1]
+    quote: factor with 80 level(s)
+  confidence: documented
+  missing_codes: []
+  notes:
+  - documented as categorical factor; stored numerally in the CSV
+- name: gr
+  label: '[''ordered'', ''factor''] with 4 level(s)'
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 2
+    pointer: variables[2]
+    quote: '[''ordered'', ''factor''] with 4 level(s)'
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: cltype
+  label: factor with 3 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 3
+    pointer: variables[3]
+    quote: factor with 3 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: hdeg
+  label: '[''ordered'', ''factor''] with 6 level(s)'
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 4
+    pointer: variables[4]
+    quote: '[''ordered'', ''factor''] with 6 level(s)'
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: clad
+  label: factor with 7 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 5
+    pointer: variables[5]
+    quote: factor with 7 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: exp
+  label: integer
+  type: continuous
+  provenance:
+    source: codebook
+    page: 0
+    line: 6
+    pointer: variables[6]
+    quote: integer
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: trace
+  label: factor with 6 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 7
+    pointer: variables[7]
+    quote: factor with 6 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: read
+  label: integer
+  type: continuous
+  provenance:
+    source: codebook
+    page: 0
+    line: 8
+    pointer: variables[8]
+    quote: integer
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: math
+  label: integer
+  type: continuous
+  provenance:
+    source: codebook
+    page: 0
+    line: 9
+    pointer: variables[9]
+    quote: integer
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: ses
+  label: factor with 2 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 10
+    pointer: variables[10]
+    quote: factor with 2 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: schtype
+  label: factor with 4 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 11
+    pointer: variables[11]
+    quote: factor with 4 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: sx
+  label: factor with 2 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 12
+    pointer: variables[12]
+    quote: factor with 2 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: eth
+  label: factor with 6 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 13
+    pointer: variables[13]
+    quote: factor with 6 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: birthq
+  label: '[''ordered'', ''factor''] with 25 level(s)'
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 14
+    pointer: variables[14]
+    quote: '[''ordered'', ''factor''] with 25 level(s)'
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: birthy
+  label: '[''ordered'', ''factor''] with 6 level(s)'
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 15
+    pointer: variables[15]
+    quote: '[''ordered'', ''factor''] with 6 level(s)'
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: yrs
+  label: numeric
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 16
+    pointer: variables[16]
+    quote: numeric
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: tch
+  label: factor with 1387 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 17
+    pointer: variables[17]
+    quote: factor with 1387 level(s)
+  confidence: documented
+  missing_codes: []
+  notes:
+  - documented as categorical factor; stored numerally in the CSV
+validation:
+  n_fields: 18
+  n_contradicted: 0
+  contradicted: []
+  absent_from_data: []
+  ready_for_review: true

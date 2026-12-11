@@ -49,8 +49,8 @@ scholarly prose is still direct, varied, and concrete.
    moreover-chains. Plain alternatives exist for all of them.
 5. **Rule-of-three reflex.** Do not force triplet lists ("innovation,
    insight, and impact"). Use the number of items the content has.
-6. **Negative parallelism.** Never "not merely X but Y", "it's not
-   just about X; it's about Y". State Y.
+6. **Negative parallelism.** Never the paired negative-parallelism constructions of humanizer section 1.'s not
+   State the positive claim.'s about Y". State Y.
 7. **False ranges.** No "from X to Y" unless X and Y sit on a real
    scale.
 8. **Elegant variation.** Call the same construct by the same name
@@ -82,8 +82,8 @@ scholarly prose is still direct, varied, and concrete.
 
 - Active voice with "we" for the authors' actions; passive only when
   the actor is genuinely irrelevant.
-- Concrete numbers in prose, not adjectives: "AUC 0.81" not "strong
-  performance"; "1,586 students" not "a large sample".
+- Concrete numbers in prose, never adjectives: "AUC 0.81" as distinct from "strong
+  performance"; "1,586 students" as distinct from "a large sample".
 - Honest texture: a limitation stated plainly reads as human; a
   limitation wrapped in "despite these challenges, the approach remains
   promising" reads as machine.

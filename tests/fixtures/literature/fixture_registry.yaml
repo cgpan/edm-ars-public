@@ -1,0 +1,219 @@
+schema: literature_seeds_v2
+updated: '2026-11-02'
+canon_requirement:
+  topic_canon_min: 5
+  methods_canon_min: 3
+spec_families:
+  psychometric_measurement:
+    task_types:
+      - psychometrics
+    topic_canon:
+      - self_efficacy_educational_choice
+      - measurement_invariance_irt
+    methods_canon:
+      - measurement_invariance_irt
+    match_keywords:
+      - invariance
+  dropout_prediction:
+    task_types:
+      - prediction
+    topic_canon:
+      - dropout_prediction
+    methods_canon:
+      - dropout_prediction
+    match_keywords:
+      - dropout
+topics:
+  - id: measurement_invariance_irt
+    role: methods
+    works:
+      - id: meredith1993
+        canon_role: methods
+        year: 1993
+        title: Measurement invariance, factor analysis and factorial invariance
+        author_families: [Meredith]
+        cited_by_count: 4538
+        doi: 10.1007/BF02294825
+        venue: Psychometrika
+        abstract: Measurement invariance is defined and the factorial invariance implications are shown.
+        venue_record:
+          availability: openalex
+          is_core: true
+          h_index: 223
+          is_in_doaj: false
+        verification: {status: verified, sources: [crossref_search, openalex_doi]}
+      - id: vandenberg_lance2000
+        canon_role: methods
+        year: 2000
+        title: A review and synthesis of the measurement invariance literature
+        author_families: [Vandenberg, Lance]
+        cited_by_count: 9000
+        doi: 10.1177/109442810032001
+        venue: Organizational Research Methods
+        abstract: A review of measurement invariance practice.
+        venue_record: {availability: openalex, is_core: true, h_index: 121, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: chen2007
+        canon_role: methods
+        year: 2007
+        title: Sensitivity of goodness of fit indexes to lack of measurement invariance
+        author_families: [Chen]
+        cited_by_count: 6000
+        venue: Structural Equation Modeling
+        abstract: Fit index cutoffs for invariance testing.
+        venue_record: {availability: openalex, is_core: true, h_index: 118, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: samejima1969
+        canon_role: methods
+        year: 1969
+        title: Estimation of latent ability using a response pattern of graded scores
+        author_families: [Samejima]
+        cited_by_count: 5000
+        venue: Psychometrika
+        abstract: The graded response model.
+        venue_record: {availability: openalex, is_core: true, h_index: 223, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: rosseel2012
+        canon_role: methods
+        year: 2012
+        title: lavaan, an R package for structural equation modeling
+        author_families: [Rosseel]
+        cited_by_count: 12000
+        venue: Journal of Statistical Software
+        abstract: The lavaan package.
+        venue_record: {availability: openalex, is_core: true, h_index: 118, is_in_doaj: true}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: unverified_book
+        canon_role: methods
+        year: 2011
+        title: A book that could not be verified
+        author_families: [Nobody]
+        verification: {status: pending}
+  - id: self_efficacy_educational_choice
+    role: topic
+    works:
+      - id: bandura1997
+        canon_role: topic
+        year: 1997
+        title: Self-efficacy, the exercise of control
+        author_families: [Bandura]
+        cited_by_count: 30000
+        venue: W. H. Freeman
+        abstract: Self-efficacy theory.
+        venue_record: {availability: openalex, is_core: false, h_index: 1065, is_in_doaj: false}
+        verification: {status: verified, sources: [openalex_search]}
+      - id: pajares1996
+        canon_role: topic
+        year: 1996
+        title: Self-efficacy beliefs in academic settings
+        author_families: [Pajares]
+        cited_by_count: 5000
+        venue: Review of Educational Research
+        abstract: Academic self-efficacy.
+        venue_record: {availability: openalex, is_core: true, h_index: 223, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: usher_pajares2008
+        canon_role: topic
+        year: 2008
+        title: Sources of self-efficacy in school
+        author_families: [Usher, Pajares]
+        cited_by_count: 4000
+        venue: Review of Educational Research
+        abstract: Sources of self-efficacy.
+        venue_record: {availability: openalex, is_core: true, h_index: 223, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: betz_hackett1983
+        canon_role: topic
+        year: 1983
+        title: The relationship of mathematics self-efficacy expectations to the selection of science-based college majors
+        author_families: [Betz, Hackett]
+        cited_by_count: 3000
+        venue: Journal of Vocational Behavior
+        abstract: Math self-efficacy and majors.
+        venue_record: {availability: openalex, is_core: true, h_index: 150, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: eccles_wigfield2002
+        canon_role: topic
+        year: 2002
+        title: Motivational beliefs, values, and goals
+        author_families: [Eccles, Wigfield]
+        cited_by_count: 8000
+        venue: Annual Review of Psychology
+        abstract: Expectancy-value theory.
+        venue_record: {availability: openalex, is_core: true, h_index: 300, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: wang2013
+        canon_role: topic
+        year: 2013
+        title: Why students choose STEM majors
+        author_families: [Wang]
+        cited_by_count: 900
+        venue: American Educational Research Journal
+        abstract: STEM major choice.
+        venue_record: {availability: unavailable, is_core: null, h_index: null, is_in_doaj: null}
+        verification: {status: verified, sources: [crossref_search]}
+  - id: dropout_prediction
+    role: topic
+    works:
+      - id: finn1989
+        canon_role: topic
+        year: 1989
+        title: Withdrawing from school
+        author_families: [Finn]
+        cited_by_count: 3000
+        venue: Review of Educational Research
+        abstract: Dropout theory.
+        venue_record: {availability: openalex, is_core: true, h_index: 223, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: rumberger2011
+        canon_role: topic
+        year: 2011
+        title: Dropping out
+        author_families: [Rumberger]
+        cited_by_count: 2000
+        venue: Harvard University Press
+        abstract: Why students drop out.
+        venue_record: {availability: openalex, is_core: false, h_index: 500, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: bowers2013
+        canon_role: methods
+        year: 2013
+        title: Do we know who will drop out
+        author_families: [Bowers, Sprott, Taff]
+        cited_by_count: 800
+        venue: The High School Journal
+        abstract: Predictor precision review.
+        venue_record: {availability: openalex, is_core: true, h_index: 40, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: delong1988
+        canon_role: methods
+        year: 1988
+        title: Comparing the areas under two or more correlated receiver operating characteristic curves
+        author_families: [DeLong]
+        cited_by_count: 20000
+        venue: Biometrics
+        abstract: AUC comparison test.
+        venue_record: {availability: openalex, is_core: true, h_index: 200, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: van_calster2019
+        canon_role: methods
+        year: 2019
+        title: Calibration, the Achilles heel of predictive analytics
+        author_families: [Van Calster]
+        cited_by_count: 3000
+        venue: BMC Medicine
+        abstract: Calibration.
+        venue_record: {availability: openalex, is_core: true, h_index: 150, is_in_doaj: true}
+        verification: {status: verified, sources: [crossref_search]}
+      - id: small_venue_method
+        canon_role: methods
+        year: 2015
+        title: A method in a tiny venue
+        author_families: [Nobody]
+        cited_by_count: 5
+        venue: Tiny Journal
+        abstract: A method.
+        venue_record: {availability: openalex, is_core: false, h_index: 2, is_in_doaj: false}
+        verification: {status: verified, sources: [crossref_search]}
+venue_substitutions: []
+dropped_seeds: []

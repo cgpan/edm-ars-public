@@ -142,7 +142,27 @@ def test_full_composition_graph_is_acyclic(registry: SkillRegistry) -> None:
     engineer-contract).
     """
     skills = {s.name: s for s in registry.all()}
-    assert len(skills) == 70, f"expected 70 skills, got {len(skills)}"  # +1 natural-academic-prose (E2)
+    # Count history: 70 (through Phase 1c, +1 natural-academic-prose E2) -> 75
+    # (Phase 1d section 4 methodology skills: calibration-reporting,
+    # class-imbalance-parity, prediction-methods-reporting,
+    # survey-weights-brr-replicate, train-only-preprocessing). The count is a
+    # snapshot sanity check, not a budget: the per-stage prompt budget tests
+    # (test_stage_skill_budget, prompt size) enforce the actual limits.
+    _PHASE1D_METHOD_SKILLS = {
+        "calibration-reporting",
+        "class-imbalance-parity",
+        "prediction-methods-reporting",
+        "survey-weights-brr-replicate",
+        "train-only-preprocessing",
+    }
+    _PHASE1E_SKILLS = {
+        "humanizer-empirical-paper",
+        "phase1e-manuscript-contract",
+        "nature-figure-audit",
+    }
+    assert _PHASE1D_METHOD_SKILLS <= set(skills)
+    assert _PHASE1E_SKILLS <= set(skills)
+    assert len(skills) == 78, f"expected 78 skills, got {len(skills)}"
 
     WHITE, GRAY, BLACK = 0, 1, 2
     color: dict[str, int] = {n: WHITE for n in skills}

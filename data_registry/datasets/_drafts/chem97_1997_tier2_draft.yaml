@@ -1,0 +1,116 @@
+name: chem97_1997
+tier: 2
+tier_note: Machine-generated draft. Tier 1 requires a human review of every field's
+  provenance and confidence; this file cannot promote itself.
+provenance:
+  source: codebook
+  n_entries: 8
+  n_missing_codes: 0
+  document: documentation/Chem97_variables.json
+  data_file: data/Chem97.csv
+fields:
+- name: lea
+  label: factor with 131 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 0
+    pointer: variables[0]
+    quote: factor with 131 level(s)
+  confidence: documented
+  missing_codes: []
+  notes:
+  - documented as categorical factor; stored numerally in the CSV
+- name: school
+  label: factor with 2410 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 1
+    pointer: variables[1]
+    quote: factor with 2410 level(s)
+  confidence: documented
+  missing_codes: []
+  notes:
+  - documented as categorical factor; stored numerally in the CSV
+- name: student
+  label: factor with 31022 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 2
+    pointer: variables[2]
+    quote: factor with 31022 level(s)
+  confidence: documented
+  missing_codes: []
+  notes:
+  - documented as categorical factor; stored numerally in the CSV
+- name: score
+  label: numeric
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 3
+    pointer: variables[3]
+    quote: numeric
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: gender
+  label: factor with 2 level(s)
+  type: categorical
+  provenance:
+    source: codebook
+    page: 0
+    line: 4
+    pointer: variables[4]
+    quote: factor with 2 level(s)
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: age
+  label: numeric
+  type: continuous
+  provenance:
+    source: codebook
+    page: 0
+    line: 5
+    pointer: variables[5]
+    quote: numeric
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: gcsescore
+  label: numeric
+  type: continuous
+  provenance:
+    source: codebook
+    page: 0
+    line: 6
+    pointer: variables[6]
+    quote: numeric
+  confidence: documented
+  missing_codes: []
+  notes: []
+- name: gcsecnt
+  label: numeric
+  type: continuous
+  provenance:
+    source: codebook
+    page: 0
+    line: 7
+    pointer: variables[7]
+    quote: numeric
+  confidence: documented
+  missing_codes: []
+  notes: []
+validation:
+  n_fields: 8
+  n_contradicted: 0
+  contradicted: []
+  absent_from_data: []
+  ready_for_review: true

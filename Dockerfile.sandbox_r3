@@ -1,0 +1,60 @@
+# EDM-ARS sandbox r3 — clean rebuild from requirements-sandbox.txt (Phase 1e #1.4)
+# Python analysis environment + R psychometrics helpers in ONE image.
+# Build: docker build -f Dockerfile.sandbox_r3 -t edm-ars-sandbox:r3 .
+# Never docker-commit this image; rebuild from this file instead.
+FROM python:3.11.9-slim-bookworm
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Python build deps, a sans-serif font for APA figures (Liberation Sans /
+# DejaVu Sans), fontconfig so matplotlib/Pango can find it, and the R runtime.
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+        build-essential \
+        libgomp1 \
+        fonts-liberation \
+        fonts-dejavu-core \
+        fontconfig \
+        r-base-core \
+        r-cran-jsonlite \
+        r-cran-lavaan \
+        r-cran-mass \
+        r-cran-matrix \
+        cmake \
+        gfortran \
+        libblas-dev \
+        liblapack-dev \
+        libgfortran5 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-sandbox.txt /tmp/requirements-sandbox.txt
+RUN pip install --no-cache-dir -r /tmp/requirements-sandbox.txt && \
+    rm /tmp/requirements-sandbox.txt
+
+RUN python -c "import pandas, numpy, sklearn, xgboost, shap, matplotlib, statsmodels, networkx; print('Python packages OK')"
+
+# Pinned R packages (same versions as Phase 1b/1d r_versions.json).
+RUN R -e "install.packages('remotes', repos='https://cloud.r-project.org')"
+
+# mgcv is a recommended package the slim R image omits; mirt -> vegan needs it.
+# Pin the last releases that build on Debian bookworm's R 4.2.2.
+RUN R -e "remotes::install_version('mgcv', version='1.8-42', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('vegan', version='2.6-4', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('Deriv', version='4.1.3', repos='https://cloud.r-project.org', upgrade='never')"
+
+RUN R -e "remotes::install_version('lavaan', version='0.6.14', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('mirt', version='1.40', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "remotes::install_version('CDM', version='8.2-6', repos='https://cloud.r-project.org', upgrade='never')"
+
+RUN Rscript -e "library(lavaan); library(mirt); library(CDM); library(jsonlite); cat('R packages OK\n')"
+RUN Rscript -e "cat(as.character(getRversion()), '\n')"
+
+# Verify the sans-serif fonts are installed.
+RUN fc-list | grep -Ei 'liberation|dejavu' | head -5
+
+RUN groupadd -r sandbox && useradd -r -g sandbox -m -d /home/sandbox sandbox
+
+ENV MPLBACKEND=Agg
+WORKDIR /workspace
+USER sandbox
+ENTRYPOINT ["python", "-c"]

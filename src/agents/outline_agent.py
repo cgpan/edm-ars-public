@@ -2,11 +2,16 @@
 from __future__ import annotations
 
 import json
+import math
 import os
+from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
+from src import dataset_texts
+from src import prompt_layout
 from src.agents.base import BaseAgent, load_prompt, parse_llm_json
+from src.results_view import agent_data_report_view, agent_results_view
 
 
 def _with_model_alias(config: dict, alias: str, source: str) -> dict:
@@ -68,7 +73,11 @@ class OutlineAgent(BaseAgent):
         report = data_report if data_report is not None else self.ctx.data_report
         results = results_object if results_object is not None else self.ctx.results_object
 
-        triggers = self._detect_emphasis_triggers(results or {}, report or {})
+        triggers = self._detect_emphasis_triggers(
+            results or {},
+            report or {},
+            dataset_name=getattr(getattr(self, "ctx", None), "dataset_name", None),
+        )
 
         user_message = self._build_user_message(
             research_spec=spec,
@@ -92,18 +101,25 @@ class OutlineAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     @staticmethod
-    def _detect_emphasis_triggers(results: dict, data_report: dict) -> dict:
+    def _detect_emphasis_triggers(
+        results: dict,
+        data_report: dict,
+        *,
+        dataset_name: Any = None,
+    ) -> dict:
         """Analyze results to find structural emphasis signals."""
         triggers: dict[str, Any] = {}
 
         # --- Model convergence ---
-        all_models = results.get("all_models", {})
-        primary_metric = results.get("primary_metric", "AUC").lower()
+        all_models = results.get("all_models") or {}
+        primary_metric = str(results.get("primary_metric") or "AUC").lower()
         metric_key = _metric_key(primary_metric)
         metrics = [
-            m.get(metric_key, 0.0)
-            for m in all_models.values()
-            if isinstance(m, dict) and metric_key in m
+            val
+            for m in (all_models.values() if isinstance(all_models, Mapping) else ())
+            if isinstance(m, Mapping) and metric_key in m
+            for val in (_first_finite_metric(m, (metric_key,)),)
+            if val is not None
         ]
         if len(metrics) >= 2:
             metric_range = max(metrics) - min(metrics)
@@ -112,32 +128,68 @@ class OutlineAgent(BaseAgent):
             triggers["models_similar"] = False
 
         # --- Surprising SHAP features ---
-        obvious = {
-            "X1TXMTSCOR", "X2TXMTSCOR", "X1SES", "X1SES_U",
-            "X2STUEDEXPCT", "X1STUEDEXPCT", "X1PAREDU",
-        }
-        top5 = [f["feature"] for f in results.get("top_features", [])[:5]]
-        # Strip one-hot suffixes (e.g. "X1RACE_3.0" → "X1RACE")
-        raw_top5 = [f.split("_")[0] if "_" in f else f for f in top5]
-        triggers["surprising_features"] = [
-            feat for feat, raw in zip(top5, raw_top5) if raw not in obvious
-        ]
+        if dataset_texts.is_generated(dataset_name):
+            triggers["surprising_features"] = []
+        else:
+            obvious = {
+                "X1TXMTSCOR", "X2TXMTSCOR", "X1SES", "X1SES_U",
+                "X2STUEDEXPCT", "X1STUEDEXPCT", "X1PAREDU",
+            }
+            raw_top_features = results.get("top_features") or []
+            top5 = [
+                str(f["feature"])
+                for f in (raw_top_features[:5] if isinstance(raw_top_features, list) else ())
+                if isinstance(f, Mapping) and f.get("feature")
+            ]
+            # Strip one-hot suffixes (e.g. "X1RACE_3.0" → "X1RACE")
+            raw_top5 = [f.split("_")[0] if "_" in f else f for f in top5]
+            triggers["surprising_features"] = [
+                feat for feat, raw in zip(top5, raw_top5) if raw not in obvious
+            ]
 
         # --- Subgroup gaps > 5% ---
-        subgroup_perf = results.get("subgroup_performance", {})
+        subgroup_perf = results.get("subgroup_performance") or {}
         gaps: list[dict[str, Any]] = []
-        for attr, groups in subgroup_perf.items():
-            if not isinstance(groups, dict):
-                continue
-            vals = [
-                g.get(metric_key, g.get("auc", g.get("rmse", 0.0)))
-                for g in groups.values()
-                if isinstance(g, dict)
-            ]
-            if len(vals) >= 2:
-                gap = max(vals) - min(vals)
-                if gap > 0.05:
-                    gaps.append({"attribute": attr, "gap": round(gap, 4)})
+        if isinstance(subgroup_perf, Mapping):
+            for attr, groups in subgroup_perf.items():
+                if not isinstance(groups, Mapping):
+                    continue
+                vals = [
+                    val
+                    for g in groups.values()
+                    if isinstance(g, Mapping)
+                    for val in (_first_finite_metric(g, (metric_key, "auc", "rmse")),)
+                    if val is not None
+                ]
+                if len(vals) >= 2:
+                    gap = max(vals) - min(vals)
+                    if gap > 0.05:
+                        gaps.append({"attribute": attr, "gap": round(gap, 4)})
+        seen_gap_attrs = {str(item.get("attribute")) for item in gaps}
+        subgroup_att = results.get("subgroup_att") or {}
+        if isinstance(subgroup_att, Mapping):
+            for attr, groups in subgroup_att.items():
+                if str(attr) in seen_gap_attrs or not isinstance(groups, Mapping):
+                    continue
+                att_vals: list[float] = []
+                for gname, g in groups.items():
+                    if not isinstance(g, Mapping):
+                        continue
+                    if g.get("estimable") is False or g.get("low_n") is True:
+                        continue
+                    if str(gname).strip().lower() in {"unknown", "missing", "na", "nan", "unobserved"}:
+                        continue
+                    n_tr = g.get("n_treated")
+                    if isinstance(n_tr, (int, float)) and not isinstance(n_tr, bool) and float(n_tr) < 30:
+                        continue
+                    val = _first_finite_metric(g, ("att", "point_estimate", "estimate"))
+                    if val is not None:
+                        att_vals.append(val)
+                if len(att_vals) >= 2:
+                    gap = max(att_vals) - min(att_vals)
+                    if gap > 0.05:
+                        gaps.append({"attribute": attr, "gap": round(gap, 4)})
+                        seen_gap_attrs.add(str(attr))
         triggers["subgroup_gaps_over_5pct"] = gaps
 
         # --- Sensitivity analysis significance ---
@@ -167,36 +219,75 @@ class OutlineAgent(BaseAgent):
         results_object: dict | None,
         triggers: dict,
     ) -> str:
+        # Phase 1j WP-T T1: the run-shared blocks come first in a fixed order
+        # (spec, compact results view, data report), then the per-call
+        # emphasis triggers and the task brief last (src/prompt_layout.py).
+        # The agent makes one call per run, so its cache value is cross-run:
+        # two runs with the same head share a prefix the provider already has.
+        task = (
+            "Design a paper-specific outline for this study. "
+            "Use the emphasis triggers to decide which findings deserve "
+            "expanded treatment and which can be compressed. "
+            "Output ONLY the outline JSON in a ```json code block."
+        )
         parts = [
-            "## research_spec.json",
-            "```json",
-            json.dumps(research_spec or {}, indent=2),
-            "```",
-            "",
-            "## data_report.json",
-            "```json",
-            json.dumps(data_report or {}, indent=2),
-            "```",
-            "",
-            "## results.json",
-            "```json",
-            json.dumps(results_object or {}, indent=2),
-            "```",
-            "",
-            "## Emphasis Triggers (pre-computed)",
-            "```json",
-            json.dumps(triggers, indent=2),
-            "```",
-            "",
-            "## Task",
-            (
-                "Design a paper-specific outline for this study. "
-                "Use the emphasis triggers to decide which findings deserve "
-                "expanded treatment and which can be compressed. "
-                "Output ONLY the outline JSON in a ```json code block."
-            ),
+            "## research_spec.json\n"
+            + prompt_layout.json_block(_outline_research_spec(research_spec, results=results_object)),
+            "## results.json\n"
+            # Phase 1j WP1: the compact view (per-unit arrays summarized out).
+            + prompt_layout.json_block(agent_results_view(results_object or {})),
+            "## data_report.json\n"
+            + prompt_layout.data_report_block(agent_data_report_view(data_report or {}, results_object)),
+            "## Emphasis Triggers (pre-computed)\n"
+            + prompt_layout.json_block(triggers),
+            "## Task\n" + task,
         ]
-        return "\n".join(parts)
+        return prompt_layout.compose_blocks(parts)
+
+
+def _first_finite_metric(row: Mapping[str, Any], keys: tuple[str, ...]) -> float | None:
+    """First finite numeric metric in *row* for *keys*, skipping non-estimable rows."""
+    if row.get("estimable") is False:
+        return None
+    for key in keys:
+        val = row.get(key)
+        if isinstance(val, (int, float)) and not isinstance(val, bool) and math.isfinite(float(val)):
+            return float(val)
+    return None
+
+
+def _outline_research_spec(research_spec: dict | None, results: dict | None = None) -> Any:
+    """The research spec the OutlineAgent is shown (batch 49, after the diff review).
+
+    A display the build path will not build is left out of required_displays,
+    by the Writer's rule (writer._unbuilt_display_ids, keyed on
+    figure_contract.display_build_gate and contract_not_estimable). The Writer
+    gets the outline in full,
+    and recorded outlines name the retired by-group figure: round 109's
+    listed it in its display plan's appendix beside A1, and its Writer wrote
+    "Two appendix figures support the main-text displays." Every other field
+    and every other display entry is shown as before (a field's own prose that
+    names the id is not edited); a spec with nothing to leave out is shown
+    unchanged.
+    """
+    spec = research_spec or {}
+    if not isinstance(spec, dict):
+        return spec
+    try:
+        from src.agents.writer import _unbuilt_display_ids
+
+        unbuilt = _unbuilt_display_ids(spec, results=results)
+    except Exception:  # noqa: BLE001 - never lose the prompt over a displays module
+        return spec
+    if not unbuilt:
+        return spec
+    view = dict(spec)
+    view["required_displays"] = [
+        entry
+        for entry in spec.get("required_displays") or []
+        if not (isinstance(entry, dict) and str(entry.get("id")) in unbuilt)
+    ]
+    return view
 
 
 def _metric_key(primary_metric: str) -> str:

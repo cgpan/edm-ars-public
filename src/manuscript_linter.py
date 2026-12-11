@@ -146,7 +146,14 @@ def _check_unverified_flag(report: LintReport, tex: str, run_dir: Path) -> None:
 # Numeric reconciliation (I1) — manuscript numerals vs analysis artifacts
 # ---------------------------------------------------------------------------
 
-_NUMERAL = re.compile(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+\.\d+|-?\d+")
+#: APA tables drop the leading zero of a bounded statistic (".815"), so a
+#: leading-dot decimal must be captured WHOLE.  Without the dedicated branch the
+#: scan starts at the first digit and reads the bare integer "815", which
+#: reconciliation then compares as 815 against the recorded 0.815 -- the
+#: Phase 1i round-2 paired INV_TABLE_NUMERALS_UNRECONCILED false positive.
+_NUMERAL = re.compile(
+    r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+\.\d+|-?\.\d+|-?\d+"
+)
 _CI_INTERVAL = re.compile(
     r"\[\s*([-+\u2212]?\d+\.\d+)\s*,\s*([-+\u2212]?\d+\.\d+)\s*\]"
 )
@@ -672,6 +679,19 @@ def _check_tex(report: LintReport, tex: str, bib: Optional[str]) -> None:
     if begin != -1:
         body = tex[begin:]
     report.metrics["body_words"] = len(_strip_tex(body).split())
+
+    # Caveat density (audit issue 4). The review gate's prose revision could
+    # only ever add hedging: a Rigor or Empirical finding was routed to the
+    # Limitations section and answered with a caveat. Kirgis et al. (2026)
+    # document exactly that failure in research agents. Counting the caveats
+    # per 1000 words does not fix it, but it makes "the paper got worse and
+    # passed anyway" a number instead of an impression -- and it is what a
+    # re-analysis route has to be judged against.
+    caveats = _count_caveats(_strip_tex(body))
+    report.metrics["caveats"] = caveats
+    report.metrics["caveats_per_1000_words"] = (
+        round(1000.0 * caveats / max(1, report.metrics["body_words"]), 2)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -1200,6 +1220,29 @@ def _check_venue_norms(report: LintReport, venue: str, norms: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
+
+#: Hedging and caveat vocabulary. Deliberately conservative: a phrase counted
+#: here is one a reader would recognise as a caveat, not any use of "may".
+_CAVEAT_PATTERN = re.compile(
+    r"\b(?:"
+    r"limitation[s]?|caveat[s]?|"
+    r"should be interpreted with caution|"
+    r"cannot be (?:causal|certain|generalized|ruled out)|"
+    r"may not generalize|does not (?:establish|imply|prove)|"
+    r"remains? (?:unclear|unknown|an open question)|"
+    r"we (?:do not|did not|cannot) (?:know|determine|rule out|claim)|"
+    r"unmeasured confounding|"
+    r"threats? to validity|"
+    r"as a limitation"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _count_caveats(text: str) -> int:
+    """Count caveat-shaped phrases in the stripped body."""
+    return len(_CAVEAT_PATTERN.findall(text or ""))
+
 def lint_manuscript(
     run_dir: Path,
     venue: Optional[str] = None,
@@ -1284,3 +1327,269 @@ def lint_manuscript(
         except OSError:
             pass
     return report
+
+# ===========================================================================
+# PHASE 1e section 2.5: the Writer's restricted LaTeX subset
+# ===========================================================================
+#
+# The Writer may emit: paragraphs; \section/\subsection/\subsubsection;
+# \val, \ref and the template's citation commands; inline and display math;
+# \emph; and the placeholder lines [[FIGURE:<id>]] / [[TABLE:<id>]].  Anything
+# else is rejected BEFORE compiling.  The offending paragraph is regenerated
+# under the section 2.4 rewrite contract paragraph by paragraph; a paragraph
+# that cannot be repaired is recorded, never silently compiled.
+
+#: Text-mode commands the Writer may use (owner section 2.5).  \label is
+#: included because the template's cross-reference contract needs it and it
+#: is not reader-visible.
+ALLOWED_WRITER_COMMANDS: frozenset[str] = frozenset(
+    {
+        "section",
+        "subsection",
+        "subsubsection",
+        "paragraph",
+        "emph",
+        "val",
+        "ref",
+        "label",
+        "cite",
+        "citep",
+        "citet",
+        "textcite",
+        "parencite",
+        "autocite",
+        "nocite",
+        "url",
+        "href",
+        "doi",
+        "and",
+    }
+)
+
+#: Math environments allowed inside a paragraph (inline/display math per
+#: section 2.5); their contents are blanked before the command scan.
+ALLOWED_MATH_ENVIRONMENTS: frozenset[str] = frozenset(
+    {
+        "math",
+        "displaymath",
+        "equation",
+        "equation*",
+        "align",
+        "align*",
+        "gather",
+        "gather*",
+        "multline",
+        "multline*",
+        "split",
+        "aligned",
+        "cases",
+        "array",
+        "matrix",
+        "pmatrix",
+        "bmatrix",
+    }
+)
+
+#: A LaTeX environment opening/closing tag.
+_ENVIRONMENT_RE = re.compile(r"\\(?P<kind>begin|end)\s*\{(?P<name>[^}]+)\}")
+#: Any backslash command (two-letter escape sequences such as \% or \& are
+#: handled separately and are allowed).
+_COMMAND_RE = re.compile(r"\\[A-Za-z]+\*?")
+#: Protected spans the command scan must not see: inline math, display math,
+#: math environments, and the float placeholders.
+_MATH_SPAN_RES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\$\$.*?\$\$", re.DOTALL),
+    re.compile(r"\$[^$\n]*\$"),
+    re.compile(r"\\\[.*?\\\]", re.DOTALL),
+    re.compile(r"\\\(.*?\\\)"),
+    re.compile(r"\\begin\{(?:equation|align|displaymath|gather|multline)\*?\}.*?"
+               r"\\end\{(?:equation|align|displaymath|gather|multline)\*?\}", re.DOTALL),
+)
+_FLOAT_PLACEHOLDER_RE = re.compile(r"\[\[(?:FIGURE|TABLE):[^\]]+\]\]")
+
+
+def _blank_spans(text: str, spans: Iterable[tuple[int, int]]) -> str:
+    chars = list(text)
+    for left, right in spans:
+        for index in range(max(0, left), min(len(chars), right)):
+            if chars[index] != "\n":
+                chars[index] = " "
+    return "".join(chars)
+
+
+def _subset_violations(paragraph: str, line: int) -> list[dict[str, object]]:
+    """Every restricted-subset violation in one paragraph."""
+    violations: list[dict[str, object]] = []
+    spans: list[tuple[int, int]] = []
+    for pattern in _MATH_SPAN_RES:
+        spans.extend((match.start(), match.end()) for match in pattern.finditer(paragraph))
+    spans.extend((match.start(), match.end()) for match in _FLOAT_PLACEHOLDER_RE.finditer(paragraph))
+    visible = _blank_spans(paragraph, spans)
+
+    for match in _ENVIRONMENT_RE.finditer(visible):
+        env = match.group("name").strip()
+        if env in ALLOWED_MATH_ENVIRONMENTS:
+            continue
+        violations.append(
+            {
+                "code": "writer_latex_subset_violation",
+                "severity": "error",
+                "line": line,
+                "command": "\\" + match.group("kind") + "{" + env + "}",
+                "message": (
+                    "environment '" + env + "' is outside the Writer's "
+                    "restricted LaTeX subset (section 2.5); floats belong in "
+                    "[[FIGURE:<id>]] / [[TABLE:<id>]] placeholders"
+                ),
+            }
+        )
+    from src import registry_resolver
+
+    gen_subset_extra = (
+        frozenset({"textsuperscript", "textsubscript"})
+        if registry_resolver.active() is not None
+        else frozenset()
+    )
+    for match in _COMMAND_RE.finditer(visible):
+        command = match.group(0).lstrip("\\").rstrip("*")
+        if command in ALLOWED_WRITER_COMMANDS or command in gen_subset_extra:
+            continue
+        violations.append(
+            {
+                "code": "writer_latex_subset_violation",
+                "severity": "error",
+                "line": line,
+                "command": match.group(0),
+                "message": (
+                    "command '" + match.group(0) + "' is outside the Writer's "
+                    "restricted LaTeX subset (section 2.5)"
+                ),
+            }
+        )
+    return violations
+
+
+def lint_writer_subset(tex: str) -> list[dict[str, object]]:
+    """Reject anything the Writer may not emit, BEFORE any compile (section 2.5).
+
+    Pure and deterministic: returns one finding per violation with the
+    paragraph index, the paper.tex line and the offending command.  An empty
+    list means the source is inside the subset.
+    """
+    text = str(tex or "")
+    findings: list[dict[str, object]] = []
+    offset = 0
+    for index, paragraph in enumerate(re.split(r"(\n\s*\n)", text)):
+        if index % 2 == 1:
+            offset += len(paragraph)
+            continue
+        if paragraph.strip():
+            line = text.count(chr(10), 0, offset) + 1
+            for violation in _subset_violations(paragraph, line):
+                violation["paragraph_index"] = index
+                violation["where"] = "paper.tex L" + str(line)
+                findings.append(violation)
+        offset += len(paragraph)
+    return findings
+
+
+def lint_and_repair_writer_subset(
+    tex: str,
+    *,
+    llm_call: Optional[object] = None,
+    judge_call: Optional[object] = None,
+    max_paragraphs: int = 8,
+    max_attempts: int = 2,
+    log_path: Optional[object] = None,
+    allow_missing_judge: bool = False,
+) -> dict[str, object]:
+    """Lint the Writer output and regenerate offending paragraphs under section 2.4.
+
+    Each violating paragraph is passed through
+    src.rewrite_contract.rewrite_with_contract in paragraph mode (locked
+    tokens, no new digits/proper nouns/causal verbs, no assistant text,
+    50-120% length, equivalence judge).  A splice happens ONLY when the
+    contract accepts the rewrite AND the rewritten paragraph is itself inside
+    the subset.  Anything else keeps the original paragraph and is recorded in
+    unrepaired: no partial output is ever spliced.
+
+    llm_call receives the MASKED paragraph and returns masked text (the same
+    contract as every other rewriter); when it is None the function is a pure
+    linter and every violation is unrepaired.
+    """
+    text = str(tex or "")
+    defects = lint_writer_subset(text)
+    record: dict[str, object] = {
+        "defects": defects,
+        "repaired": [],
+        "unrepaired": [],
+        "changes": False,
+    }
+    if not defects:
+        return dict(record, tex=text)
+    if llm_call is None:
+        record["unrepaired"] = list(defects)
+        record["tex"] = text
+        return record
+
+    pieces = re.split(r"(\n\s*\n)", text)
+    violating = sorted(
+        {int(item.get("paragraph_index") or 0) for item in defects}
+    )[: max(1, int(max_paragraphs))]
+    for index in violating:
+        if index >= len(pieces) or index % 2 == 1:
+            continue
+        original = pieces[index]
+        try:
+            from src.rewrite_contract import (
+                rewrite_with_contract,
+                unmask,
+            )
+
+            result = rewrite_with_contract(
+                original,
+                llm_call=llm_call,
+                judge_call=judge_call,
+                max_attempts=max_attempts,
+                mode="paragraph",
+                kind="latex_subset",
+                where="paper.tex paragraph " + str(index),
+                log_path=log_path,
+                allow_missing_judge=allow_missing_judge,
+            )
+        except Exception as exc:  # noqa: BLE001 - a failed repair keeps the text
+            record["unrepaired"].append(
+                {
+                    "paragraph_index": index,
+                    "reasons": ["repair raised " + type(exc).__name__ + ": " + str(exc)],
+                }
+            )
+            continue
+        if not result.get("accepted"):
+            record["unrepaired"].append(
+                {
+                    "paragraph_index": index,
+                    "reasons": list(result.get("rejection_reasons") or []),
+                }
+            )
+            continue
+        candidate = unmask(result.get("text") or "", result.get("mapping") or {})
+        if lint_writer_subset(candidate):
+            record["unrepaired"].append(
+                {
+                    "paragraph_index": index,
+                    "reasons": ["rewrite still violates the restricted subset"],
+                }
+            )
+            continue
+        pieces[index] = candidate
+        record["repaired"].append(
+            {"paragraph_index": index, "judge": result.get("judge")}
+        )
+    new_text = "".join(pieces)
+    record["tex"] = new_text
+    record["changes"] = new_text != text
+    if not record["changes"] and not record["unrepaired"]:
+        record["unrepaired"] = list(defects)
+    return record
+

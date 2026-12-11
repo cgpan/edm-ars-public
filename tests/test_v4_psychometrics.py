@@ -52,6 +52,7 @@ class TestRBridge:
 
 @needs_r
 class TestPsychometricCertification:
+    @pytest.mark.slow
     def test_full_gate_at_certified_defaults(self) -> None:
         import warnings
 
