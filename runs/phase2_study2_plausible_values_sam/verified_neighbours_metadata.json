@@ -1,0 +1,65 @@
+[
+  {
+    "key": "rosseel2024sam",
+    "citation": "Rosseel & Loh (2024) \u2014 A Structural After Measurement Approach to Structural Equation Modeling (Psychological Methods, 29(3), 561-588)",
+    "doi": "10.1037/met0000503",
+    "year": 2024,
+    "venue": "Psychological Methods",
+    "contribution": "Introduced global and local Structural-After-Measurement (SAM) two-step SEM estimation, demonstrating finite-sample convergence stability and robustness to cross-block measurement misspecification contagion relative to joint SEM.",
+    "leaves_open": "Evaluated exclusively under i.i.d. unweighted observed outcomes; does not combine Local-SAM with large-scale assessment plausible values (Rubin's rules), complex survey weights with multilevel school clustering, or operational PV uncongeniality."
+  },
+  {
+    "key": "can2025lsam",
+    "citation": "Can & Rosseel (2025) \u2014 Evaluating the Standard Error Estimation of the Local Structural-After-Measurement (LSAM) Approach in Structural Equation Modeling (Methodology, 21(4), 249-285)",
+    "doi": "10.5964/meth.16517",
+    "year": 2025,
+    "venue": "Methodology",
+    "contribution": "Compared naive one-step vs. exact two-step standard errors for Local-SAM and documented undercoverage when Step-1 measurement uncertainty is ignored.",
+    "leaves_open": "Restricted to single-level unweighted i.i.d. data without outcome plausible values, complex survey sampling weights, school clustering, or comparison against dual plausible values."
+  },
+  {
+    "key": "bogaert2026fsr",
+    "citation": "Bogaert, Loh & Rosseel (2026) \u2014 Consistent Factor Score Regression: A Better Alternative for Uncorrected Factor Score Regression? (Educational and Psychological Measurement, 86(4), 674-713)",
+    "doi": "10.1177/00131644251399588",
+    "year": 2026,
+    "venue": "Educational and Psychological Measurement",
+    "contribution": "Benchmarked Croon bias-corrected factor score regression against uncorrected FSR and joint SEM across sample sizes and reliability levels.",
+    "leaves_open": "Did not evaluate complex survey weights, multilevel clustering, achievement plausible values (Rubin's rules pooling or PV uncongeniality), or within-block versus cross-block measurement misspecification trade-offs."
+  },
+  {
+    "key": "fontanavieira2026lsam",
+    "citation": "Fontana Vieira, Slupphaug & Rosseel (2026) \u2014 Evaluating Local Structural-After-Measurement and Traditional Approaches for the Estimation of Complex Nonlinear Effects Among Latent Variables (Psychological Methods, 31(6), 1531-1583)",
+    "doi": "10.1037/met0000851",
+    "year": 2026,
+    "venue": "Psychological Methods",
+    "contribution": "Evaluated Local-SAM against traditional latent-variable estimators for nonlinear and interaction structural effects.",
+    "leaves_open": "Focused on i.i.d. nonlinear SEM without large-scale assessment plausible values, informative survey weights, cluster-robust/jackknife variance estimation, or TIMSS/PISA ordinal mixed-wording scales."
+  },
+  {
+    "key": "bhaktha2021pv",
+    "citation": "Bhaktha & Lechner (2021) \u2014 To Score or Not to Score? A Simulation Study on the Performance of Test Scores, Plausible Values, and SEM, in Regression With Socio-Emotional Skill or Personality Scales as Predictors (Frontiers in Psychology, 12, 679481)",
+    "doi": "10.3389/fpsyg.2021.679481",
+    "year": 2021,
+    "venue": "Frontiers in Psychology",
+    "contribution": "Compared sum scores, EAP/WLE factor scores, predictor plausible values, and single-level SEM when socio-emotional scales serve as regression predictors.",
+    "leaves_open": "Predated Rosseel & Loh's Local-SAM and Croon-FSR comparisons; analyzed single-level unweighted i.i.d. observed outcomes without outcome plausible values, complex survey weights, measurement misspecification contagion, or PV uncongeniality."
+  },
+  {
+    "key": "jehangir2026pv",
+    "citation": "Jehangir & Fox (2026) \u2014 Plausible Values and Multilevel Models in Large-Scale Assessments (Journal of Educational and Behavioral Statistics, 51(4), 845-874)",
+    "doi": "10.3102/10769986251348679",
+    "year": 2026,
+    "venue": "Journal of Educational and Behavioral Statistics",
+    "contribution": "Analyzed bias and variance properties of multilevel modeling with large-scale assessment plausible values when conditioning models differ from secondary models.",
+    "leaves_open": "Treated predictors as observed covariates rather than multi-indicator latent questionnaire constructs subject to measurement error, wording effects, or cross-block misspecification; did not compare Local-SAM, Croon-FSR, Joint Survey-SEM, and Dual Plausible Values."
+  },
+  {
+    "key": "jewsbury2025howmany",
+    "citation": "Jewsbury, McCaffrey & Jia (2025) \u2014 How Many Plausible Values? (Journal of Educational Measurement, 62(4), 531-558)",
+    "doi": "10.1111/jedm.70000",
+    "year": 2025,
+    "venue": "Journal of Educational Measurement",
+    "contribution": "Quantified Monte Carlo imputation variance loss when secondary ILSA analyses use small numbers of plausible values (M = 5 vs. M = 10 or 20) under Rubin's rules.",
+    "leaves_open": "Addressed achievement outcome plausible values only; did not evaluate compounding finite-M imputation noise in Dual Plausible Values (latent predictors + outcome PVs) versus analytical two-step Local-SAM or Joint Survey-SEM."
+  }
+]
