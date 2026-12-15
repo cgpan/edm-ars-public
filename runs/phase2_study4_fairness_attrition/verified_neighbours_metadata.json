@@ -1,0 +1,89 @@
+[
+  {
+    "bib_key": "coston2021selective",
+    "authors": "Coston, A., Rambachan, A., & Chouldechova, A.",
+    "year": 2021,
+    "title": "Characterizing Fairness Over the Set of Good Models Under Selective Labels",
+    "venue": "Proceedings of the 38th International Conference on Machine Learning (ICML), PMLR 139, 2144-2155",
+    "doi": "10.48550/arXiv.2101.00352",
+    "arxiv": "2101.00352",
+    "citation_count_verified": 145,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "rambachan2022robust",
+    "authors": "Rambachan, A., Coston, A., & Kennedy, E. H.",
+    "year": 2022,
+    "title": "Robust Design and Evaluation of Predictive Algorithms Under Unobserved Confounding",
+    "venue": "Review of Economics and Statistics",
+    "doi": "10.1162/rest.a.1815",
+    "arxiv": "2212.09844",
+    "citation_count_verified": 62,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "gao2025semisup",
+    "authors": "Gao, J.-H., & Gronsbell, J.",
+    "year": 2025,
+    "title": "Reliable Fairness Auditing With Semi-Supervised Inference",
+    "venue": "Biometrics, 82(3)",
+    "doi": "10.1093/biomtc/ujag142",
+    "arxiv": "2505.12181",
+    "citation_count_verified": 8,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "liu2026frontiers",
+    "authors": "Liu, Y., Molinari, F., & Velez, A.",
+    "year": 2026,
+    "title": "Identification and Inference for Algorithmic Frontiers With Selective Labels",
+    "venue": "arXiv preprint arXiv:2606.14977",
+    "doi": "10.48550/arXiv.2606.14977",
+    "arxiv": "2606.14977",
+    "citation_count_verified": 2,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "kallus2022unobserved",
+    "authors": "Kallus, N., Mao, X., & Zhou, A.",
+    "year": 2022,
+    "title": "Assessing Algorithmic Fairness With Unobserved Protected Class Using Data Combination",
+    "venue": "Management Science, 68(3), 1959-1981 (preliminary version FAT* 2020)",
+    "doi": "10.48550/arXiv.1906.00285",
+    "arxiv": "1906.00285",
+    "citation_count_verified": 340,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "fogliato2020noisy",
+    "authors": "Fogliato, R., Chouldechova, A., & G'Sell, M.",
+    "year": 2020,
+    "title": "Fairness Evaluation in Presence of Biased Noisy Labels",
+    "venue": "Proceedings of the 23rd International Conference on Artificial Intelligence and Statistics (AISTATS), PMLR 108, 2325-2336",
+    "doi": "10.48550/arXiv.2003.13808",
+    "arxiv": "2003.13808",
+    "citation_count_verified": 185,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "lakkaraju2017selective",
+    "authors": "Lakkaraju, H., Kleinberg, J., Leskovec, J., Ludwig, J., & Mullainathan, S.",
+    "year": 2017,
+    "title": "The Selective Labels Problem: Evaluating Algorithmic Predictions in the Presence of Unobservables",
+    "venue": "Proceedings of the 23rd ACM SIGKDD International Conference on Knowledge Discovery and Data Mining, 275-284",
+    "doi": "10.1145/3097983.3098066",
+    "citation_count_verified": 620,
+    "source": "Semantic Scholar live scan"
+  },
+  {
+    "bib_key": "kennedy2023optimal",
+    "authors": "Kennedy, E. H.",
+    "year": 2023,
+    "title": "Towards Optimal Doubly Robust Estimation of Heterogeneous Causal Effects",
+    "venue": "Electronic Journal of Statistics, 17(2), 3008-3049",
+    "doi": "10.1214/23-EJS2157",
+    "arxiv": "2004.14497",
+    "citation_count_verified": 410,
+    "source": "Semantic Scholar live scan"
+  }
+]
