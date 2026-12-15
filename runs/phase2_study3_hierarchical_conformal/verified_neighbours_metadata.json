@@ -1,0 +1,74 @@
+[
+  {
+    "key": "dunn2023hierarchical",
+    "citation": "Dunn, Wasserman & Ramdas (2023) \u2014 Distribution-Free Prediction Sets for Two-Layer Hierarchical Models (Journal of the American Statistical Association, 118(544), 2491-2502)",
+    "doi": "10.1080/01621459.2022.2060112",
+    "year": 2023,
+    "venue": "Journal of the American Statistical Association",
+    "contribution": "Established distribution-free conformal prediction sets for two-layer hierarchical models (pooling, subsampling-once, repeated subsampling, and double conformal) targeting marginal coverage on a new observation from a previously unseen cluster.",
+    "leaves_open": "Targets marginal unseen-cluster coverage only; does not evaluate protected-group (Mondrian) conditional coverage, school-level demographic segregation (ICC_A), group heteroskedasticity, or interactions with informative cluster size (ICS)."
+  },
+  {
+    "key": "lee2026hierarchical",
+    "citation": "Lee, Barber & Willett (2026) \u2014 Distribution-Free Inference With Hierarchical Data (ACM Journal of Data Science)",
+    "doi": "10.1145/3786352",
+    "year": 2026,
+    "venue": "ACM Journal of Data Science",
+    "contribution": "Formalized hierarchical exchangeability and cluster-weighted hierarchical conformal prediction using all observations per cluster without discarding within-cluster data.",
+    "leaves_open": "Focuses on marginal coverage guarantees across new clusters; does not analyze group-conditional (protected-subgroup) validity under simultaneous demographic segregation across schools, group heteroskedasticity, and small calibration J."
+  },
+  {
+    "key": "mallick2026ghcp",
+    "citation": "Mallick, Tchetgen Tchetgen, Dobriban & Lee (2026) \u2014 Generalized Hierarchical Conformal Prediction (arXiv:2608.15500)",
+    "doi": "arXiv:2608.15500",
+    "year": 2026,
+    "venue": "arXiv",
+    "contribution": "Extended hierarchical conformal prediction to generalized weighting schemes and non-uniform cluster sampling structures.",
+    "leaves_open": "Does not neutrally compare student-level, Mondrian, subsampled hierarchical, cluster-weighted hierarchical, and cluster-weighted hierarchical Mondrian conformal intervals across educational segregation, ICS, and real school cohorts."
+  },
+  {
+    "key": "principato2024hcp",
+    "citation": "Principato, Stoltz, Amara-Ouali & Goude (2024) \u2014 Conformal Prediction for Hierarchical Data (Transactions on Machine Learning Research, arXiv:2411.13479)",
+    "doi": "10.48550/arXiv.2411.13479",
+    "year": 2024,
+    "venue": "Transactions on Machine Learning Research",
+    "contribution": "Studied conformal prediction algorithms and finite-sample coverage bounds for hierarchical clustered structures.",
+    "leaves_open": "Omitted protected-group conditional coverage, school-level demographic segregation, group-heteroskedastic residuals, and educational achievement early-warning data."
+  },
+  {
+    "key": "romano2020equalized",
+    "citation": "Romano, Barber, Sabatti & Candes (2020) \u2014 With Malice Toward None: Assessing Uncertainty via Equalized Coverage (Harvard Data Science Review, 2(2))",
+    "doi": "10.1162/99608f92.03f00592",
+    "year": 2020,
+    "venue": "Harvard Data Science Review",
+    "contribution": "Introduced equalized (Mondrian group-conditional) conformal prediction to guarantee exact finite-sample coverage within each protected subgroup.",
+    "leaves_open": "Assumes i.i.d. exchangeability within each subgroup; does not account for two-level school clustering, unseen-school deployment, informative cluster size, or sparse minority school counts under segregation."
+  },
+  {
+    "key": "gibbs2025conditional",
+    "citation": "Gibbs, Cherian & Candes (2025) \u2014 Conformal Prediction With Conditional Guarantees (Journal of the Royal Statistical Society Series B, 87(4), 1100-1126)",
+    "doi": "10.1093/jrsssb/qkaf008",
+    "year": 2025,
+    "venue": "Journal of the Royal Statistical Society Series B",
+    "contribution": "Established general conditional coverage guarantees over rich function classes and overlapping subgroups via weighted quantile regression.",
+    "leaves_open": "Assumes exchangeable student-level observations rather than two-level cluster exchangeability with informative cluster size and unseen-school generalization."
+  },
+  {
+    "key": "bairaktari2025kandinsky",
+    "citation": "Bairaktari, Wu & Wu (2025) \u2014 Kandinsky Conformal Prediction: Beyond Class- and Covariate-Conditional Coverage (ICML 2025, arXiv:2502.17264)",
+    "doi": "10.48550/arXiv.2502.17264",
+    "year": 2025,
+    "venue": "International Conference on Machine Learning",
+    "contribution": "Unified class-, group-, and covariate-conditional conformal coverage under reweighted nonconformity scores.",
+    "leaves_open": "Evaluated under i.i.d. data without multilevel school clustering, informative cluster size, or unseen-school vs. within-school educational deployment."
+  },
+  {
+    "key": "duchi2025sample",
+    "citation": "Duchi (2025) \u2014 A Few Observations on Sample-Conditional Coverage in Conformal Prediction (arXiv:2503.00220)",
+    "doi": "arXiv:2503.00220",
+    "year": 2025,
+    "venue": "arXiv",
+    "contribution": "Analyzed calibration-sample-conditional coverage variability (dispersion around nominal 1 - alpha across repeated calibration draws) in split conformal prediction.",
+    "leaves_open": "Analyzed i.i.d. split conformal only; did not quantify calibration-conditional coverage dispersion under small-J clustered educational settings and demographic segregation."
+  }
+]
