@@ -39,6 +39,12 @@ import numpy as np
 
 from src.claim_ledger import compile_claim_ledger, format_claim_ledger_overview
 from src.numbers import inventory
+from src.research.empirical_illustration import run_empirical_illustration
+from src.research.reference_packages import format_reference_packages_prompt_block
+from src.research.sanity_oracle import (
+    evaluate_sanity_on_results,
+    run_sanity_oracle_subprocess,
+)
 from src.venues import load_venue
 from src.research.gap_discovery import GapMemo
 from src.research.llm_router import Phase2LLMRouter, StageRoute
@@ -280,6 +286,9 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
         "n_obs",
         "analytic_n",
         "raw_n",
+        "n_clusters",
+        "n_covariates",
+        "paired_replications",
     )
     for e in entries:
         key = e.key
@@ -458,9 +467,11 @@ def freeze_confirmed_candidate(
         '"dgp_cells": ["null_baseline", "stress_1", "stress_2", "stress_3"], '
         '"empirical_plan": "Concise plan for real-data illustration on the recommended local dataset (honest scope/weight/cluster disclosure, non-causal if predictive/associational)"}'
     )
+    ref_pkg_block = format_reference_packages_prompt_block()
     usr_proto = (
         f"APPROVED GAP MEMO (SHA-256={memo_sha}):\n{json.dumps(memo.to_dict(), indent=2)}\n\n"
-        f"TARGET COVERAGE MCSE: {target_mcse} at nominal coverage {nominal_coverage}.\n"
+        f"TARGET COVERAGE MCSE: {target_mcse} at nominal coverage {nominal_coverage}.\n\n"
+        f"{ref_pkg_block}\n"
     )
     pjson, _ = router.call_json("protocol_drafter", sys_proto, usr_proto)
 
@@ -590,8 +601,12 @@ def execute_frozen_candidate(
     max_codegen_retries: int = 3,
     dry_run_reps: int | None = None,
     smoke_reps: int = 20,
+    sanity_reps: int = 25,
+    run_empirical: bool = True,
+    empirical_data_path: str | Path | None = None,
+    enforce_sanity: bool = True,
 ) -> dict[str, Any]:
-    """Stage 2 & 3: Verify SHA-256 freeze -> Execute simulation (local CPU) -> Build V7 displays & Claim Ledger."""
+    """Stage 2-4: Verify SHA-256 freeze -> Sanity Oracle + CPU Simulation -> Sandboxed Empirical Illustration -> Displays."""
     cdir = Path(candidate_dir)
     frozen_path = cdir / "frozen_protocol.json"
     if not frozen_path.is_file():
@@ -605,6 +620,7 @@ def execute_frozen_candidate(
 
     target_reps = int(dry_run_reps) if dry_run_reps is not None else int(protocol.replications)
     t0 = time.time()
+    sanity_report_dict: dict[str, Any] = {}
 
     if custom_runner is not None:
         contract = custom_runner(protocol, proto_sha, cdir)
@@ -612,14 +628,23 @@ def execute_frozen_candidate(
         results_obj = contract.to_v7_results_object()
         spec_obj = contract.to_v7_research_spec(protocol)
         dr_obj = contract.to_v7_data_report()
+        sanity_rep = evaluate_sanity_on_results(results_obj)
+        sanity_rep.save(cdir / "sanity_oracle_report.json")
+        sanity_report_dict = sanity_rep.to_dict()
+        if enforce_sanity and not sanity_rep.passed:
+            raise RuntimeError(sanity_rep.failure_summary())
     else:
         sim_script = cdir / "generated_sim.py"
+        ref_pkg_block = format_reference_packages_prompt_block()
         sys_code = (
             "You are a senior statistical computing engineer writing a fast, self-contained, "
             "vectorized Python 3.12 simulation script strictly implementing a frozen ADEMP protocol.\n\n"
             "STRICT REQUIREMENTS:\n"
-            "1. Use ONLY standard library + numpy, scipy, pandas, sklearn (NO network imports, NO subprocess, "
-            "NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
+            "1. Use ONLY standard library + numpy, scipy, pandas, sklearn, statsmodels, plus QMARS's tested "
+            "primitives `from src.research.sim_primitives import compute_cell_metrics_with_mcse, "
+            "compute_pairwise_contrasts, calibrate_logistic_intercept, cluster_robust_ols_se` "
+            "(and optional `src.research.reference_packages` if R helpers are used; NO network imports, "
+            "NO subprocess, NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
             "2. MUST import `protocol_from_dict, verify_frozen` from `src.research.protocol` and "
             "`SimulationCellResult, SimulationResultsContract` from `src.research.v7_bridge`.\n"
             "   EXACT frozen_protocol.json loading boilerplate (USE VERBATIM):\n"
@@ -628,11 +653,14 @@ def execute_frozen_candidate(
             "     protocol = protocol_from_dict(raw['protocol'])\n"
             "     if not verify_frozen(protocol, proto_sha):\n"
             "         raise RuntimeError('Frozen protocol SHA-256 verification failed')\n"
+            "     size_scale = float(os.environ.get('QMARS_SAMPLE_SIZE_SCALE', '1.0'))\n"
             "     arms = list(protocol.extra.get('arms') or [])\n"
             "     dgp_cells = list(protocol.extra.get('dgp_cells') or [])\n"
-            "   Exact SimulationCellResult fields: dgp_id, dgp_label, method, replications, true_estimand, "
-            "bias, bias_mcse, rmse, rmse_mcse, empirical_se, empirical_se_mcse, model_se_mean, coverage, "
-            "coverage_mcse, nominal_coverage, convergence_rate, non_converged_count.\n"
+            "   Multiply every DGP sample size (or number of clusters) by `size_scale` (rounded to int) "
+            "so pre-run N_small vs 2*N_small sanity verification tests asymptotic consistency!\n"
+            "   Use `compute_cell_metrics_with_mcse(estimates, model_ses, true_estimand, dgp_id=..., "
+            "dgp_label=..., method=..., nominal_coverage=0.95)` to build each `SimulationCellResult`, "
+            "and store `compute_pairwise_contrasts(...)` per cell under `results_obj['paired_contrasts']`.\n"
             "   Exact SimulationResultsContract fields: protocol_sha256=proto_sha, "
             "gap_memo_sha256=protocol.gap_memo_sha256, title=protocol.title, gap_type=protocol.gap_type, "
             "estimand=protocol.estimands, replications_executed=R, cells=tuple(...), nominal_coverage=0.95, "
@@ -646,16 +674,16 @@ def execute_frozen_candidate(
             "(via `contract.to_v7_research_spec(protocol)`), `data_report.json` (via `contract.to_v7_data_report()`), "
             "and `simulation_results.csv` inside `output_dir`.\n"
             "6. Keep the script compact (< 320 lines of clean, readable Python). Implement the 4-6 focal `dgp_cells` "
-            "and ALL competing arms from `protocol.extra['arms']` using fast vectorized NumPy/SciPy (or lightweight "
-            "shallow scikit-learn learners if trees are required — NEVER MCMC/BART/nested bootstraps!). Any Oracle arm "
-            "must compute the finite-sample empirical estimator using true nuisance functions (never constant true_estimand "
-            "with SE=0). Compute analytic/sandwich/influence-function SEs and Morris et al. (2019) MCSEs so smoke test "
-            "(R=20) finishes in < 15s and full R=1,900 finishes in < 2 min. Use clean lowercase ASCII snake_case "
+            "and ALL competing arms from `protocol.extra['arms']` with genuinely distinct, canonical estimators "
+            "(ZERO strawmen, ZERO duplicate copy-paste arms, model SEs calibrated within 5x of empirical SE in "
+            "the null baseline cell!). Any Oracle arm must compute the finite-sample empirical estimator using "
+            "true nuisance functions (never constant true_estimand with SE=0). Use clean lowercase ASCII snake_case "
             "identifiers ([a-z0-9_]+) for every `dgp_id` and `method` key.\n"
             "7. Return ONLY raw valid Python source code (no prose commentary)."
         )
         usr_code = (
-            f"FROZEN ADEMP PROTOCOL (SHA-256={proto_sha}):\n{json.dumps(protocol.to_dict(), indent=2)}\n"
+            f"FROZEN ADEMP PROTOCOL (SHA-256={proto_sha}):\n{json.dumps(protocol.to_dict(), indent=2)}\n\n"
+            f"{ref_pkg_block}\n"
         )
         last_err = ""
         for attempt in range(1, max_codegen_retries + 1):
@@ -714,11 +742,28 @@ def execute_frozen_candidate(
                     if sr.get("protocol_sha256") == proto_sha and sr.get("simulation_cells"):
                         print(
                             f"[sim_codegen] attempt {attempt}: smoke PASSED "
-                            f"({len(sr['simulation_cells'])} DGP cells)!",
+                            f"({len(sr['simulation_cells'])} DGP cells)! Running R={sanity_reps} Anti-Strawman Sanity Oracle...",
                             flush=True,
                         )
                         shutil.rmtree(smoke_dir, ignore_errors=True)
-                        break
+                        sanity_rep = run_sanity_oracle_subprocess(
+                            sim_script=sim_script,
+                            frozen_protocol_path=frozen_path,
+                            candidate_dir=cdir,
+                            repo_root=REPO_ROOT,
+                            sanity_reps=sanity_reps,
+                        )
+                        sanity_report_dict = sanity_rep.to_dict()
+                        if sanity_rep.passed or not enforce_sanity:
+                            print(
+                                f"[sim_codegen] attempt {attempt}: Sanity Oracle PASSED "
+                                f"(baseline={sanity_rep.baseline_dgp_id})!",
+                                flush=True,
+                            )
+                            break
+                        last_err = sanity_rep.failure_summary()
+                        print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
+                        continue
                     last_err = "Smoke results.json missing protocol_sha256 or simulation_cells."
                 except Exception as exc:  # noqa: BLE001
                     last_err = f"Smoke results.json parse error: {exc}"
@@ -801,7 +846,35 @@ def execute_frozen_candidate(
         )
         contract.validate_against_protocol(protocol)
 
-    # Persist standardized V7 artifacts + numbers.tex + displays + Claim Ledger
+    tables, figures = _build_generic_displays(contract, cdir)
+
+    # Stage 4: Automated Sandboxed Real-Data Empirical Illustration (Table 2 & Figure 2)
+    empirical_summary: dict[str, Any] | None = None
+    if run_empirical:
+        try:
+            sim_methods = list(results_obj.get("methods") or [c.method for c in contract.cells])
+            uniq_methods = list(dict.fromkeys(sim_methods))
+            emp_res, t2_path, f2_path = run_empirical_illustration(
+                protocol=protocol,
+                protocol_sha256=proto_sha,
+                methods=uniq_methods,
+                candidate_dir=cdir,
+                repo_root=REPO_ROOT,
+                router=router,
+                data_path_override=empirical_data_path,
+            )
+            results_obj["empirical_illustration"] = emp_res
+            dr_obj["empirical_illustration_dataset"] = emp_res.get("dataset_id")
+            dr_obj["empirical_raw_n"] = emp_res.get("raw_n")
+            dr_obj["empirical_analytic_n"] = emp_res.get("analytic_n")
+            tables.append(t2_path)
+            figures.append(f2_path)
+            empirical_summary = emp_res
+        except FileNotFoundError:
+            if empirical_data_path is not None:
+                raise
+
+    # Persist standardized V7/V8 artifacts + numbers.tex + Claim Ledger
     (cdir / "research_spec.json").write_text(json.dumps(spec_obj, indent=2) + "\n", encoding="utf-8")
     (cdir / "data_report.json").write_text(json.dumps(dr_obj, indent=2) + "\n", encoding="utf-8")
     (cdir / "results.json").write_text(json.dumps(results_obj, indent=2) + "\n", encoding="utf-8")
@@ -810,7 +883,6 @@ def execute_frozen_candidate(
     numbers_tex_str, rendered_map = _format_numbers_tex(entries)
     (cdir / "numbers.tex").write_text(numbers_tex_str, encoding="utf-8")
 
-    tables, figures = _build_generic_displays(contract, cdir)
     bib_keys = build_verified_references_bib(cdir)
     ledger = compile_claim_ledger(
         research_spec=spec_obj,
@@ -820,7 +892,7 @@ def execute_frozen_candidate(
         output_dir=str(cdir),
     )
 
-    # Verify zero missing \val{} keys in generated Table 1
+    # Verify zero missing \val{} keys across ALL generated LaTeX tables (Table 1 & Table 2)
     valid_set = set(rendered_map.keys())
     for tp in tables:
         used = re.findall(r"\\val\{([^{}]+)\}", tp.read_text(encoding="utf-8"))
@@ -833,6 +905,9 @@ def execute_frozen_candidate(
         "replications_executed": contract.replications_executed,
         "exploratory_deviation": contract.exploratory_deviation,
         "n_cells": len(contract.cells),
+        "sanity_oracle_passed": bool(sanity_report_dict.get("passed", True)),
+        "empirical_illustrated": empirical_summary is not None,
+        "empirical_dataset_id": empirical_summary.get("dataset_id") if empirical_summary else None,
         "numbers_tex_keys": len(entries),
         "tables": [str(t) for t in tables],
         "figures": [str(f) for f in figures],
@@ -901,11 +976,20 @@ def draft_and_compile_candidate_manuscript(
         "(never print raw code tokens like exploratory_deviation = TRUE).\n"
         "5. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
     )
+    has_emp_displays = (
+        (cdir / "tables" / "emp_tab2_illustration.tex").is_file()
+        and (cdir / "figures" / "emp_fig2_illustration.pdf").is_file()
+        and bool(results_obj.get("empirical_illustration"))
+    )
+    displays_line = "Table~\\ref{tab:sim_tab1_performance}, Figure~\\ref{fig:sim_fig1_performance}"
+    if has_emp_displays:
+        displays_line += ", Table~\\ref{tab:emp_tab2_illustration}, Figure~\\ref{fig:emp_fig2_illustration}"
+
     shared_ctx = (
         f"TITLE: {protocol_dict['title']}\n"
         f"FROZEN PROTOCOL SHA-256: \\texttt{{\\scriptsize {sha_brk}}}\n"
         f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
-        f"DISPLAYS: Table~\\ref{{tab:sim_tab1_performance}}, Figure~\\ref{{fig:sim_fig1_performance}}\n\n"
+        f"DISPLAYS: {displays_line}\n\n"
         f"{ledger_overview}\n\n"
         f"## VERIFIED MACRO TABLE\n{macro_table[:80000]}\n"
     )
@@ -915,7 +999,7 @@ def draft_and_compile_candidate_manuscript(
             "abstract",
             "Write a crisp 180-220 word Abstract stating the methodological gap, SHA-256 frozen ADEMP "
             "design (R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
-            "macros, and practical takeaway. Output ONLY abstract text.",
+            "macros, real-data empirical illustration takeaway, and practical guidance. Output ONLY abstract text.",
         ),
         (
             "introduction",
@@ -934,13 +1018,26 @@ def draft_and_compile_candidate_manuscript(
             "all preregistered scenarios referencing Table~\\ref{tab:sim_tab1_performance} and "
             "Figure~\\ref{fig:sim_fig1_performance} using ONLY verified \\val{} macros and strict 2xMCSE discipline.",
         ),
+    ]
+    if has_emp_displays:
+        sections_spec.append(
+            (
+                "empirical",
+                "Write \\section{Empirical Illustration} (550-750 words): report the real-data method "
+                "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
+                "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
+                "macros, stating raw and analytic sample sizes, clustering/weight handling, and honest "
+                "non-causal scope where population truth is unobserved.",
+            )
+        )
+    sections_spec.append(
         (
             "discussion",
             "Write \\section{Discussion, Practical Guidance, and Limitations} (700-900 words): provide a "
             "neutral practitioner decision matrix (showing where each method shines and fails), connect to "
             "verified neighbours, and state limitations transparently.",
-        ),
-    ]
+        )
+    )
 
     ckpt_dir = cdir / "draft_sections"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
@@ -1031,6 +1128,19 @@ def draft_and_compile_candidate_manuscript(
         .replace("&", r"\&")
         .replace("%", r"\%")
     )
+    emp_tex_blocks: list[str] = []
+    if has_emp_displays and "empirical" in sec_map:
+        emp_tex_blocks = [
+            sec_map["empirical"],
+            r"\input{tables/emp_tab2_illustration.tex}",
+            r"\begin{figure}[t]",
+            r"\centering",
+            r"\includegraphics[width=\textwidth]{figures/emp_fig2_illustration.pdf}",
+            r"\caption{Real-data empirical illustration point estimates with 95\% confidence intervals (Panel A) and standard-error sensitivity across estimators (Panel B) corresponding to Table~\ref{tab:emp_tab2_illustration} ($n_{\text{analytic}} = \val{results.empirical_illustration.analytic_n}$).}",
+            r"\label{fig:emp_fig2_illustration}",
+            r"\end{figure}",
+        ]
+
     paper_tex = "\n".join(
         [
             r"\documentclass[11pt]{article}",
@@ -1046,7 +1156,7 @@ def draft_and_compile_candidate_manuscript(
             r"\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}",
             r"\input{numbers.tex}",
             f"\\title{{{title_esc}}}",
-            r"\author{EDM-ARS V7 Phase 2 Automated Methodological Pipeline}",
+            r"\author{QMARS V8 Automated Quantitative Methodology Pipeline}",
             r"\date{Frozen ADEMP Protocol Digest: \texttt{" + proto_sha[:16] + r"}}",
             r"\begin{document}",
             r"\maketitle",
@@ -1064,6 +1174,7 @@ def draft_and_compile_candidate_manuscript(
             r"\caption{Monte Carlo empirical coverage ($\pm 1.96\times\text{MCSE}$, Panel A) and RMSE ($\pm 1.96\times\text{MCSE}$, Panel B) over $R = \val{results.replications_executed}$ replications across preregistered scenarios from Table~\ref{tab:sim_tab1_performance}.}",
             r"\label{fig:sim_fig1_performance}",
             r"\end{figure}",
+            *emp_tex_blocks,
             sec_map["discussion"],
             r"\bibliographystyle{apalike}",
             r"\bibliography{references}",

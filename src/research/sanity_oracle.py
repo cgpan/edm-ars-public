@@ -1,0 +1,409 @@
+"""Pre-run Anti-Strawman Sanity Oracle (`R_sanity = 25` at `N_small` and `2 * N_small`).
+
+Executes automatically after the simulation smoke test and BEFORE the full `R = 1,900`
+local-CPU Monte Carlo run, catching broken codegen strawmen before wasting CPU or
+drafting prose on defective numbers:
+  1. Constant estimator bug: any non-Oracle arm has `empirical_se < 1e-10`.
+  2. Low baseline convergence: any arm has `convergence_rate < 0.80` in the null/baseline cell.
+  3. Broken variance formula: any arm's `model_se_mean` differs from `empirical_se` by `> 5x`
+     in the null/baseline validity cell.
+  4. Copy-paste duplicate arm bug: every competing non-Oracle arm yields bit-identical
+     estimates (`max |est_A - est_B| < 1e-12`).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Mapping, Sequence
+
+import numpy as np
+
+SCHEMA_VERSION = "v8-sanity-oracle/1"
+
+_BASELINE_DGP_HINT_RE = re.compile(
+    r"(null|baseline|well_spec|mcar|iid|icc0|icc_0|homosked|equal_weight|linear_good|dgp1|s0)",
+    re.IGNORECASE,
+)
+_ORACLE_ARM_RE = re.compile(r"(^oracle$|_oracle$|^arm_o_|^oracle_)", re.IGNORECASE)
+
+
+def is_oracle_arm(method_name: str) -> bool:
+    """Return True if *method_name* denotes a known-truth Oracle benchmark arm."""
+    clean = str(method_name or "").strip()
+    return bool(_ORACLE_ARM_RE.search(clean))
+
+
+@dataclass(frozen=True)
+class SanityViolation:
+    code: str
+    dgp_id: str
+    method: str
+    message: str
+    remediation: str
+
+    def to_dict(self) -> dict[str, str]:
+        return {
+            "code": self.code,
+            "dgp_id": self.dgp_id,
+            "method": self.method,
+            "message": self.message,
+            "remediation": self.remediation,
+        }
+
+
+@dataclass(frozen=True)
+class SanityOracleReport:
+    passed: bool
+    replications_sanity: int
+    baseline_dgp_id: str
+    n_small_vs_large_checked: bool
+    violations: tuple[SanityViolation, ...] = field(default_factory=tuple)
+    warnings: tuple[str, ...] = field(default_factory=tuple)
+    scaling_diagnostics: dict[str, Any] = field(default_factory=dict)
+
+    def failure_summary(self) -> str:
+        if self.passed:
+            return "Sanity Oracle PASSED (0 anti-strawman violations)."
+        lines = [f"Sanity Oracle FAILED on baseline cell '{self.baseline_dgp_id}':"]
+        for v in self.violations:
+            lines.append(f"- [{v.code}] ({v.dgp_id} / {v.method}): {v.message} Fix: {v.remediation}")
+        return "\n".join(lines)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "passed": self.passed,
+            "replications_sanity": self.replications_sanity,
+            "baseline_dgp_id": self.baseline_dgp_id,
+            "n_small_vs_large_checked": self.n_small_vs_large_checked,
+            "n_violations": len(self.violations),
+            "violations": [v.to_dict() for v in self.violations],
+            "warnings": list(self.warnings),
+            "scaling_diagnostics": dict(self.scaling_diagnostics),
+        }
+
+    def save(self, path: str | Path) -> Path:
+        out_p = Path(path)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+        return out_p
+
+
+def select_baseline_dgp_id(
+    simulation_cells: Mapping[str, Mapping[str, Any]],
+    explicit_baseline_id: str | None = None,
+) -> str:
+    """Identify the null / well-specified validity baseline cell."""
+    if not simulation_cells:
+        raise ValueError("simulation_cells is empty")
+    if explicit_baseline_id and explicit_baseline_id in simulation_cells:
+        return explicit_baseline_id
+    for dgp_id, arm_map in simulation_cells.items():
+        sample_lbl = ""
+        for m_rec in (arm_map or {}).values():
+            if isinstance(m_rec, Mapping) and m_rec.get("dgp_label"):
+                sample_lbl = str(m_rec["dgp_label"])
+                break
+        if _BASELINE_DGP_HINT_RE.search(f"{dgp_id} {sample_lbl}"):
+            return str(dgp_id)
+    return str(next(iter(simulation_cells.keys())))
+
+
+def evaluate_sanity_on_results(
+    results_small: Mapping[str, Any],
+    results_large: Mapping[str, Any] | None = None,
+    *,
+    baseline_dgp_id: str | None = None,
+    replicate_estimates_by_arm: Mapping[str, Sequence[float] | np.ndarray] | None = None,
+    min_convergence_rate: float = 0.80,
+    max_se_ratio: float = 5.0,
+    constant_se_tol: float = 1e-10,
+    duplicate_tol: float = 1e-12,
+) -> SanityOracleReport:
+    """ deterministically audit simulation outputs for the 4 anti-strawman failure modes."""
+    sim_cells = results_small.get("simulation_cells") or {}
+    if not isinstance(sim_cells, Mapping) or not sim_cells:
+        return SanityOracleReport(
+            passed=False,
+            replications_sanity=int(results_small.get("replications_executed") or 0),
+            baseline_dgp_id="<missing>",
+            n_small_vs_large_checked=False,
+            violations=(
+                SanityViolation(
+                    code="EMPTY_SIMULATION_CELLS",
+                    dgp_id="<missing>",
+                    method="<all>",
+                    message="results.json contains no simulation_cells.",
+                    remediation="Populate results.json via SimulationResultsContract.to_v7_results_object().",
+                ),
+            ),
+        )
+
+    base_id = select_baseline_dgp_id(sim_cells, baseline_dgp_id)
+    base_arms = sim_cells.get(base_id) or {}
+    r_sanity = int(results_small.get("replications_executed") or 25)
+
+    violations: list[SanityViolation] = []
+    warnings_out: list[str] = []
+
+    # Rule 1: Constant-estimator bug across ANY cell for non-Oracle arms
+    for dgp_id, arm_map in sim_cells.items():
+        if not isinstance(arm_map, Mapping):
+            continue
+        for method, rec in arm_map.items():
+            if not isinstance(rec, Mapping) or is_oracle_arm(method):
+                continue
+            emp_se = float(rec.get("empirical_se", 0.0))
+            if emp_se < constant_se_tol:
+                violations.append(
+                    SanityViolation(
+                        code="CONSTANT_ESTIMATOR_BUG",
+                        dgp_id=str(dgp_id),
+                        method=str(method),
+                        message=f"Non-Oracle arm '{method}' has empirical_se={emp_se:.3e} (< {constant_se_tol:.1e}).",
+                        remediation="Compute the estimator from each replicate's generated sample rather than returning a constant.",
+                    )
+                )
+
+    # Rule 2 & Rule 3: Convergence >= 0.80 and Model SE within 5x of Empirical SE in baseline cell
+    for method, rec in base_arms.items():
+        if not isinstance(rec, Mapping):
+            continue
+        conv = float(rec.get("convergence_rate", 1.0))
+        if conv < min_convergence_rate:
+            violations.append(
+                SanityViolation(
+                    code="LOW_BASELINE_CONVERGENCE",
+                    dgp_id=base_id,
+                    method=str(method),
+                    message=(
+                        f"Arm '{method}' has convergence_rate={conv:.3f} (< {min_convergence_rate:.2f}) "
+                        f"in baseline validity cell '{base_id}'."
+                    ),
+                    remediation="Fix numerical instability, initialization, or singular matrix inversion in baseline DGP.",
+                )
+            )
+
+        emp_se = float(rec.get("empirical_se", 0.0))
+        mod_se_raw = rec.get("model_se_mean")
+        if mod_se_raw is not None and emp_se >= constant_se_tol:
+            mod_se = float(mod_se_raw)
+            if mod_se <= 0.0:
+                violations.append(
+                    SanityViolation(
+                        code="BROKEN_VARIANCE_FORMULA_5X",
+                        dgp_id=base_id,
+                        method=str(method),
+                        message=f"Arm '{method}' has non-positive model_se_mean={mod_se:.3e} in baseline cell '{base_id}'.",
+                        remediation="Provide a strictly positive standard error (e.g., sandwich/analytic SE) for every arm.",
+                    )
+                )
+            else:
+                ratio = max(mod_se / emp_se, emp_se / mod_se)
+                if ratio > max_se_ratio:
+                    violations.append(
+                        SanityViolation(
+                            code="BROKEN_VARIANCE_FORMULA_5X",
+                            dgp_id=base_id,
+                            method=str(method),
+                            message=(
+                                f"Arm '{method}' has model_se_mean={mod_se:.5f} vs empirical_se={emp_se:.5f} "
+                                f"(mismatch factor {ratio:.2f}x > {max_se_ratio:.1f}x) in baseline cell '{base_id}'."
+                            ),
+                            remediation=(
+                                "Check variance / SE scaling (e.g., missing 1/sqrt(N), variance instead of SE, "
+                                "or wrong cluster degrees-of-freedom correction)."
+                            ),
+                        )
+                    )
+
+    # Rule 4: Copy-paste duplicate arms check (all competing non-Oracle arms bit-identical)
+    non_oracle_methods = [m for m in base_arms.keys() if not is_oracle_arm(m)]
+    if len(non_oracle_methods) >= 2:
+        if replicate_estimates_by_arm is not None:
+            avail_rep = [
+                np.asarray(replicate_estimates_by_arm[m], dtype=float).ravel()
+                for m in non_oracle_methods
+                if m in replicate_estimates_by_arm
+            ]
+            if len(avail_rep) >= 2 and all(a.shape == avail_rep[0].shape for a in avail_rep):
+                max_pairwise_diff = max(
+                    float(np.nanmax(np.abs(avail_rep[0] - other))) for other in avail_rep[1:]
+                )
+                if max_pairwise_diff < duplicate_tol:
+                    violations.append(
+                        SanityViolation(
+                            code="DUPLICATE_COPY_PASTE_ARMS",
+                            dgp_id=base_id,
+                            method=",".join(non_oracle_methods),
+                            message=(
+                                f"All {len(non_oracle_methods)} competing non-Oracle arms produced bit-identical "
+                                f"replicate estimates (max |est_A - est_B| = {max_pairwise_diff:.2e} < {duplicate_tol:.1e})."
+                            ),
+                            remediation="Implement genuinely distinct estimator logic for each competing arm.",
+                        )
+                    )
+        else:
+            # Summary-level check across cells: if every non-Oracle arm has identical (bias, rmse, emp_se)
+            first_m = non_oracle_methods[0]
+            all_same = True
+            for dgp_id, arm_map in sim_cells.items():
+                if not isinstance(arm_map, Mapping) or first_m not in arm_map:
+                    continue
+                ref = arm_map[first_m]
+                for other_m in non_oracle_methods[1:]:
+                    oth = arm_map.get(other_m)
+                    if not isinstance(oth, Mapping):
+                        continue
+                    diff = max(
+                        abs(float(ref.get("bias", 0.0)) - float(oth.get("bias", 0.0))),
+                        abs(float(ref.get("rmse", 0.0)) - float(oth.get("rmse", 0.0))),
+                        abs(float(ref.get("empirical_se", 0.0)) - float(oth.get("empirical_se", 0.0))),
+                    )
+                    if diff >= duplicate_tol:
+                        all_same = False
+                        break
+                if not all_same:
+                    break
+            if all_same:
+                violations.append(
+                    SanityViolation(
+                        code="DUPLICATE_COPY_PASTE_ARMS",
+                        dgp_id=base_id,
+                        method=",".join(non_oracle_methods),
+                        message=(
+                            f"All {len(non_oracle_methods)} competing non-Oracle arms yielded bit-identical "
+                            f"bias, RMSE, and empirical SE (< {duplicate_tol:.1e}) across evaluated cells."
+                        ),
+                        remediation="Ensure each competing arm executes its own estimator rather than aliasing one array.",
+                    )
+                )
+
+    # Optional N_small vs 2 * N_small consistency diagnostics
+    scaling_diag: dict[str, Any] = {}
+    checked_scale = False
+    if results_large is not None:
+        large_cells = (results_large.get("simulation_cells") or {}).get(base_id) or {}
+        if isinstance(large_cells, Mapping) and large_cells:
+            checked_scale = True
+            for method in non_oracle_methods:
+                s_rec = base_arms.get(method)
+                l_rec = large_cells.get(method)
+                if not isinstance(s_rec, Mapping) or not isinstance(l_rec, Mapping):
+                    continue
+                se_s = float(s_rec.get("empirical_se", 0.0))
+                se_l = float(l_rec.get("empirical_se", 0.0))
+                rmse_s = float(s_rec.get("rmse", 0.0))
+                rmse_l = float(l_rec.get("rmse", 0.0))
+                ratio_se = (se_l / se_s) if se_s > 1e-10 else 1.0
+                ratio_rmse = (rmse_l / rmse_s) if rmse_s > 1e-10 else 1.0
+                scaling_diag[str(method)] = {
+                    "emp_se_small": round(se_s, 6),
+                    "emp_se_large": round(se_l, 6),
+                    "emp_se_ratio_large_over_small": round(ratio_se, 4),
+                    "rmse_small": round(rmse_s, 6),
+                    "rmse_large": round(rmse_l, 6),
+                    "rmse_ratio_large_over_small": round(ratio_rmse, 4),
+                }
+                if ratio_se > 1.35:
+                    warnings_out.append(
+                        f"Arm '{method}' empirical SE increased at 2x sample size "
+                        f"({se_s:.4f} -> {se_l:.4f}); verify QMARS_SAMPLE_SIZE_SCALE handling."
+                    )
+
+    return SanityOracleReport(
+        passed=len(violations) == 0,
+        replications_sanity=r_sanity,
+        baseline_dgp_id=base_id,
+        n_small_vs_large_checked=checked_scale,
+        violations=tuple(violations),
+        warnings=tuple(warnings_out),
+        scaling_diagnostics=scaling_diag,
+    )
+
+
+def run_sanity_oracle_subprocess(
+    *,
+    sim_script: str | Path,
+    frozen_protocol_path: str | Path,
+    candidate_dir: str | Path,
+    repo_root: str | Path,
+    sanity_reps: int = 25,
+    timeout_s: int = 180,
+) -> SanityOracleReport:
+    """Execute `generated_sim.py` at `R = 25` for `N_small` (1.0x) and `2 * N_small` (2.0x) and audit."""
+    cdir = Path(candidate_dir)
+    root = Path(repo_root)
+    work_small = cdir / "_sanity_small"
+    work_large = cdir / "_sanity_large"
+    shutil.rmtree(work_small, ignore_errors=True)
+    shutil.rmtree(work_large, ignore_errors=True)
+    work_small.mkdir(parents=True, exist_ok=True)
+    work_large.mkdir(parents=True, exist_ok=True)
+
+    try:
+        results_by_scale: dict[str, dict[str, Any]] = {}
+        for label, scale, wdir in (("small", "1.0", work_small), ("large", "2.0", work_large)):
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(root)
+            env["QMARS_SAMPLE_SIZE_SCALE"] = scale
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(sim_script),
+                    "--frozen-protocol",
+                    str(frozen_protocol_path),
+                    "--output-dir",
+                    str(wdir),
+                    "--replications",
+                    str(sanity_reps),
+                ],
+                cwd=str(root),
+                env=env,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=timeout_s,
+                check=False,
+            )
+            res_p = wdir / "results.json"
+            if proc.returncode != 0 or not res_p.is_file():
+                rep = SanityOracleReport(
+                    passed=False,
+                    replications_sanity=sanity_reps,
+                    baseline_dgp_id="<subprocess_error>",
+                    n_small_vs_large_checked=False,
+                    violations=(
+                        SanityViolation(
+                            code="SANITY_SUBPROCESS_CRASH",
+                            dgp_id=f"scale_{scale}",
+                            method="<all>",
+                            message=(
+                                f"generated_sim.py failed during R={sanity_reps} sanity run (scale={scale}, "
+                                f"rc={proc.returncode}): {proc.stderr[-800:]}"
+                            ),
+                            remediation="Fix runtime exception in generated_sim.py across sample size scales.",
+                        ),
+                    ),
+                )
+                rep.save(cdir / "sanity_oracle_report.json")
+                return rep
+            results_by_scale[label] = json.loads(res_p.read_text(encoding="utf-8"))
+
+        report = evaluate_sanity_on_results(
+            results_by_scale["small"],
+            results_by_scale.get("large"),
+        )
+        report.save(cdir / "sanity_oracle_report.json")
+        return report
+    finally:
+        shutil.rmtree(work_small, ignore_errors=True)
+        shutil.rmtree(work_large, ignore_errors=True)
