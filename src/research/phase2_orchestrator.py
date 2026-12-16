@@ -37,6 +37,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
+from qmars.env import get_env
 from src.claim_ledger import (
     compile_claim_ledger,
     format_claim_ledger_overview,
@@ -46,6 +47,7 @@ from src.display_subgraph import (
     format_display_schemas_for_prompt,
     load_display_schemas,
 )
+from src.findings_memory import admit_methodological_finding
 from src.latex_repair import escape_specials
 from src.numbers import inventory
 from src.research.empirical_illustration import run_empirical_illustration
@@ -54,6 +56,7 @@ from src.research.methodology_display_first import (
     run_methodology_step_d3_and_release,
     write_verified_literature_context,
 )
+from src.research.methods_review_gate import MethodsReviewResult, score_methodological_study
 from src.research.reference_packages import format_reference_packages_prompt_block
 from src.research.sanity_oracle import (
     evaluate_sanity_on_results,
@@ -326,6 +329,86 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
     return "\n".join(lines) + "\n", rendered_map
 
 
+_DISPLAY_ACRONYMS = frozenset(
+    {"cr", "cr1", "cr2", "cr3", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "mar", "mnar", "mcar", "ics", "iid", "scp", "hcp", "se", "rct", "ema"}
+)
+
+
+def _humanize_display_label(raw: str) -> str:
+    txt = str(raw or "").strip()
+    if not txt:
+        return ""
+    if " " in txt and "_" not in txt:
+        return txt.replace("_", " ").replace("%", r"\%").replace("&", r"\&")
+    parts = [p for p in re.split(r"[_\s]+", txt) if p]
+    out: list[str] = []
+    for p in parts:
+        low = p.lower()
+        if low in _DISPLAY_ACRONYMS:
+            out.append(low.upper())
+        elif len(p) == 1 and p.isalpha():
+            out.append(p.upper())
+        elif p.isupper() and len(p) <= 6:
+            out.append(p)
+        else:
+            out.append(p[0].upper() + p[1:])
+    return " ".join(out).replace("%", r"\%").replace("&", r"\&")
+
+
+def _populate_named_contrasts_and_reconcile(results_obj: dict[str, Any]) -> None:
+    """Populate self-describing `results.named_contrasts.<dgp>.<armA>_vs_<armB>.<metric>.*` and drop inconsistent paired_contrasts."""
+    sim_cells = results_obj.get("simulation_cells") or {}
+    pc = results_obj.get("paired_contrasts")
+    if isinstance(pc, Mapping) and pc:
+        mismatch = False
+        for dgp_id, blk in pc.items():
+            c_list = blk.get("contrasts") if isinstance(blk, Mapping) else (blk if isinstance(blk, list) else [])
+            for c in c_list or []:
+                if not isinstance(c, Mapping):
+                    continue
+                ma, mb = str(c.get("method_a") or ""), str(c.get("method_b") or "")
+                cell_a = (sim_cells.get(dgp_id) or {}).get(ma) if isinstance(sim_cells.get(dgp_id), Mapping) else None
+                cell_b = (sim_cells.get(dgp_id) or {}).get(mb) if isinstance(sim_cells.get(dgp_id), Mapping) else None
+                if isinstance(cell_a, Mapping) and c.get("coverage_a") is not None:
+                    if abs(float(c["coverage_a"]) - float(cell_a.get("coverage", c["coverage_a"]))) > 1e-4:
+                        mismatch = True
+                        break
+                if isinstance(cell_b, Mapping) and c.get("coverage_b") is not None:
+                    if abs(float(c["coverage_b"]) - float(cell_b.get("coverage", c["coverage_b"]))) > 1e-4:
+                        mismatch = True
+                        break
+                if isinstance(cell_a, Mapping) and isinstance(cell_b, Mapping) and c.get("delta_rmse") is not None:
+                    tab_delta = float(cell_a.get("rmse", 0.0)) - float(cell_b.get("rmse", 0.0))
+                    if abs(float(c["delta_rmse"]) - tab_delta) > 1e-3:
+                        mismatch = True
+                        break
+            if mismatch:
+                break
+        if mismatch:
+            results_obj.pop("paired_contrasts", None)
+
+    named: dict[str, dict[str, dict[str, Any]]] = {}
+    for item in results_obj.get("pairwise_comparisons") or []:
+        if not isinstance(item, Mapping):
+            continue
+        sd = re.sub(r"[^A-Za-z0-9_]", "_", str(item.get("dgp_id") or "cell"))
+        ma = re.sub(r"[^A-Za-z0-9_]", "_", str(item.get("method_a") or "arm_a"))
+        mb = re.sub(r"[^A-Za-z0-9_]", "_", str(item.get("method_b") or "arm_b"))
+        metric = re.sub(r"[^A-Za-z0-9_]", "_", str(item.get("metric") or "metric"))
+        diff_val = float(item.get("difference_a_minus_b") or item.get("diff") or 0.0)
+        thr_val = float(item.get("threshold_2mcse") or item.get("two_mcse") or 0.0)
+        pair_key = f"{ma}_vs_{mb}"
+        named.setdefault(sd, {}).setdefault(pair_key, {})[metric] = {
+            "diff_a_minus_b": round(diff_val, 6),
+            "abs_diff": round(abs(diff_val), 6),
+            "threshold_2mcse": round(thr_val, 6),
+            "exceeds_2mcse": bool(item.get("exceeds_2mcse", False)),
+            "winner": str(item.get("winner") or ""),
+        }
+    if named:
+        results_obj["named_contrasts"] = named
+
+
 def _build_generic_displays(
     contract: SimulationResultsContract,
     candidate_dir: Path,
@@ -368,8 +451,8 @@ def _build_generic_displays(
                 continue
             safe_m = re.sub(r"[^A-Za-z0-9_]", "_", meth)
             p = f"results.simulation_cells.{safe_d}.{safe_m}"
-            lbl = dgp_labels[dgp_id].replace("_", r"\_").replace("%", r"\%") if mi == 0 else ""
-            m_esc = meth.replace("_", r"\_")
+            lbl = _humanize_display_label(dgp_labels[dgp_id]) if mi == 0 else ""
+            m_esc = _humanize_display_label(meth)
             t1.append(
                 f"{lbl} & {m_esc} & "
                 f"\\val{{{p}.bias}} (\\val{{{p}.bias_mcse}}) & "
@@ -418,13 +501,13 @@ def _build_generic_displays(
         xs = np.array([xi + offs[mi] for xi, d in enumerate(plot_dgps) if (d, meth) in cell_map])
         col = palette[mi % len(palette)]
         mk = markers[mi % len(markers)]
-        ax1.errorbar(xs, covs, yerr=cerrs, fmt=mk, color=col, label=meth.replace("_", " "), markersize=5.2, capsize=2.2)
-        ax2.errorbar(xs, rmses, yerr=rerrs, fmt=mk, color=col, label=meth.replace("_", " "), markersize=5.2, capsize=2.2)
+        ax1.errorbar(xs, covs, yerr=cerrs, fmt=mk, color=col, label=_humanize_display_label(meth).replace(r"\%", "%").replace(r"\&", "&"), markersize=5.2, capsize=2.2)
+        ax2.errorbar(xs, rmses, yerr=rerrs, fmt=mk, color=col, label=_humanize_display_label(meth).replace(r"\%", "%").replace(r"\&", "&"), markersize=5.2, capsize=2.2)
 
     ax1.axhline(contract.nominal_coverage, color="#111111", linestyle="--", linewidth=1.0, label=f"Nominal {contract.nominal_coverage:.2f}")
     ax1.axhspan(contract.nominal_coverage - 0.01, contract.nominal_coverage + 0.01, color="#888888", alpha=0.14)
     short_xlbls = [
-        textwrap.fill(dgp_labels[d].replace("_", " "), width=16) for d in plot_dgps
+        textwrap.fill(_humanize_display_label(dgp_labels[d]).replace(r"\%", "%").replace(r"\&", "&"), width=16) for d in plot_dgps
     ]
     ax1.set_xticks(x)
     ax1.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
@@ -471,7 +554,10 @@ def freeze_confirmed_candidate(
         "bootstraps inside Monte Carlo replications so full R=1,900 executes in <= 3 minutes on CPU!).\n"
         "CONCISENESS & JSON RULES: Keep each text field concise and exact (3-5 crisp sentences with "
         "concrete numeric parameters, plain ASCII math notation, NO LaTeX backslashes or unescaped "
-        "quotes inside JSON strings, total JSON < 1,200 words).\n"
+        "quotes inside JSON strings, total JSON < 1,200 words). Define ONE shared primary population "
+        "estimand across all competing arms in each cell (so Bias, RMSE, and Coverage in Table 1 evaluate "
+        "all arms against the exact same population truth), and keep the exact same Arm A / Arm B / Arm C "
+        "ordering and identifiers across `estimands`, `methods`, and `arms`.\n"
         "Return ONLY valid JSON with keys:\n"
         '{"title": "...", "aims": "...", '
         '"data_generating_mechanism": "Exact parameterized mathematical DGP equations, null baseline + 3-5 focal stress cells, sample sizes, and exact numeric parameters", '
@@ -490,10 +576,18 @@ def freeze_confirmed_candidate(
     )
     pjson, _ = router.call_json("protocol_drafter", sys_proto, usr_proto)
 
+    def _norm_snake(items: Sequence[Any]) -> list[str]:
+        out_ids: list[str] = []
+        for raw_x in items:
+            clean_x = re.sub(r"[^a-z0-9_]+", "_", str(raw_x or "").strip().lower()).strip("_")
+            if clean_x and clean_x not in out_ids:
+                out_ids.append(clean_x)
+        return out_ids
+
     def _build_proto(pj: Mapping[str, Any], extra_updates: Mapping[str, Any] | None = None) -> SimulationProtocol:
         extra = {
-            "arms": list(pj.get("arms") or memo.extra.get("proposed_arms") or []),
-            "dgp_cells": list(pj.get("dgp_cells") or []),
+            "arms": _norm_snake(list(pj.get("arms") or memo.extra.get("proposed_arms") or [])),
+            "dgp_cells": _norm_snake(list(pj.get("dgp_cells") or [])),
             "empirical_plan": str(pj.get("empirical_plan") or memo.what_real_data_would_show),
             "recommended_dataset": str(memo.extra.get("recommended_dataset") or ""),
             "target_journal": str(memo.extra.get("target_journal") or ""),
@@ -562,8 +656,11 @@ def freeze_confirmed_candidate(
         patch_sys = (
             "Apply the concrete methodological red-team fixes to this ADEMP protocol before SHA-256 freeze. "
             "Keep each text field concise (3-5 crisp sentences, plain ASCII math, NO LaTeX backslashes). "
+            "CRITICAL CONSISTENCY RULE: Keep `arms` and `dgp_cells` in 1-to-1 lockstep with `methods`, "
+            "`estimands`, and `data_generating_mechanism` (same Arm A/B/C order and single shared primary "
+            "population estimand per cell across all arms). "
             "Return ONLY valid JSON with updated keys: aims, data_generating_mechanism, estimands, methods, "
-            "confounding_or_bias_scenarios."
+            "confounding_or_bias_scenarios, arms, dgp_cells, empirical_plan."
         )
         patch_usr = (
             f"ORIGINAL PROTOCOL:\n{json.dumps(proto.to_dict(), indent=2)}\n\n"
@@ -574,7 +671,16 @@ def freeze_confirmed_candidate(
         except Exception:  # noqa: BLE001
             upd = {}
         merged = dict(pjson)
-        for k in ("aims", "data_generating_mechanism", "estimands", "methods", "confounding_or_bias_scenarios"):
+        for k in (
+            "aims",
+            "data_generating_mechanism",
+            "estimands",
+            "methods",
+            "confounding_or_bias_scenarios",
+            "arms",
+            "dgp_cells",
+            "empirical_plan",
+        ):
             if upd.get(k):
                 merged[k] = upd[k]
         return _build_proto(merged, extra_updates={"red_team_pre_freeze_resolutions": resolutions})
@@ -675,9 +781,21 @@ def execute_frozen_candidate(
             "     dgp_cells = list(protocol.extra.get('dgp_cells') or [])\n"
             "   Multiply every DGP sample size (or number of clusters) by `size_scale` (rounded to int) "
             "so pre-run N_small vs 2*N_small sanity verification tests asymptotic consistency!\n"
-            "   Use `compute_cell_metrics_with_mcse(estimates, model_ses, true_estimand, dgp_id=..., "
-            "dgp_label=..., method=..., nominal_coverage=0.95)` to build each `SimulationCellResult`, "
-            "and store `compute_pairwise_contrasts(...)` per cell under `results_obj['paired_contrasts']`.\n"
+            "   EXACT `src.research.sim_primitives` signatures & return types (FOLLOW VERBATIM):\n"
+            "     - `cell_res: SimulationCellResult = compute_cell_metrics_with_mcse(estimates, model_ses, "
+            "true_estimand, dgp_id=..., dgp_label=..., method=..., nominal_coverage=0.95)` "
+            "(RETURNS a `SimulationCellResult` directly — append `cell_res` directly to `cells` and use "
+            "`cell_res.to_dict()` for CSV rows; DO NOT wrap `cell_res` in another `SimulationCellResult(...)`!).\n"
+            "     - `contrasts_dict: dict = compute_pairwise_contrasts(estimates_by_method, true_estimand, "
+            "model_ses_by_method=..., nominal_coverage=0.95, dgp_id=...)` (store per cell under `results_obj['paired_contrasts'][dgp_id]`).\n"
+            "     - `se_vec: np.ndarray = cluster_robust_ols_se(X, residuals, cluster_id)` "
+            "(takes ONLY 3 args `(X, residuals, cluster_id)` and returns a 1-D vector of SEs for all columns of `X`, e.g. `float(se_vec[-1])`).\n"
+            "     - `alpha: float = calibrate_logistic_intercept(linear_predictor, target_rate)`.\n"
+            "   NEVER wrap estimator calls in a broad `except Exception: est, se = np.nan, np.nan` that hides "
+            "`TypeError`/`ValueError`/`KeyError`; only catch `np.linalg.LinAlgError`!\n"
+            "   For cluster-weighted individual-average estimators `sum_j sum_i psi_{ji} / sum_j N_j`, the cluster "
+            "influence score is `infl_j = (psi_c_j - est * N_j) / np.mean(N_j)` with `SE = np.std(infl_j, ddof=1) / np.sqrt(J)` "
+            "(NEVER divide by `N_tot` AND `sqrt(J)`, which understates SE by `J`!).\n"
             "   Exact SimulationResultsContract fields: protocol_sha256=proto_sha, "
             "gap_memo_sha256=protocol.gap_memo_sha256, title=protocol.title, gap_type=protocol.gap_type, "
             "estimand=protocol.estimands, replications_executed=R, cells=tuple(...), nominal_coverage=0.95, "
@@ -693,9 +811,11 @@ def execute_frozen_candidate(
             "6. Keep the script compact (< 320 lines of clean, readable Python). Implement the 4-6 focal `dgp_cells` "
             "and ALL competing arms from `protocol.extra['arms']` with genuinely distinct, canonical estimators "
             "(ZERO strawmen, ZERO duplicate copy-paste arms, model SEs calibrated within 5x of empirical SE in "
-            "the null baseline cell!). Any Oracle arm must compute the finite-sample empirical estimator using "
-            "true nuisance functions (never constant true_estimand with SE=0). Use clean lowercase ASCII snake_case "
-            "identifiers ([a-z0-9_]+) for every `dgp_id` and `method` key.\n"
+            "the null baseline cell!). NEVER use `presets.get(cell, {})` silent fallback: look up `presets[cell.lower()]` "
+            "explicitly so every cell in `dgp_cells` runs its distinct parameter vector, and evaluate ALL arms in a cell "
+            "against ONE shared primary population `true_estimand` for that cell. Any Oracle arm must compute the "
+            "finite-sample empirical estimator using true nuisance functions (never constant true_estimand with SE=0). "
+            "Use clean lowercase ASCII snake_case identifiers ([a-z0-9_]+) for every `dgp_id` and `method` key.\n"
             "7. Return ONLY raw valid Python source code (no prose commentary)."
         )
         usr_code = (
@@ -891,8 +1011,9 @@ def execute_frozen_candidate(
             if empirical_data_path is not None:
                 raise
 
-    # Ensure target_replications is always recorded in results.json & numbers.tex for deviation cards
+    # Ensure target_replications & self-describing named_contrasts are recorded in results.json & numbers.tex
     results_obj["target_replications"] = int(protocol.replications)
+    _populate_named_contrasts_and_reconcile(results_obj)
 
     # Persist standardized V7/V8 artifacts + numbers.tex
     (cdir / "research_spec.json").write_text(json.dumps(spec_obj, indent=2) + "\n", encoding="utf-8")
@@ -1048,6 +1169,12 @@ def draft_and_compile_candidate_manuscript(
 
     results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
     dr_obj = json.loads((cdir / "data_report.json").read_text(encoding="utf-8"))
+    if "named_contrasts" not in results_obj:
+        _populate_named_contrasts_and_reconcile(results_obj)
+        (cdir / "results.json").write_text(json.dumps(results_obj, indent=2) + "\n", encoding="utf-8")
+        entries_init = inventory(results_obj, dr_obj, max_macros=7000)
+        ntex_init, _ = _format_numbers_tex(entries_init)
+        (cdir / "numbers.tex").write_text(ntex_init, encoding="utf-8")
 
     display_schemas = load_display_schemas(str(cdir))
     if display_schemas is None:
@@ -1061,10 +1188,13 @@ def draft_and_compile_candidate_manuscript(
     entries = inventory(results_obj, dr_obj, max_macros=7000)
     _, rendered_map = _format_numbers_tex(entries)
     valid_keys = set(rendered_map.keys())
+    # Hide opaque positional numeric-index macros (e.g. pairwise_comparisons.102.*) from writer prompt
+    # so the writer ONLY cites 100% self-describing named scenario/arm macros!
     macro_lines = [
         f"\\val{{{e.key}}} = {rendered_map[e.key]}"
         for e in entries
         if not any(bad in e.key for bad in ("non_converged_count", "nominal_coverage"))
+        and not re.search(r"\.\d+(?:\.|$)", e.key)
     ]
     macro_table = "\n".join(macro_lines)
     ledger_overview = format_claim_ledger_overview(ledger, max_chars=24_000)
@@ -1083,18 +1213,24 @@ def draft_and_compile_candidate_manuscript(
         f"for {venue_label} following Morris et al. (2019) ADEMP, Boulesteix et al. (2013) strict "
         "neutrality, Siepe et al. (2024) preregistration reporting, and Pawel et al. (2024) QRP avoidance.\n"
         "STRICT RULES:\n"
-        "1. NEVER fabricate any numeric result. Cite EVERY simulation and empirical statistic using ONLY exact "
-        "\\val{key} macros from the Verified Macro Table below.\n"
-        "2. Enforce strict 2xMCSE discipline: never declare a winner when pairwise differences are within 2xMCSE.\n"
-        "3. Cite ONLY BibTeX keys from the allowed list via \\citep{key} or \\citet{key}.\n"
-        "4. Print the full 64-character SHA-256 protocol digest verbatim using \\texttt{\\scriptsize " + sha_brk + "}. "
-        "If executed replications differ from the frozen replication target (`\\val{results.target_replications}`), "
-        "explicitly state BOTH counts in plain English (never print raw code tokens like exploratory_deviation = TRUE, "
-        "simulation_cells, or results.json).\n"
-        "5. Obey every PROHIBITION in the Claim Cards and Frozen Display Schemas (never claim uncomputed metrics like "
+        "1. NEVER fabricate or type ANY literal decimal simulation/empirical result (such as 0.196, 2.367, or 0.038) "
+        "in prose. Cite EVERY simulation cell metric, MCSE, pairwise difference, 2xMCSE threshold, and empirical "
+        "statistic using ONLY exact self-describing `\\val{key}` macros from the Verified Macro Table below "
+        "(`results.simulation_cells.<scenario>.<arm>.<metric>`, `results.named_contrasts.<scenario>.<armA>_vs_<armB>.<metric>.*`, "
+        "and `results.empirical_illustration.*`).\n"
+        "2. Enforce strict 2xMCSE discipline: compare `abs_diff` against `threshold_2mcse` from `results.named_contrasts` "
+        "and never declare a winner when `abs_diff <= threshold_2mcse`.\n"
+        "3. Use clean reader-facing scenario and estimator names in running prose (e.g., 'the Outcome-ICS Stress Scenario' "
+        "and 'Arm A (CR Linear Individual)'), NEVER raw snake_case pipeline identifiers like `stress_outcome_ics` or `arm_a_cr_linear_individual`.\n"
+        "4. Cite ONLY BibTeX keys from the allowed list via \\citep{key} or \\citet{key}.\n"
+        "5. Print the full 64-character SHA-256 protocol digest verbatim using \\texttt{\\scriptsize " + sha_brk + "}. "
+        "If executed replications (`\\val{results.replications_executed}`) differ from the frozen replication target "
+        "(`\\val{results.target_replications}`), explicitly state BOTH counts using those two `\\val{}` macros in plain English "
+        "(never print raw code tokens like exploratory_deviation = TRUE, simulation_cells, or results.json).\n"
+        "6. Obey every PROHIBITION in the Claim Cards and Frozen Display Schemas (never claim uncomputed metrics like "
         "Spearman rank correlation, never state all Table 1 columns carry MCSEs, and never claim an Oracle arm was "
         "excluded from Table 1 if Table 1 includes it).\n"
-        "6. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
+        "7. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
     )
     has_emp_displays = (
         (cdir / "tables" / "emp_tab2_illustration.tex").is_file()
@@ -1105,12 +1241,24 @@ def draft_and_compile_candidate_manuscript(
     if has_emp_displays:
         displays_line += ", Table~\\ref{tab:emp_tab2_illustration}, Figure~\\ref{fig:emp_fig2_illustration}"
 
+    ademp_ctx_json = json.dumps(protocol_dict.get("ademp") or protocol_dict, indent=2)
+    sim_cells_truth_summary = {
+        str(dgp_k): {
+            str(arm_k): (arm_v or {}).get("true_estimand")
+            for arm_k, arm_v in (arm_dict or {}).items()
+            if isinstance(arm_v, Mapping)
+        }
+        for dgp_k, arm_dict in (results_obj.get("simulation_cells") or {}).items()
+        if isinstance(arm_dict, Mapping)
+    }
     shared_ctx = (
         f"TITLE: {protocol_dict['title']}\n"
         f"TARGET JOURNAL VENUE: {venue_label}\n"
         f"FROZEN PROTOCOL SHA-256: \\texttt{{\\scriptsize {sha_brk}}}\n"
         f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
         f"DISPLAYS: {displays_line}\n\n"
+        f"## FROZEN ADEMP PROTOCOL SPECIFICATION (EXACT ESTIMANDS, DGP & ARM DEFINITIONS)\n{ademp_ctx_json}\n\n"
+        f"## EXECUTED ARMS & PER-CELL TRUE ESTIMANDS IN results.json\n{json.dumps(sim_cells_truth_summary, indent=2)}\n\n"
         + (f"{venue_block}\n\n" if venue_block else "")
         + f"{display_overview}\n\n"
         f"{ledger_overview}\n\n"
@@ -1296,7 +1444,7 @@ def draft_and_compile_candidate_manuscript(
             r"\hypersetup{hidelinks}",
             r"\input{numbers.tex}",
             f"\\title{{{title_esc}}}",
-            r"\author{QMARS V8 Automated Quantitative Methodology Pipeline}",
+            r"\author{Anonymous Authors}",
             f"\\date{{Target Venue: {venue_esc} \\quad|\\quad Frozen ADEMP Digest: \\texttt{{{proto_sha[:16]}}}}}",
             r"\begin{document}",
             r"\maketitle",
@@ -1391,8 +1539,10 @@ def audit_candidate_pdf(
     candidate_dir: str | Path,
     router: Phase2LLMRouter,
     certify_sonnet: bool = False,
+    run_methods_gate: bool = True,
+    findings_memory_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Run independent post-hoc PDF falsifier (DeepSeek Flash primary, optional Sonnet final cert)."""
+    """Run post-hoc PDF falsifier, calibrated 7-D Methods Review Gate, and fail-closed KG v2 admission."""
     cdir = Path(candidate_dir)
     pdf_path = cdir / "paper.pdf"
     if not pdf_path.is_file():
@@ -1457,12 +1607,33 @@ def audit_candidate_pdf(
             "stderr": an_proc.stderr[-600:],
         }
 
+    gate_res: MethodsReviewResult | None = None
+    if run_methods_gate:
+        gate_res = score_methodological_study(
+            cdir,
+            router=router,
+            certify_sonnet=certify_sonnet,
+        )
+
+    kg_admitted: bool | None = None
+    kg_reasons: list[str] = []
+    if findings_memory_path is not None:
+        kg_admitted, kg_reasons, _ = admit_methodological_finding(
+            findings_memory_path,
+            cdir,
+        )
+
     return {
         "deepseek_clean": bool(ds_report.get("clean")),
         "deepseek_errors": ds_report.get("n_errors"),
         "deepseek_warnings": ds_report.get("n_warnings"),
         "sonnet_certified": bool(sonnet_report.get("clean")) if sonnet_report is not None else None,
         "sonnet_errors": sonnet_report.get("n_errors") if sonnet_report is not None else None,
+        "methods_gate_passed": gate_res.passed if gate_res is not None else None,
+        "methods_gate_median": gate_res.overall_median if gate_res is not None else None,
+        "methods_gate_failed_dimensions": list(gate_res.failed_dimensions) if gate_res is not None else [],
+        "kg_admitted": kg_admitted,
+        "kg_rejection_reasons": kg_reasons,
     }
 
 
@@ -1562,19 +1733,32 @@ def run_downstream_for_confirmed(
             )
 
         if "audit" in stages:
-            print(f"[Phase 2] Candidate {cid}: Stage 4/4 audit (post-hoc PDF falsifier)...", flush=True)
+            print(f"[Phase 2] Candidate {cid}: Stage 4/4 audit (post-hoc PDF falsifier + 7-D Methods Gate + KG v2)...", flush=True)
+            env_kg = get_env("QMARS_FINDINGS_MEMORY")
+            if env_kg:
+                eff_kg_path: Path = Path(env_kg)
+            elif dry_run_reps is None:
+                eff_kg_path = REPO_ROOT / "findings_memory" / "memory.yaml"
+            else:
+                eff_kg_path = out / "findings_memory.yaml"
             au = audit_candidate_pdf(
                 candidate_dir=cdir,
                 router=router,
                 certify_sonnet=certify_sonnet,
+                findings_memory_path=eff_kg_path,
             )
             c_stages["audited"] = bool(au["deepseek_clean"])
+            c_stages["methods_gate_passed"] = au.get("methods_gate_passed")
+            c_stages["methods_gate_median"] = au.get("methods_gate_median")
+            c_stages["kg_admitted"] = au.get("kg_admitted")
             c_out["audit"] = au
             router.budget.save(out / "budget_ledger.json")
             save_session_state(out, state)
             print(
                 f"[Phase 2] Candidate {cid}: audit DONE | deepseek_clean={au['deepseek_clean']} "
-                f"(errors={au['deepseek_errors']}) | sonnet_certified={au['sonnet_certified']}",
+                f"(errors={au['deepseek_errors']}) | methods_gate={au['methods_gate_passed']} "
+                f"(median={au['methods_gate_median']}) | kg_admitted={au['kg_admitted']} | "
+                f"sonnet_certified={au['sonnet_certified']}",
                 flush=True,
             )
 

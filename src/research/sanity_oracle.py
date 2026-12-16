@@ -31,7 +31,7 @@ _BASELINE_DGP_HINT_RE = re.compile(
     r"(null|baseline|well_spec|mcar|iid|icc0|icc_0|homosked|equal_weight|linear_good|dgp1|s0)",
     re.IGNORECASE,
 )
-_ORACLE_ARM_RE = re.compile(r"(^oracle$|_oracle$|^arm_o_|^oracle_)", re.IGNORECASE)
+_ORACLE_ARM_RE = re.compile(r"(?:^|_)(?:oracle)(?:_|$)|^arm_o_", re.IGNORECASE)
 
 
 def is_oracle_arm(method_name: str) -> bool:
@@ -174,6 +174,26 @@ def evaluate_sanity_on_results(
                 )
 
     # Rule 2 & Rule 3: Convergence >= 0.80 and Model SE within 5x of Empirical SE in baseline cell
+    study_meta_blob = (
+        f"{results_small.get('title', '')} {results_small.get('estimand', '')} {base_id}"
+    ).lower()
+    is_prediction_interval_study = any(
+        kw in study_meta_blob
+        for kw in (
+            "conformal",
+            "prediction interval",
+            "prediction set",
+            "interval width",
+            "predictive coverage",
+        )
+    )
+    pos_base_mod_ses = [
+        float(r.get("model_se_mean", 0.0))
+        for r in base_arms.values()
+        if isinstance(r, Mapping) and r.get("model_se_mean") is not None and float(r.get("model_se_mean", 0.0)) > 0.0
+    ]
+    median_base_mod_se = float(np.median(pos_base_mod_ses)) if pos_base_mod_ses else 0.0
+
     for method, rec in base_arms.items():
         if not isinstance(rec, Mapping):
             continue
@@ -207,7 +227,13 @@ def evaluate_sanity_on_results(
                     )
                 )
             else:
-                ratio = max(mod_se / emp_se, emp_se / mod_se)
+                ref_se = (
+                    median_base_mod_se
+                    if (is_prediction_interval_study and median_base_mod_se > 0.0)
+                    else emp_se
+                )
+                ref_label = "median_interval_width" if (is_prediction_interval_study and median_base_mod_se > 0.0) else "empirical_se"
+                ratio = max(mod_se / ref_se, ref_se / mod_se)
                 if ratio > max_se_ratio:
                     violations.append(
                         SanityViolation(
@@ -215,11 +241,12 @@ def evaluate_sanity_on_results(
                             dgp_id=base_id,
                             method=str(method),
                             message=(
-                                f"Arm '{method}' has model_se_mean={mod_se:.5f} vs empirical_se={emp_se:.5f} "
+                                f"Arm '{method}' has model_se_mean={mod_se:.5f} vs {ref_label}={ref_se:.5f} "
                                 f"(mismatch factor {ratio:.2f}x > {max_se_ratio:.1f}x) in baseline cell '{base_id}'."
                             ),
                             remediation=(
                                 "Check variance / SE scaling (e.g., missing 1/sqrt(N), variance instead of SE, "
+                                "dividing cluster influence functions by N_tot instead of mean(N_j), "
                                 "or wrong cluster degrees-of-freedom correction)."
                             ),
                         )

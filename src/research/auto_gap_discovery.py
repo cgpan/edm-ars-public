@@ -28,6 +28,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
+from qmars.env import get_env
+from src.findings_memory import FindingsMemory, VerifiedStudyNode
 from src.research.gap_discovery import (
     GAP_TYPES,
     SIGNOFF_APPROVED,
@@ -422,17 +424,29 @@ def _ground_candidate_from_llm(
     )
 
 
+def _lexical_jaccard(a: str, b: str) -> float:
+    ta = {t for t in re.findall(r"[a-z0-9]+", (a or "").lower()) if len(t) > 2 and t not in _STOP_WORDS}
+    tb = {t for t in re.findall(r"[a-z0-9]+", (b or "").lower()) if len(t) > 2 and t not in _STOP_WORDS}
+    if not ta or not tb:
+        return 0.0
+    return len(ta & tb) / float(len(ta | tb))
+
+
 def _critique_and_rank_candidates(
     researcher_prompt: str,
     candidates: list[GapCandidate],
     router: Phase2LLMRouter,
+    *,
+    prior_kg_studies: Sequence[VerifiedStudyNode] = (),
+    kg_prompt_block: str = "",
 ) -> list[GapCandidate]:
-    """Cross-family critic (Claude Haiku 5.5) scores novelty, feasibility, rigor & warnings."""
+    """Cross-family critic (Claude Haiku 5.5) scores novelty, feasibility, rigor & KG overlap."""
     sys_p = (
         "You are an adversarial quantitative methodology editor reviewing AI-proposed Phase 2 "
         "methodological research gap candidates before human confirmation.\n"
         "Critically evaluate each candidate for:\n"
-        "1. Novelty (1-10): Is there a genuine unresolved gap beyond the cited nearest neighbours?\n"
+        "1. Novelty (1-10): Is there a genuine unresolved gap beyond the cited nearest neighbours "
+        "AND beyond any prior verified QMARS studies in Scientific KG v2?\n"
         "2. Feasibility (1-10): Can a local CPU Monte Carlo simulation + real dataset illustration "
         "execute cleanly in <= 15 minutes with zero strawman arms?\n"
         "3. Methodological Rigor (1-10): Are estimands, competing arms, non-win regimes, and kill "
@@ -453,7 +467,8 @@ def _critique_and_rank_candidates(
     ]
     usr_p = (
         f"RESEARCHER PROMPT:\n{researcher_prompt}\n\n"
-        f"CANDIDATE GAP MEMOS TO CRITIQUE:\n{json.dumps(payload, indent=2)}\n"
+        + (f"{kg_prompt_block}\n\n" if kg_prompt_block else "")
+        + f"CANDIDATE GAP MEMOS TO CRITIQUE:\n{json.dumps(payload, indent=2)}\n"
     )
     eval_by_id: dict[int, Mapping[str, Any]] = {}
     try:
@@ -471,7 +486,24 @@ def _critique_and_rank_candidates(
         feas = float(ev.get("feasibility_score") or 7.5)
         rig = float(ev.get("rigor_score") or 7.5)
         ov = round(0.40 * nov + 0.30 * feas + 0.30 * rig, 2)
-        warns = tuple(str(w).strip() for w in (ev.get("critic_warnings") or []) if str(w).strip())
+        warns_list = [str(w).strip() for w in (ev.get("critic_warnings") or []) if str(w).strip()]
+        # Deterministic Scientific KG v2 overlap check: penalize & flag near-duplicates of prior studies
+        cand_blob = f"{c.short_title} {c.gap_memo.estimand} {c.gap_memo.candidate_contribution}"
+        for kg_node in prior_kg_studies:
+            mm = kg_node.methodological_metadata or {}
+            kg_blob = f"{mm.get('title', kg_node.study_id)} {kg_node.estimand} {kg_node.research_question}"
+            sim = _lexical_jaccard(cand_blob, kg_blob)
+            same_ds = (c.recommended_dataset.lower() == str(mm.get("dataset_illustrated") or kg_node.dataset).lower())
+            if c.slug == kg_node.study_id or (sim >= 0.50 and same_ds) or sim >= 0.65:
+                nov = min(nov, 2.5)
+                ov = round(0.40 * nov + 0.30 * feas + 0.30 * rig, 2)
+                warns_list.insert(
+                    0,
+                    f"SCIENTIFIC_KG_DUPLICATE_WARNING: Overlaps prior verified QMARS study '{kg_node.study_id}' "
+                    f"(lexical similarity={sim:.2f}, dataset={kg_node.dataset}); prefer novel follow-up candidates.",
+                )
+                break
+        warns = tuple(warns_list)
         summary = str(ev.get("critic_summary") or "Candidate passed structural gap validation.").strip()
         scored.append(
             GapCandidate(
@@ -638,6 +670,7 @@ def discover_methodological_gaps(
     include_openalex: bool = False,
     domain: str = "general",
     venue: str | None = None,
+    findings_memory_path: str | Path | None = None,
 ) -> GapDiscoverySession:
     """Phase A: Prompt -> Multi-source live scan -> Dataset catalog -> Ranked pending GapMemos."""
     prompt = (researcher_prompt or "").strip()
@@ -692,6 +725,16 @@ def discover_methodological_gaps(
     ]
     ds_digest = [d.to_dict() for d in local_datasets]
 
+    # 3b. Load Scientific KG v2 Methodological Memory to prevent duplicate study proposals
+    eff_kg_path = (
+        Path(findings_memory_path)
+        if findings_memory_path is not None
+        else Path(get_env("QMARS_FINDINGS_MEMORY") or (Path(repo_root) / "findings_memory" / "memory.yaml"))
+    )
+    kg_mem = FindingsMemory.load(str(eff_kg_path)) if eff_kg_path.is_file() else FindingsMemory(str(eff_kg_path))
+    prior_meth_nodes = kg_mem.get_methodological_studies()
+    kg_prompt_block = kg_mem.format_methodological_memory_for_discovery()
+
     # 4. Synthesize K distinct, publication-grade GapCandidates strictly grounded in P1..PN
     domain_desc = DOMAIN_FRAMING[norm_domain]
     venue_hint = (
@@ -732,7 +775,8 @@ def discover_methodological_gaps(
         f"DOMAIN: {norm_domain}\n"
         + (f"TARGET VENUE: {venue_profile.full_name} ({venue_profile.name})\n" if venue_profile else "")
         + f"RESEARCHER PROMPT:\n{prompt}\n\n"
-        f"RETRIEVED VERIFIED PAPERS ({len(lit_digest)} papers):\n{json.dumps(lit_digest, indent=2)}\n\n"
+        + (f"{kg_prompt_block}\n\n" if kg_prompt_block else "")
+        + f"RETRIEVED VERIFIED PAPERS ({len(lit_digest)} papers):\n{json.dumps(lit_digest, indent=2)}\n\n"
         f"AVAILABLE LOCAL DATASETS ({len(ds_digest)} datasets):\n{json.dumps(ds_digest, indent=2)}\n"
     )
     parsed_synth, _synth_res = router.call_json("gap_synthesizer", sys_synth, usr_synth)
@@ -754,8 +798,14 @@ def discover_methodological_gaps(
         for idx, rc in enumerate(raw_cands[:n_candidates], 1)
     ]
 
-    # 5. Cross-family critique & ranking (Claude Haiku 5.5)
-    ranked_candidates = _critique_and_rank_candidates(prompt, grounded, router)
+    # 5. Cross-family critique & ranking (Claude Haiku 5.5) + Scientific KG v2 deduplication
+    ranked_candidates = _critique_and_rank_candidates(
+        prompt,
+        grounded,
+        router,
+        prior_kg_studies=prior_meth_nodes,
+        kg_prompt_block=kg_prompt_block,
+    )
 
     # 6. Persist all Phase A artifacts cleanly (with status=awaiting_human_confirmation)
     router.budget.save(out / "budget_ledger.json")

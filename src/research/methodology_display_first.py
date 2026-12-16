@@ -46,7 +46,7 @@ from src.pdf_falsifier_repair import (
     run_pdf_falsifier_repair_loop,
 )
 from src.release import decide_release, release_invariant_violations
-from src.research.llm_router import Phase2LLMRouter
+from src.research.llm_router import Phase2LLMRouter, StageRoute
 from src.research.methodology_claims import audit_methodology_prose_deterministically
 
 CANONICAL_METHODOLOGY_WORKS: tuple[dict[str, Any], ...] = (
@@ -237,6 +237,7 @@ def _call_multimodal_vision_audit(
                 ],
                 max_tokens=1024,
                 temperature=0.0,
+                extra_body={"thinking": {"type": "disabled"}},
                 timeout=90.0,
             )
             txt = (resp.choices[0].message.content or "{}").strip()
@@ -485,7 +486,12 @@ def run_methodology_display_first(
 def write_verified_literature_context(candidate_dir: str | Path) -> list[dict[str, Any]]:
     """Build `literature_context.json` mapping every BibTeX key in `references.bib` to its real abstract."""
     cdir = Path(candidate_dir)
-    records: list[dict[str, Any]] = [dict(w) for w in CANONICAL_METHODOLOGY_WORKS]
+    records: list[dict[str, Any]] = []
+    for w in CANONICAL_METHODOLOGY_WORKS:
+        rec_w = dict(w)
+        rec_w["id"] = str(w["bib_key"])
+        rec_w["paperId"] = str(w["bib_key"])
+        records.append(rec_w)
     used_keys = {str(w["bib_key"]) for w in records}
 
     meta_p = cdir / "verified_neighbours_metadata.json"
@@ -508,6 +514,8 @@ def write_verified_literature_context(candidate_dir: str | Path) -> list[dict[st
                 abstract = f"Methodological study: {rec.get('title', '')} ({rec.get('venue', '')}, {yr})."
             records.append(
                 {
+                    "id": bkey,
+                    "paperId": bkey,
                     "bib_key": bkey,
                     "key": bkey,
                     "citation_key": bkey,
@@ -656,10 +664,25 @@ def run_methodology_step_d3_and_release(
             results_obj=results_obj,
             spec_obj=spec_obj,
         )
+        base_d3_route = router.resolve_route("pdf_falsifier_loop")
+        audit_route = StageRoute(
+            stage="pdf_falsifier_loop",
+            provider=base_d3_route.provider,
+            model=base_d3_route.model,
+            max_tokens=65536 if base_d3_route.provider == "deepseek" else max(base_d3_route.max_tokens, 8192),
+            temperature=0.0,
+            effort=base_d3_route.effort,
+            thinking_enabled=(base_d3_route.provider == "deepseek"),
+        )
         res = router.call(
             "pdf_falsifier_loop",
-            "You are an independent scientific PDF falsifier. Return ONLY valid JSON {\"findings\": [...]}.",
+            (
+                "You are an independent scientific PDF falsifier. Keep internal reasoning concise and "
+                "emit ONLY valid compact JSON {\"findings\": [...]} with AT MOST 8 distinct objective error "
+                "findings (each why <= 35 words; NEVER repeat or paraphrase the same quote/finding)."
+            ),
             prompt,
+            route_override=audit_route,
         )
         llm_findings, p_status = parse_audit_findings(res.text)
         merged: list[dict[str, Any]] = list(det_findings)
@@ -688,16 +711,45 @@ def run_methodology_step_d3_and_release(
         )
         return json.dumps({"findings": merged}), res.finish_reason, usage
 
+    numbers_tex_p = cdir / "numbers.tex"
+    valid_val_keys: set[str] = (
+        set(re.findall(r"\\defineval\{([^{}]+)\}", numbers_tex_p.read_text(encoding="utf-8")))
+        if numbers_tex_p.is_file()
+        else set()
+    )
+
     def _repair_adapter(prompt: str) -> tuple[str, TokenUsage]:
-        res = router.call(
-            "pdf_falsifier_loop",
-            (
-                "You are a precise scientific editor repairing factual contradictions in LaTeX prose. "
-                "Follow every token-lock rule strictly, never emit raw JSON/code variable names like "
-                "exploratory_deviation or simulation_cells, and return ONLY the revised LaTeX span."
-            ),
-            prompt,
+        sys_rep = (
+            "You are a precise scientific editor repairing factual contradictions in LaTeX prose. "
+            "Follow every token-lock rule strictly: preserve existing ⟦N⟧ placeholders verbatim, "
+            "NEVER invent or guess any new \\val{...} macro key and NEVER type bare digits, "
+            "never emit raw JSON/code variable names like exploratory_deviation or simulation_cells, "
+            "and return ONLY the revised LaTeX span."
         )
+        res = router.call("pdf_falsifier_loop", sys_rep, prompt)
+        bad_vals = [k for k in re.findall(r"\\val\{([^{}]+)\}", res.text) if valid_val_keys and k not in valid_val_keys]
+        if bad_vals:
+            res2 = router.call(
+                "pdf_falsifier_loop",
+                sys_rep,
+                prompt
+                + f"\n\nCRITICAL: Your previous draft invented non-existent \\val{{}} key(s) {bad_vals} "
+                "which crash LaTeX compilation! Rewrite the span qualitatively WITHOUT adding ANY new \\val{...} macro.",
+            )
+            bad_vals2 = [k for k in re.findall(r"\\val\{([^{}]+)\}", res2.text) if valid_val_keys and k not in valid_val_keys]
+            if not bad_vals2:
+                res = res2
+            else:
+                # Return empty string so repair_span_with_locks cleanly skips ONLY this 1 span instead of poisoning batch compile!
+                usage_skip = TokenUsage(
+                    agent="pdf_falsifier_repair",
+                    model=res2.model,
+                    provider=res2.provider,
+                    prompt_tokens=res.prompt_tokens + res2.prompt_tokens,
+                    completion_tokens=res.completion_tokens + res2.completion_tokens,
+                    cached_prompt_tokens=res.cached_tokens + res2.cached_tokens,
+                )
+                return "", usage_skip
         usage = TokenUsage(
             agent="pdf_falsifier_repair",
             model=res.model,
@@ -716,7 +768,7 @@ def run_methodology_step_d3_and_release(
                 "provider": router.resolve_route("pdf_falsifier_loop").provider,
                 "model": router.resolve_route("pdf_falsifier_loop").model,
                 "max_passes": max_passes,
-                "max_findings_per_pass": 6,
+                "max_findings_per_pass": 10,
             },
         }
     }

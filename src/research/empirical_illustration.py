@@ -75,7 +75,7 @@ _FORBIDDEN_CODE_TOKENS: tuple[str, ...] = (
 )
 
 _CLUSTER_HINT_RE = re.compile(
-    r"(school|sch_id|idschool|cluster|cntry|cnt|country|site|clinic|subject|person|pid|id_subj|class|clid)",
+    r"(^sch$|schid|school|sch_id|idschool|cluster|cntry|cnt|country|site|clinic|subject|person|pid|id_subj|class|clid)",
     re.IGNORECASE,
 )
 _WEIGHT_HINT_RE = re.compile(
@@ -105,6 +105,29 @@ _KNOWN_DATASET_RELPATHS: dict[str, tuple[str, ...]] = {
 
 def _safe_id(token: str) -> str:
     return re.sub(r"[^A-Za-z0-9_]+", "_", str(token or "").strip()).strip("_") or "arm"
+
+
+_ACRONYM_TOKENS = frozenset(
+    {"cr", "cr1", "cr2", "cr3", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "mar", "mnar", "mcar", "ics", "iid", "scp", "hcp", "se", "rct", "ema"}
+)
+
+
+def _humanize_arm_label(raw: str) -> str:
+    parts = [p for p in re.split(r"[_\s]+", str(raw or "").strip()) if p]
+    if not parts:
+        return "Estimator"
+    out: list[str] = []
+    for p in parts:
+        low = p.lower()
+        if low in _ACRONYM_TOKENS:
+            out.append(low.upper())
+        elif len(p) == 1 and p.isalpha():
+            out.append(p.upper())
+        elif p.isupper() and len(p) <= 6:
+            out.append(p)
+        else:
+            out.append(p[0].upper() + p[1:])
+    return " ".join(out)
 
 
 @dataclass(frozen=True)
@@ -381,7 +404,14 @@ def run_deterministic_empirical_comparison(
     # Replace standard negative NCES/survey sentinel codes with NaN on numeric columns
     num_cols: list[str] = []
     work = pd.DataFrame(index=df_raw.index)
-    exclude_patterns = re.compile(r"(^id|stu_id|sch_id|idschool|weight|wgt|fstuwt|brr|repwt)", re.IGNORECASE)
+    exclude_patterns = re.compile(
+        r"(^id$|_id$|stu_id|sch_id|idschool|source_row_name|^unnamed|row_name|row_id|rownum|^index$|weight|wgt|fstuwt|brr|repwt)",
+        re.IGNORECASE,
+    )
+    cat_focal_re = re.compile(
+        r"(^cltype$|^star|treat|arm|interv|cond|group|sex|gender|female|^sx$)",
+        re.IGNORECASE,
+    )
 
     cluster_col = next((c for c in profile.cluster_candidates if c in df_raw.columns), None)
     weight_col = next((c for c in profile.weight_candidates if c in df_raw.columns), None)
@@ -390,17 +420,29 @@ def run_deterministic_empirical_comparison(
         if col in (cluster_col, weight_col) or exclude_patterns.search(str(col)):
             continue
         ser = pd.to_numeric(df_raw[col], errors="coerce")
-        # Treat negative integer survey missing codes (-9..-1) as missing when >=85% of finite values are >= 0
         fin = ser.dropna()
+        if len(fin) < 30 and cat_focal_re.search(str(col)):
+            # Encode clean 2..5-category string treatment/group column (e.g. Project STAR cltype='small' vs 'reg')
+            s_str = df_raw[col].dropna().astype(str).str.strip()
+            vc = s_str.value_counts()
+            if 2 <= len(vc) <= 5 and len(s_str) >= max(40, int(0.25 * len(df_raw))):
+                pos_val = next((k for k in vc.index if "small" in k.lower() or "treat" in k.lower()), vc.index[0])
+                enc = df_raw[col].where(df_raw[col].notna()).map(
+                    lambda v: np.nan if pd.isna(v) else (1.0 if str(v).strip() == pos_val else 0.0)
+                )
+                work[str(col)] = pd.to_numeric(enc, errors="coerce")
+                num_cols.append(str(col))
+                continue
         if len(fin) < 30:
             continue
+        # Treat negative integer survey missing codes (-9..-1) as missing when >=85% of finite values are >= 0
         if float((fin >= 0).mean()) >= 0.85:
             ser = ser.mask(ser.isin([-9, -8, -7, -6, -5, -4, -3, -2, -1]))
         fin2 = ser.dropna()
         if len(fin2) >= max(40, int(0.25 * len(df_raw))) and int(fin2.nunique()) >= 2:
             work[str(col)] = ser
             num_cols.append(str(col))
-        if len(num_cols) >= 12:
+        if len(num_cols) >= 14:
             break
 
     if len(num_cols) < 2:
@@ -412,7 +454,7 @@ def run_deterministic_empirical_comparison(
         re.IGNORECASE,
     )
     focal_hint_re = re.compile(
-        r"(treat|arm|interv|cond|group|sex|gender|female|ses|educ|cntry|^t$)",
+        r"(cltype|star|treat|arm|interv|cond|group|sex|gender|female|^sx$|ses|educ|cntry|^t$)",
         re.IGNORECASE,
     )
     prior_prefix_re = re.compile(r"^(prior_|pre_|base_|lag_)", re.IGNORECASE)
@@ -625,6 +667,7 @@ def run_deterministic_empirical_comparison(
         "weight_column": weight_col or "none",
         "weight_spec": weight_spec,
         "outcome_variable": outcome_col,
+        "outcome_scale": "standardized_z_score",
         "focal_contrast_variable": focal_col,
         "n_covariates": len(cov_cols),
         "causal_or_descriptive_scope": scope,
@@ -635,7 +678,8 @@ def run_deterministic_empirical_comparison(
         "pairwise_divergences": pairwise_div,
         "max_arm_divergence": round(max_div, 6),
         "max_se_ratio": round(max_se_ratio, 4),
-        "runtime_sec": round(time.time() - t_start, 3),
+        "total_arm_runtime_ms": round(sum(float(r["runtime_ms"]) for r in arm_estimates.values()), 3),
+        "runtime_sec": round(sum(float(r["runtime_ms"]) for r in arm_estimates.values()) / 1000.0, 4),
     }
 
 
@@ -651,9 +695,7 @@ def build_empirical_displays(
     figures_dir.mkdir(parents=True, exist_ok=True)
 
     ds_name = str(empirical_result.get("dataset_full_name") or empirical_result.get("dataset_id") or "Real Data")
-    ds_esc = ds_name.replace("_", r"\_").replace("&", r"\&").replace("%", r"\%")
-    out_var = str(empirical_result.get("outcome_variable") or "Y").replace("_", r"\_")
-    foc_var = str(empirical_result.get("focal_contrast_variable") or "T").replace("_", r"\_")
+    ds_esc = ds_name.replace("_", " ").replace("&", r"\&").replace("%", r"\%")
     scope_txt = (
         "randomized experimental contrast"
         if empirical_result.get("causal_or_descriptive_scope") == "experimental_rct_contrast"
@@ -680,7 +722,7 @@ def build_empirical_displays(
     ]
     for ak in arm_keys:
         rec = arms_map[ak]
-        lbl = str(rec.get("arm_label") or ak).replace("_", r"\_")
+        lbl = _humanize_arm_label(str(rec.get("arm_label") or ak)).replace("&", r"\&").replace("%", r"\%")
         p = f"results.empirical_illustration.arms.{ak}"
         t2.append(
             f"{lbl} & \\val{{{p}.estimate}} & \\val{{{p}.se}} & "
@@ -693,11 +735,7 @@ def build_empirical_displays(
         (
             r"\begin{flushleft}\scriptsize \textit{Note.} Frozen ADEMP protocol digest \texttt{"
             + protocol_sha256[:16]
-            + r"}. Standardized outcome \texttt{"
-            + out_var
-            + r"} contrasted across \texttt{"
-            + foc_var
-            + r"}; scope: "
+            + r"}. Standardized empirical outcome contrast across competing non-Oracle estimators; scope: "
             + scope_txt
             + r". Maximum pairwise point-estimate divergence = \val{results.empirical_illustration.max_arm_divergence}."
             r"\end{flushleft}"
@@ -719,7 +757,7 @@ def build_empirical_displays(
             "grid.linestyle": ":",
         }
     )
-    labels = [str(arms_map[k].get("arm_label") or k).replace("_", " ") for k in arm_keys]
+    labels = [_humanize_arm_label(str(arms_map[k].get("arm_label") or k)) for k in arm_keys]
     ests = [float(arms_map[k]["estimate"]) for k in arm_keys]
     ses = [float(arms_map[k]["se"]) for k in arm_keys]
     ci_los = [float(arms_map[k]["ci_low"]) for k in arm_keys]

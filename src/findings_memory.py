@@ -206,12 +206,13 @@ class VerifiedStudyNode:
     unresolved_threats: list[str] = field(default_factory=list)
     phase2_gap_links: list[str] = field(default_factory=list)
     research_question: str = ""
+    methodological_metadata: dict[str, Any] = field(default_factory=dict)
     released: bool = True
     falsifier_clean: bool = True
     timestamp: str = ""
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out = {
             "study_id": self.study_id,
             "dataset": self.dataset,
             "track": self.track,
@@ -229,6 +230,9 @@ class VerifiedStudyNode:
             "falsifier_clean": bool(self.falsifier_clean),
             "timestamp": self.timestamp,
         }
+        if self.methodological_metadata:
+            out["methodological_metadata"] = dict(self.methodological_metadata)
+        return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> VerifiedStudyNode:
@@ -250,6 +254,7 @@ class VerifiedStudyNode:
             unresolved_threats=[str(t) for t in (data.get("unresolved_threats") or []) if str(t).strip()],
             phase2_gap_links=[str(g) for g in (data.get("phase2_gap_links") or []) if str(g).strip()],
             research_question=str(data.get("research_question") or ""),
+            methodological_metadata=dict(data.get("methodological_metadata") or {}),
             released=bool(data.get("released", False)),
             falsifier_clean=bool(data.get("falsifier_clean", False)),
             timestamp=str(data.get("timestamp") or ""),
@@ -813,6 +818,36 @@ class FindingsMemory:
         """Return curated list of open questions from prior runs."""
         return list(self.knowledge_graph.open_questions)
 
+    def get_methodological_studies(self) -> list[VerifiedStudyNode]:
+        """Return all verified methodological / Phase 2 simulation nodes in Scientific KG v2."""
+        return [
+            n
+            for n in self.verified_studies
+            if n.track.lower() in ("methodology", "phase2_simulation", "simulation")
+            or bool(n.methodological_metadata)
+        ]
+
+    def format_methodological_memory_for_discovery(self) -> str:
+        """Render prior verified methodological studies for gap discovery deduplication & extensions."""
+        mnodes = self.get_methodological_studies()
+        if not mnodes:
+            return ""
+        lines = [
+            "## PRIOR VERIFIED QMARS METHODOLOGICAL STUDIES IN SCIENTIFIC KG V2 (DO NOT DUPLICATE; PROPOSE GENUINE EXTENSIONS)"
+        ]
+        for node in mnodes[-12:]:
+            mm = node.methodological_metadata or {}
+            arms = ", ".join(str(a) for a in (mm.get("competing_arms") or [])[:6])
+            ds = mm.get("dataset_illustrated") or node.dataset
+            win = mm.get("winning_regime") or "regime-dependent"
+            non_win = mm.get("non_win_regime") or "baseline validity tie"
+            sha = str(mm.get("protocol_sha256") or "")[:16]
+            lines.append(
+                f"- **{node.study_id}** (`gap_type={mm.get('gap_type', node.task_type)}`, `dataset={ds}`, `sha256={sha}`): "
+                f"Estimand: {node.estimand} | Arms: [{arms}] | Winning regime: {win} | Non-win boundary: {non_win}"
+            )
+        return "\n".join(lines)
+
     # ------------------------------------------------------------------
     # Summary for LLM injection
     # ------------------------------------------------------------------
@@ -944,3 +979,196 @@ class FindingsMemory:
 
         lines.extend(self._format_verified_studies_block(dataset_name=None))
         return "\n".join(lines)
+
+    @classmethod
+    def admit_methodological_finding(
+        cls,
+        path: str | os.PathLike[str],
+        candidate_dir: str | os.PathLike[str],
+        *,
+        study_id: str | None = None,
+        falsifier_errors_override: int | None = None,
+    ) -> tuple[bool, list[str], FindingsMemory]:
+        """Fail-closed Scientific KG v2 admission for QMARS methodological studies.
+
+        Requires ALL THREE invariants:
+          1. `released == True` in `run_status.json`
+          2. `verify_frozen == True` (canonical SHA-256 of `frozen_protocol.json` matches
+             both its recorded `protocol_sha256` AND `results.json['protocol_sha256']`)
+          3. `falsifier_errors == 0` across post-hoc / Step (d3) falsifier audit reports.
+        """
+        return admit_methodological_finding(
+            path,
+            candidate_dir,
+            study_id=study_id,
+            falsifier_errors_override=falsifier_errors_override,
+        )
+
+
+def admit_methodological_finding(
+    memory_path: str | os.PathLike[str],
+    candidate_dir: str | os.PathLike[str],
+    *,
+    study_id: str | None = None,
+    falsifier_errors_override: int | None = None,
+) -> tuple[bool, list[str], FindingsMemory]:
+    """Fail-closed Scientific KG v2 admission for QMARS methodological studies."""
+    from src.research.protocol import protocol_from_dict, verify_frozen
+
+    mem_p = str(memory_path)
+    cdir = Path(candidate_dir)
+    reasons: list[str] = []
+
+    run_status = _read_json_safe(cdir / "run_status.json")
+    if not isinstance(run_status, Mapping) or run_status.get("released") is not True:
+        reasons.append(
+            f"Study not released (released={run_status.get('released') if isinstance(run_status, Mapping) else None!r})."
+        )
+
+    frozen_rec = _read_json_safe(cdir / "frozen_protocol.json")
+    results_obj = _read_json_safe(cdir / "results.json") or {}
+    spec_obj = _read_json_safe(cdir / "research_spec.json") or {}
+    proto_sha = ""
+    proto = None
+
+    if not isinstance(frozen_rec, Mapping) or not frozen_rec.get("protocol"):
+        reasons.append("Missing frozen_protocol.json.")
+    else:
+        proto_sha = str(frozen_rec.get("protocol_sha256") or "").strip()
+        try:
+            proto = protocol_from_dict(frozen_rec["protocol"])
+            if not proto_sha or not verify_frozen(proto, proto_sha):
+                reasons.append("verify_frozen FAILED on frozen_protocol.json (SHA-256 mismatch).")
+        except Exception as exc:  # noqa: BLE001
+            reasons.append(f"Invalid frozen_protocol.json: {exc}")
+
+        res_sha = str(results_obj.get("protocol_sha256") or "").strip()
+        if proto_sha and res_sha != proto_sha:
+            reasons.append(
+                f"results.json protocol_sha256 ({res_sha[:12]}) != frozen_protocol ({proto_sha[:12]})."
+            )
+
+    # Check falsifier_errors == 0
+    if falsifier_errors_override is not None:
+        if int(falsifier_errors_override) != 0:
+            reasons.append(f"falsifier_errors={falsifier_errors_override} (must be 0).")
+    else:
+        checked_any_falsifier = False
+        for fname in (
+            "v7_posthoc_falsifier_anthropic.json",
+            "v7_posthoc_falsifier_deepseek.json",
+            "v7_posthoc_falsifier.json",
+        ):
+            rep = _read_json_safe(cdir / fname)
+            if isinstance(rep, Mapping):
+                checked_any_falsifier = True
+                n_err = int(rep.get("n_errors") if rep.get("n_errors") is not None else -1)
+                if not rep.get("clean") or n_err != 0:
+                    reasons.append(f"{fname} not clean (n_errors={n_err}).")
+        if not checked_any_falsifier:
+            d3_rep = _read_json_safe(cdir / "pdf_falsifier_repair.json")
+            if isinstance(d3_rep, Mapping) and d3_rep.get("ran"):
+                checked_any_falsifier = True
+                d3_err = d3_rep.get("final_errors_observed")
+                if d3_err is None or int(d3_err) != 0:
+                    reasons.append(f"pdf_falsifier_repair.json final_errors_observed={d3_err!r} (must be 0).")
+        if not checked_any_falsifier:
+            reasons.append("No post-hoc or Step (d3) PDF falsifier report found confirming 0 errors.")
+
+    if reasons:
+        return False, reasons, FindingsMemory.load(mem_p)
+
+    sid = str(study_id or cdir.name).strip()
+    gap_type = str((proto.gap_type if proto else None) or spec_obj.get("gap_type") or "neutral_comparison")
+    estimand = str(results_obj.get("estimand") or (proto.estimands if proto else "") or spec_obj.get("estimand") or "")
+    arms = list(results_obj.get("methods") or ((proto.extra or {}).get("arms") if proto else ()) or ())
+    dgp_labels = results_obj.get("dgp_labels") if isinstance(results_obj.get("dgp_labels"), Mapping) else {}
+    dgp_factors = list(dgp_labels.keys()) or list(((proto.extra or {}).get("dgp_cells") if proto else ()) or ())
+
+    emp = results_obj.get("empirical_illustration") if isinstance(results_obj.get("empirical_illustration"), Mapping) else {}
+    ds_illustrated = str(
+        emp.get("dataset_id")
+        or ((proto.extra or {}).get("recommended_dataset") if proto else "")
+        or spec_obj.get("dataset")
+        or "synthetic_ademp_simulation"
+    )
+
+    # Summarize winning & non-win regimes from pairwise_comparisons
+    pw = results_obj.get("pairwise_comparisons") if isinstance(results_obj.get("pairwise_comparisons"), list) else []
+    wins = [
+        f"{c.get('dgp_id')}:{c.get('winner')}"
+        for c in pw
+        if isinstance(c, Mapping) and c.get("metric") == "rmse" and c.get("exceeds_2mcse") is True
+    ]
+    ties = [
+        f"{c.get('dgp_id')}:{c.get('method_a')}~{c.get('method_b')}"
+        for c in pw
+        if isinstance(c, Mapping) and c.get("metric") == "rmse" and c.get("exceeds_2mcse") is False
+    ]
+    winning_regime = "; ".join(wins[:5]) if wins else "conditional separation across stress cells"
+    non_win_regime = (
+        "; ".join(ties[:5])
+        if ties
+        else "; ".join(str(s) for s in (spec_obj.get("confounding_or_bias_scenarios") or ())[:3])
+    )
+
+    gate_rep = _read_json_safe(cdir / "v8_methods_review_gate.json")
+    gate_med = (
+        float(gate_rep["overall_median"])
+        if isinstance(gate_rep, Mapping) and isinstance(gate_rep.get("overall_median"), (int, float))
+        else None
+    )
+
+    sim_sum = results_obj.get("simulation_summary") if isinstance(results_obj.get("simulation_summary"), Mapping) else {}
+    meth_meta: dict[str, Any] = {
+        "study_id": sid,
+        "title": str((proto.title if proto else None) or spec_obj.get("title") or sid),
+        "gap_type": gap_type,
+        "estimand": estimand,
+        "competing_arms": arms,
+        "dgp_factors": dgp_factors,
+        "winning_regime": winning_regime,
+        "non_win_regime": non_win_regime,
+        "dataset_illustrated": ds_illustrated,
+        "protocol_sha256": proto_sha,
+        "gap_memo_sha256": str(results_obj.get("gap_memo_sha256") or (proto.gap_memo_sha256 if proto else "")),
+        "methods_gate_median": gate_med,
+    }
+
+    node = VerifiedStudyNode(
+        study_id=sid,
+        dataset=ds_illustrated,
+        track="methodology",
+        task_type=gap_type,
+        estimand=estimand[:240],
+        population=", ".join(str(x) for x in dgp_factors[:6])[:200] or "ADEMP factorial grid",
+        primary_estimate={
+            "method": str(sim_sum.get("primary_method") or (arms[0] if arms else "")),
+            "metric": str(sim_sum.get("primary_measure") or "rmse"),
+            "value": sim_sum.get("primary_value"),
+            "mcse": sim_sum.get("primary_mcse"),
+            "n_replications": results_obj.get("replications_executed"),
+            "protocol_sha256": proto_sha,
+        },
+        lsar_median=gate_med,
+        phase2_gap_links=[meth_meta["gap_memo_sha256"]] if meth_meta["gap_memo_sha256"] else [],
+        research_question=str((proto.aims if proto else None) or spec_obj.get("research_question") or "")[:300],
+        methodological_metadata=meth_meta,
+        released=True,
+        falsifier_clean=True,
+        timestamp=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    )
+
+    parent = os.path.dirname(mem_p) if os.path.dirname(mem_p) else "."
+    os.makedirs(parent, exist_ok=True)
+    lock_path = mem_p + ".lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            loaded = FindingsMemory.load(mem_p)
+            ok = loaded.add_verified_study(node, released=True, falsifier_clean=True)
+            if ok:
+                loaded.save()
+            return ok, ([] if ok else ["Failed VerifiedStudyNode validation."]), loaded
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)

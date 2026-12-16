@@ -54,6 +54,7 @@ class StageRoute:
     max_tokens: int = 8192
     temperature: float | None = 0.2
     effort: str | None = None
+    thinking_enabled: bool = False
 
 
 @dataclass(frozen=True)
@@ -314,6 +315,7 @@ class Phase2LLMRouter:
         max_tokens = int(sc.get("max_tokens") or 8192)
         temp = sc.get("temperature", 0.2)
         effort = sc.get("effort")
+        thinking_enabled = bool(sc.get("thinking", False))
         if self.deepseek_only and provider == "anthropic":
             provider = "deepseek"
             model = "deepseek-flash"
@@ -327,6 +329,7 @@ class Phase2LLMRouter:
             max_tokens=max_tokens,
             temperature=float(temp) if temp is not None else None,
             effort=str(effort) if effort else None,
+            thinking_enabled=thinking_enabled,
         )
 
     def _can_use_anthropic(self) -> bool:
@@ -342,25 +345,30 @@ class Phase2LLMRouter:
 
         client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
         last_err: Exception | None = None
-        cur_max_tokens = max(route.max_tokens, 8192)
+        cur_max_tokens = max(route.max_tokens, 1024)
         for attempt in range(1, max_retries + 1):
             t0 = time.time()
             try:
                 chunks: list[str] = []
                 p_tok, c_tok, cached_tok = 0, 0, 0
                 finish_reason = "stop"
-                stream = client.chat.completions.create(
-                    model=route.model,
-                    messages=[
+                ds_kwargs: dict[str, Any] = {
+                    "model": route.model,
+                    "messages": [
                         {"role": "system", "content": system_prompt},
                         {"role": "user", "content": user_prompt},
                     ],
-                    max_tokens=cur_max_tokens,
-                    temperature=route.temperature if route.temperature is not None else 0.2,
-                    stream=True,
-                    stream_options={"include_usage": True},
-                    timeout=300.0,
-                )
+                    "max_tokens": cur_max_tokens,
+                    "stream": True,
+                    "stream_options": {"include_usage": True},
+                    "timeout": 300.0,
+                }
+                if route.thinking_enabled:
+                    ds_kwargs["max_tokens"] = max(cur_max_tokens, 32768)
+                else:
+                    ds_kwargs["temperature"] = route.temperature if route.temperature is not None else 0.2
+                    ds_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                stream = client.chat.completions.create(**ds_kwargs)
                 for ev in stream:
                     u = getattr(ev, "usage", None)
                     if u is not None:
