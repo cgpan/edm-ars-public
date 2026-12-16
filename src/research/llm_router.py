@@ -1,0 +1,552 @@
+"""Budget-aware multi-provider LLM router for the automated Phase 2 pipeline.
+
+Routes each Phase 2 stage across ``deepseek-flash`` and ``claude-haiku-5-5``
+(reserving ``claude-sonnet-5-5`` strictly for optional final certification),
+enforces fail-closed USD budget caps per provider, tracks every call to a
+persistent JSON ledger, and supports deterministic mock callables for 100%
+offline unit testing.
+
+Follows ``src/agents/base.py`` conventions:
+- Claude 4.7+ / 5.x models omit ``temperature`` and use ``output_config={"effort": ...}``.
+- DeepSeek Flash uses streaming with ``max_tokens >= 8192`` and exponential backoff.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Mapping
+
+import yaml
+
+DEFAULT_PROFILE_PATH = (
+    Path(__file__).resolve().parents[2] / "runs" / "v7_phase2_deepseek_haiku.yaml"
+)
+
+_CLAUDE_OMIT_TEMP_RE = re.compile(r"^claude-[a-z]+-(?:4-[789]|5)(?:$|[-.])", re.IGNORECASE)
+
+DEFAULT_PRICING: dict[str, dict[str, float]] = {
+    "deepseek-flash": {"input": 0.15, "cached_input": 0.015, "output": 0.60},
+    "claude-haiku-5-5": {"input": 0.10, "cached_input": 0.01, "cache_write": 0.125, "output": 0.50},
+    "claude-sonnet-5-5": {"input": 2.00, "cached_input": 0.10, "cache_write": 2.50, "output": 10.00},
+}
+
+
+class BudgetExceededError(RuntimeError):
+    """Raised before making an LLM call when a provider or total USD cap is reached."""
+
+
+@dataclass(frozen=True)
+class StageRoute:
+    stage: str
+    provider: str
+    model: str
+    max_tokens: int = 8192
+    temperature: float | None = 0.2
+    effort: str | None = None
+
+
+@dataclass(frozen=True)
+class LLMCallResult:
+    stage: str
+    provider: str
+    model: str
+    text: str
+    prompt_tokens: int
+    completion_tokens: int
+    cached_tokens: int = 0
+    cost_usd: float = 0.0
+    elapsed_sec: float = 0.0
+    finish_reason: str = "stop"
+
+    def to_record(self) -> dict[str, Any]:
+        return {
+            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "stage": self.stage,
+            "provider": self.provider,
+            "model": self.model,
+            "prompt_tokens": self.prompt_tokens,
+            "completion_tokens": self.completion_tokens,
+            "cached_tokens": self.cached_tokens,
+            "cost_usd": round(self.cost_usd, 6),
+            "elapsed_sec": round(self.elapsed_sec, 2),
+            "finish_reason": self.finish_reason,
+        }
+
+
+def estimate_cost_usd(
+    model: str,
+    prompt_tokens: int,
+    completion_tokens: int,
+    *,
+    cached_tokens: int = 0,
+    pricing_table: Mapping[str, Mapping[str, float]] | None = None,
+) -> float:
+    table = pricing_table or DEFAULT_PRICING
+    rates = table.get(model) or DEFAULT_PRICING.get(model) or {"input": 0.20, "output": 0.80}
+    uncached = max(0, int(prompt_tokens) - int(cached_tokens))
+    in_rate = float(rates.get("input", 0.20))
+    cached_rate = float(rates.get("cached_input", in_rate * 0.1))
+    out_rate = float(rates.get("output", 0.80))
+    return (
+        uncached * in_rate + int(cached_tokens) * cached_rate + int(completion_tokens) * out_rate
+    ) / 1_000_000.0
+
+
+def parse_json_payload(text: str) -> dict[str, Any]:
+    """Robustly extract a JSON object from an LLM response (handling fences and minor escapes)."""
+    raw = (text or "").strip()
+    if not raw:
+        raise ValueError("Empty LLM response where JSON was expected.")
+    candidates: list[str] = []
+    if "```" in raw:
+        for block in raw.split("```"):
+            b = block.strip()
+            if b.lower().startswith("json"):
+                b = b[4:].strip()
+            if b.startswith("{") and b.endswith("}"):
+                candidates.append(b)
+    s0, e0 = raw.find("{"), raw.rfind("}")
+    if s0 >= 0 and e0 > s0:
+        candidates.append(raw[s0 : e0 + 1])
+
+    last_err: Exception | None = None
+    for cand in candidates:
+        for variant in (
+            cand,
+            re.sub(r",(\s*[}\]])", r"\1", cand),
+            re.sub(r"[\x00-\x1f]+", " ", re.sub(r",(\s*[}\]])", r"\1", cand)),
+        ):
+            try:
+                obj = json.loads(variant)
+                if isinstance(obj, dict):
+                    return obj
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+        # Try escaping stray LaTeX backslashes not forming valid JSON escapes
+        try:
+            fixed_bs = re.sub(r'\\(?!["\\/bfnrtu])', r"\\\\", cand)
+            fixed_bs = re.sub(r"[\x00-\x1f]+", " ", re.sub(r",(\s*[}\]])", r"\1", fixed_bs))
+            obj = json.loads(fixed_bs)
+            if isinstance(obj, dict):
+                return obj
+        except Exception as exc:  # noqa: BLE001
+            last_err = exc
+    raise ValueError(f"Could not extract valid JSON object ({last_err}): {raw[:240]!r}")
+
+
+@dataclass
+class Phase2BudgetTracker:
+    """Thread-safe per-provider USD budget guard and ledger."""
+
+    total_cap_usd: float = 5.00
+    anthropic_cap_usd: float = 2.50
+    deepseek_cap_usd: float = 2.50
+    records: list[dict[str, Any]] = field(default_factory=list)
+    auto_save_path: Path | None = None
+    _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+    @property
+    def total_spend_usd(self) -> float:
+        return sum(float(r.get("cost_usd", 0.0)) for r in self.records)
+
+    def provider_spend_usd(self, provider: str) -> float:
+        p = provider.lower()
+        return sum(
+            float(r.get("cost_usd", 0.0))
+            for r in self.records
+            if str(r.get("provider", "")).lower() == p
+        )
+
+    def check_before_call(self, provider: str, stage: str) -> None:
+        with self._lock:
+            tot = self.total_spend_usd
+            if tot >= self.total_cap_usd:
+                raise BudgetExceededError(
+                    f"Phase 2 total budget cap (${self.total_cap_usd:.2f}) reached "
+                    f"(spent ${tot:.4f}) before stage '{stage}'."
+                )
+            p = provider.lower()
+            if p == "anthropic" and self.provider_spend_usd("anthropic") >= self.anthropic_cap_usd:
+                raise BudgetExceededError(
+                    f"Anthropic budget cap (${self.anthropic_cap_usd:.2f}) reached "
+                    f"(spent ${self.provider_spend_usd('anthropic'):.4f}) before stage '{stage}'."
+                )
+            if p == "deepseek" and self.provider_spend_usd("deepseek") >= self.deepseek_cap_usd:
+                raise BudgetExceededError(
+                    f"DeepSeek budget cap (${self.deepseek_cap_usd:.2f}) reached "
+                    f"(spent ${self.provider_spend_usd('deepseek'):.4f}) before stage '{stage}'."
+                )
+
+    def record(self, result: LLMCallResult) -> None:
+        with self._lock:
+            self.records.append(result.to_record())
+            if self.auto_save_path is not None:
+                self._write_locked(self.auto_save_path)
+
+    def _summary_locked(self) -> dict[str, Any]:
+        by_prov: dict[str, float] = {}
+        by_stage: dict[str, float] = {}
+        for r in self.records:
+            p = str(r.get("provider", "unknown"))
+            s = str(r.get("stage", "unknown"))
+            c = float(r.get("cost_usd", 0.0))
+            by_prov[p] = round(by_prov.get(p, 0.0) + c, 6)
+            by_stage[s] = round(by_stage.get(s, 0.0) + c, 6)
+        return {
+            "n_calls": len(self.records),
+            "total_spend_usd": round(self.total_spend_usd, 6),
+            "by_provider_usd": by_prov,
+            "by_stage_usd": by_stage,
+            "caps_usd": {
+                "total": self.total_cap_usd,
+                "anthropic": self.anthropic_cap_usd,
+                "deepseek": self.deepseek_cap_usd,
+            },
+            "calls": list(self.records),
+        }
+
+    def _write_locked(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(self._summary_locked(), indent=2) + "\n", encoding="utf-8")
+
+    def summary(self) -> dict[str, Any]:
+        with self._lock:
+            return self._summary_locked()
+
+    def save(self, path: str | Path) -> None:
+        p = Path(path)
+        with self._lock:
+            self._write_locked(p)
+
+    @classmethod
+    def load_or_create(
+        cls,
+        path: str | Path,
+        *,
+        total_cap_usd: float = 5.00,
+        anthropic_cap_usd: float = 2.50,
+        deepseek_cap_usd: float = 2.50,
+    ) -> "Phase2BudgetTracker":
+        p = Path(path)
+        if p.is_file():
+            try:
+                data = json.loads(p.read_text(encoding="utf-8"))
+                calls = [c for c in (data.get("calls") or []) if isinstance(c, dict)]
+                return cls(
+                    total_cap_usd=total_cap_usd,
+                    anthropic_cap_usd=anthropic_cap_usd,
+                    deepseek_cap_usd=deepseek_cap_usd,
+                    records=calls,
+                    auto_save_path=p,
+                )
+            except (ValueError, OSError):
+                pass
+        return cls(
+            total_cap_usd=total_cap_usd,
+            anthropic_cap_usd=anthropic_cap_usd,
+            deepseek_cap_usd=deepseek_cap_usd,
+            auto_save_path=p,
+        )
+
+
+MockCaller = Callable[[str, str, str, StageRoute], str]
+
+
+class Phase2LLMRouter:
+    """Routes Phase 2 LLM stages across DeepSeek Flash & Claude Haiku/Sonnet with fallback."""
+
+    def __init__(
+        self,
+        *,
+        profile_path: str | Path | None = None,
+        config: Mapping[str, Any] | None = None,
+        budget: Phase2BudgetTracker | None = None,
+        fallback_to_deepseek_on_anthropic_cap: bool = True,
+        mock_caller: MockCaller | None = None,
+        deepseek_only: bool = False,
+    ) -> None:
+        if config is not None:
+            self.config = dict(config)
+        else:
+            p = Path(profile_path) if profile_path else DEFAULT_PROFILE_PATH
+            self.config = yaml.safe_load(p.read_text(encoding="utf-8")) if p.is_file() else {}
+        p2_cfg = self.config.get("phase2") or {}
+        caps = p2_cfg.get("budget_caps_usd") or {}
+        self.budget = budget or Phase2BudgetTracker(
+            total_cap_usd=float(caps.get("total_run_cap", 5.00)),
+            anthropic_cap_usd=float(caps.get("anthropic_run_cap", 2.50)),
+            deepseek_cap_usd=float(caps.get("deepseek_run_cap", 2.50)),
+        )
+        self.pricing = (self.config.get("pricing") or {}).get("per_million_tokens") or DEFAULT_PRICING
+        self.fallback_to_deepseek = fallback_to_deepseek_on_anthropic_cap
+        self.mock_caller = mock_caller
+        self.deepseek_only = deepseek_only
+        self._stages_cfg: dict[str, Any] = dict(p2_cfg.get("stages") or {})
+
+    def resolve_route(self, stage: str) -> StageRoute:
+        sc = self._stages_cfg.get(stage) or {}
+        provider = str(sc.get("provider") or "deepseek").lower()
+        model = str(sc.get("model") or "deepseek-flash")
+        max_tokens = int(sc.get("max_tokens") or 8192)
+        temp = sc.get("temperature", 0.2)
+        effort = sc.get("effort")
+        if self.deepseek_only and provider == "anthropic":
+            provider = "deepseek"
+            model = "deepseek-flash"
+            effort = None
+            temp = 0.2
+            max_tokens = max(max_tokens, 8192)
+        return StageRoute(
+            stage=stage,
+            provider=provider,
+            model=model,
+            max_tokens=max_tokens,
+            temperature=float(temp) if temp is not None else None,
+            effort=str(effort) if effort else None,
+        )
+
+    def _can_use_anthropic(self) -> bool:
+        return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
+
+    def _call_deepseek(
+        self, route: StageRoute, system_prompt: str, user_prompt: str, max_retries: int = 3
+    ) -> LLMCallResult:
+        api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+        if not api_key:
+            raise RuntimeError("DEEPSEEK_API_KEY is not set.")
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+        last_err: Exception | None = None
+        cur_max_tokens = max(route.max_tokens, 8192)
+        for attempt in range(1, max_retries + 1):
+            t0 = time.time()
+            try:
+                chunks: list[str] = []
+                p_tok, c_tok, cached_tok = 0, 0, 0
+                finish_reason = "stop"
+                stream = client.chat.completions.create(
+                    model=route.model,
+                    messages=[
+                        {"role": "system", "content": system_prompt},
+                        {"role": "user", "content": user_prompt},
+                    ],
+                    max_tokens=cur_max_tokens,
+                    temperature=route.temperature if route.temperature is not None else 0.2,
+                    stream=True,
+                    stream_options={"include_usage": True},
+                    timeout=300.0,
+                )
+                for ev in stream:
+                    u = getattr(ev, "usage", None)
+                    if u is not None:
+                        p_tok = int(getattr(u, "prompt_tokens", 0) or 0)
+                        c_tok = int(getattr(u, "completion_tokens", 0) or 0)
+                        details = getattr(u, "prompt_tokens_details", None)
+                        if details is not None:
+                            cached_tok = int(getattr(details, "cached_tokens", 0) or 0)
+                    for ch in getattr(ev, "choices", None) or ():
+                        delta = getattr(ch, "delta", None)
+                        piece = getattr(delta, "content", None) if delta is not None else None
+                        if piece:
+                            chunks.append(piece)
+                        fr = getattr(ch, "finish_reason", None)
+                        if fr:
+                            finish_reason = str(fr)
+                text = "".join(chunks).strip()
+                if text and finish_reason != "length":
+                    cost = estimate_cost_usd(
+                        route.model, p_tok, c_tok, cached_tokens=cached_tok, pricing_table=self.pricing
+                    )
+                    return LLMCallResult(
+                        stage=route.stage,
+                        provider="deepseek",
+                        model=route.model,
+                        text=text,
+                        prompt_tokens=p_tok,
+                        completion_tokens=c_tok,
+                        cached_tokens=cached_tok,
+                        cost_usd=cost,
+                        elapsed_sec=time.time() - t0,
+                        finish_reason=finish_reason,
+                    )
+                last_err = RuntimeError(
+                    f"DeepSeek empty/truncated response (finish_reason={finish_reason}, "
+                    f"max_tokens={cur_max_tokens}) attempt {attempt}"
+                )
+                print(
+                    f"[llm_router] {route.stage}: {last_err} (len={len(text)}, c_tok={c_tok})",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                if finish_reason == "length":
+                    cur_max_tokens = min(65536, cur_max_tokens * 2)
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                print(
+                    f"[llm_router] {route.stage}: attempt {attempt} error: {exc}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                time.sleep(min(4.0 * attempt, 20.0))
+        raise RuntimeError(f"DeepSeek stage '{route.stage}' failed after {max_retries} attempts: {last_err}")
+
+    def _call_anthropic(
+        self, route: StageRoute, system_prompt: str, user_prompt: str, max_retries: int = 4
+    ) -> LLMCallResult:
+        api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+        if not api_key:
+            raise RuntimeError("ANTHROPIC_API_KEY is not set.")
+        import anthropic
+
+        client = anthropic.Anthropic(api_key=api_key, timeout=300.0)
+        last_err: Exception | None = None
+        for attempt in range(1, max_retries + 1):
+            t0 = time.time()
+            try:
+                kwargs: dict[str, Any] = {
+                    "model": route.model,
+                    "max_tokens": route.max_tokens,
+                    "system": system_prompt,
+                    "messages": [{"role": "user", "content": user_prompt}],
+                }
+                if _CLAUDE_OMIT_TEMP_RE.match(route.model):
+                    if route.effort:
+                        kwargs["output_config"] = {"effort": route.effort}
+                elif route.temperature is not None:
+                    kwargs["temperature"] = route.temperature
+
+                resp = client.messages.create(**kwargs)
+                parts = [
+                    getattr(blk, "text", "")
+                    for blk in (getattr(resp, "content", None) or ())
+                    if getattr(blk, "type", "") == "text"
+                ]
+                text = "\n".join(p for p in parts if p).strip()
+                usage = getattr(resp, "usage", None)
+                p_tok = int(getattr(usage, "input_tokens", 0) or 0)
+                c_tok = int(getattr(usage, "output_tokens", 0) or 0)
+                cached_tok = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+                fr = str(getattr(resp, "stop_reason", "end_turn") or "end_turn")
+                if text:
+                    cost = estimate_cost_usd(
+                        route.model, p_tok, c_tok, cached_tokens=cached_tok, pricing_table=self.pricing
+                    )
+                    return LLMCallResult(
+                        stage=route.stage,
+                        provider="anthropic",
+                        model=route.model,
+                        text=text,
+                        prompt_tokens=p_tok,
+                        completion_tokens=c_tok,
+                        cached_tokens=cached_tok,
+                        cost_usd=cost,
+                        elapsed_sec=time.time() - t0,
+                        finish_reason=fr,
+                    )
+                last_err = RuntimeError(f"Anthropic empty text response (stop_reason={fr})")
+            except Exception as exc:  # noqa: BLE001
+                last_err = exc
+                time.sleep(min(4.0 * attempt, 20.0))
+        raise RuntimeError(f"Anthropic stage '{route.stage}' failed after {max_retries} attempts: {last_err}")
+
+    def call(
+        self,
+        stage: str,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        route_override: StageRoute | None = None,
+    ) -> LLMCallResult:
+        route = route_override or self.resolve_route(stage)
+
+        # Auto-fallback from Anthropic to DeepSeek Flash if ANTHROPIC_API_KEY missing or Anthropic cap reached
+        if route.provider == "anthropic" and self.mock_caller is None:
+            anth_cap_hit = (
+                self.budget.provider_spend_usd("anthropic") >= self.budget.anthropic_cap_usd
+            )
+            if (not self._can_use_anthropic() or anth_cap_hit) and self.fallback_to_deepseek:
+                route = StageRoute(
+                    stage=route.stage,
+                    provider="deepseek",
+                    model="deepseek-flash",
+                    max_tokens=max(route.max_tokens, 8192),
+                    temperature=0.2,
+                )
+
+        self.budget.check_before_call(route.provider, stage)
+
+        if self.mock_caller is not None:
+            t0 = time.time()
+            text = self.mock_caller(stage, system_prompt, user_prompt, route)
+            p_tok = max(1, (len(system_prompt) + len(user_prompt)) // 4)
+            c_tok = max(1, len(text) // 4)
+            cost = estimate_cost_usd(route.model, p_tok, c_tok, pricing_table=self.pricing)
+            res = LLMCallResult(
+                stage=stage,
+                provider=route.provider,
+                model=route.model,
+                text=text,
+                prompt_tokens=p_tok,
+                completion_tokens=c_tok,
+                cost_usd=cost,
+                elapsed_sec=time.time() - t0,
+            )
+            self.budget.record(res)
+            return res
+
+        if route.provider == "anthropic":
+            try:
+                res = self._call_anthropic(route, system_prompt, user_prompt)
+            except Exception:
+                if not self.fallback_to_deepseek:
+                    raise
+                fb_route = StageRoute(
+                    stage=route.stage,
+                    provider="deepseek",
+                    model="deepseek-flash",
+                    max_tokens=max(route.max_tokens, 8192),
+                    temperature=0.2,
+                )
+                self.budget.check_before_call("deepseek", stage)
+                res = self._call_deepseek(fb_route, system_prompt, user_prompt)
+        elif route.provider == "deepseek":
+            res = self._call_deepseek(route, system_prompt, user_prompt)
+        else:
+            raise ValueError(f"Unsupported Phase 2 provider: {route.provider!r}")
+
+        self.budget.record(res)
+        return res
+
+    def call_json(
+        self,
+        stage: str,
+        system_prompt: str,
+        user_prompt: str,
+        *,
+        route_override: StageRoute | None = None,
+        max_parse_retries: int = 2,
+    ) -> tuple[dict[str, Any], LLMCallResult]:
+        """Call an LLM stage and parse strict JSON, retrying once with repair prompt if malformed."""
+        last_err: Exception | None = None
+        prompt = user_prompt
+        for attempt in range(1, max_parse_retries + 1):
+            res = self.call(stage, system_prompt, prompt, route_override=route_override)
+            try:
+                return parse_json_payload(res.text), res
+            except ValueError as exc:
+                last_err = exc
+                prompt = (
+                    f"{user_prompt}\n\n"
+                    f"IMPORTANT: Your previous response was not valid JSON ({exc}). "
+                    "Return ONLY a single compact, strictly valid RFC-8259 JSON object. "
+                    "Avoid unescaped double quotes and LaTeX backslashes inside string values."
+                )
+        raise ValueError(f"Stage '{stage}' failed JSON parsing after {max_parse_retries} attempts: {last_err}")

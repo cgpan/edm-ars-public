@@ -1,0 +1,90 @@
+# EDM-ARS V7 Phase 2 Automated Gap-Discovery & Execution Profile
+# Cost-optimized routing: DeepSeek Flash + Claude Haiku 5.5 primary (~$0.35-$0.50/study),
+# reserving Claude Sonnet 5.5 strictly for optional final native-PDF certification / LSAR.
+
+phase2:
+  profile_name: v7_phase2_deepseek_haiku
+  require_human_confirmation: true
+  default_n_candidates: 3
+  default_scan_years: [2020, 2026]
+  default_replications_target_mcse: 0.005
+  default_nominal_coverage: 0.95
+  max_sim_codegen_retries: 3
+  max_pdf_falsifier_passes: 4
+
+  # Hard USD spending caps per orchestrator run (fail-closed)
+  budget_caps_usd:
+    total_run_cap: 5.00
+    anthropic_run_cap: 2.50
+    deepseek_run_cap: 2.50
+    sonnet_cert_extra_cap: 2.50
+
+  # Per-stage provider/model routing (deepseek-flash + claude-haiku-5-5 default)
+  stages:
+    query_planner:
+      provider: deepseek
+      model: deepseek-flash
+      max_tokens: 8192
+      temperature: 0.2
+    gap_synthesizer:
+      provider: deepseek
+      model: deepseek-flash
+      max_tokens: 32768
+      temperature: 0.25
+    gap_critic:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 8192
+    protocol_drafter:
+      provider: deepseek
+      model: deepseek-flash
+      max_tokens: 32768
+      temperature: 0.2
+    ademp_red_teamer:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: medium
+      max_tokens: 8192
+    sim_codegen:
+      provider: deepseek
+      model: deepseek-flash
+      max_tokens: 32768
+      temperature: 0.15
+    manuscript_writer:
+      provider: deepseek
+      model: deepseek-flash
+      max_tokens: 32768
+      temperature: 0.25
+    micro_falsifier:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 8192
+    pdf_falsifier_loop:
+      provider: deepseek
+      model: deepseek-flash
+      max_tokens: 32768
+    final_sonnet_cert:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+
+pricing:
+  currency: USD
+  per_million_tokens:
+    deepseek-flash:
+      input: 0.15
+      cached_input: 0.015
+      output: 0.60
+    claude-haiku-5-5:
+      input: 0.10
+      cache_write: 0.125
+      cached_input: 0.01
+      output: 0.50
+    claude-sonnet-5-5:
+      input: 2.00
+      cache_write: 2.50
+      cached_input: 0.10
+      output: 10.00

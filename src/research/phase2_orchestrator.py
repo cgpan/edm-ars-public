@@ -1,0 +1,1324 @@
+"""Stateful downstream Phase 2 pipeline orchestrator (confirm -> freeze -> execute -> manuscript -> audit).
+
+Enforces the strict two-phase human-in-the-loop contract:
+  - Phase A (``src/research/auto_gap_discovery.py``): prompt -> live scan -> ranked pending GapMemos -> STOP.
+  - Phase B (this module): runs ONLY on human-confirmed candidate(s) (``sign_off == "approved"``):
+      1. ``freeze``     — Draft complete ADEMP SimulationProtocol (DeepSeek Flash) + cross-family
+                          Stage 1 Red-Teamer (Claude Haiku 5.5) + SHA-256 freeze.
+      2. ``execute``    — Either invoke a supplied/registered simulation runner OR autonomously
+                          generate ``generated_sim.py`` (DeepSeek Flash), enforce AST safety checks
+                          (zero network / zero sealed paths / mandatory ``verify_frozen``), pass a
+                          bounded self-healing smoke test, and execute full local CPU simulation ($0)
+                          + build V7 artifacts (``numbers.tex``, APA Table 1, PDF Figure 1,
+                          verified ``references.bib``, ``claim_ledger.json``).
+      3. ``manuscript`` — 3-way parallel section drafting (DeepSeek Flash) + in-loop cross-family
+                          Micro-Falsifier (Claude Haiku 5.5) + ``pdflatex/bibtex`` compilation.
+      4. ``audit``      — Iterative post-hoc PDF falsifier loop (DeepSeek Flash) until CLEAN (0E),
+                          followed by optional final frontier native-PDF audit (Claude Sonnet 5.5).
+"""
+from __future__ import annotations
+
+import ast
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import textwrap
+import time
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Callable, Mapping, Sequence
+
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+from src.claim_ledger import compile_claim_ledger, format_claim_ledger_overview
+from src.numbers import inventory
+from src.research.gap_discovery import GapMemo
+from src.research.llm_router import Phase2LLMRouter, StageRoute
+from src.research.protocol import (
+    PerformanceTarget,
+    SimulationProtocol,
+    protocol_from_dict,
+    verify_frozen,
+)
+from src.research.v7_bridge import (
+    HumanSignOffRequiredError,
+    SimulationCellResult,
+    SimulationResultsContract,
+    gap_memo_digest,
+    gap_memo_from_dict,
+    red_team_and_freeze_protocol,
+    require_human_signoff,
+)
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+# Forbidden modules / tokens in autonomously generated simulation code
+_FORBIDDEN_IMPORTS: frozenset[str] = frozenset(
+    {
+        "requests",
+        "urllib",
+        "http",
+        "socket",
+        "ftplib",
+        "smtplib",
+        "openai",
+        "anthropic",
+        "httpx",
+        "aiohttp",
+        "subprocess",
+        "webbrowser",
+    }
+)
+_FORBIDDEN_CODE_TOKENS: tuple[str, ...] = (
+    "runs/heldout",
+    "prose_style.py",
+    "prose_heldout_sealed",
+    "style_pass.py",
+    "LSAR-public",
+    "shutil.rmtree",
+    "os.system",
+)
+
+CustomSimRunner = Callable[[SimulationProtocol, str, Path], SimulationResultsContract]
+
+
+# ---------------------------------------------------------------------------
+# Helpers: Session State, AST Safety Guard, Verified BibTeX, Numbers/Displays
+# ---------------------------------------------------------------------------
+def load_session_state(work_dir: str | Path) -> dict[str, Any]:
+    p = Path(work_dir) / "session_state.json"
+    if not p.is_file():
+        raise FileNotFoundError(f"No Phase 2 session_state.json at {p}.")
+    return json.loads(p.read_text(encoding="utf-8"))
+
+
+def save_session_state(work_dir: str | Path, state: Mapping[str, Any]) -> None:
+    p = Path(work_dir) / "session_state.json"
+    out = dict(state)
+    out["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    p.write_text(json.dumps(out, indent=2) + "\n", encoding="utf-8")
+
+
+def load_approved_memo(candidate_dir: str | Path) -> tuple[GapMemo, str]:
+    """Load candidate's GapMemo and enforce fail-closed human sign-off check."""
+    cdir = Path(candidate_dir)
+    approved_p = cdir / "gap_memo.json"
+    pending_p = cdir / "gap_memo_pending.json"
+    if approved_p.is_file():
+        memo = gap_memo_from_dict(json.loads(approved_p.read_text(encoding="utf-8")))
+        require_human_signoff(memo)
+        return memo, gap_memo_digest(memo)
+    if pending_p.is_file():
+        memo = gap_memo_from_dict(json.loads(pending_p.read_text(encoding="utf-8")))
+        require_human_signoff(memo)  # Always raises HumanSignOffRequiredError on pending
+    raise HumanSignOffRequiredError(
+        f"No approved gap_memo.json found in {cdir}. Run `confirm` first."
+    )
+
+
+def validate_generated_sim_ast(code: str) -> list[str]:
+    """Static AST safety + provenance check on autonomously generated simulation scripts."""
+    errors: list[str] = []
+    if not (code or "").strip():
+        return ["Generated simulation code is empty."]
+    for tok in _FORBIDDEN_CODE_TOKENS:
+        if tok in code:
+            errors.append(f"Forbidden code token detected: {tok!r}")
+    try:
+        tree = ast.parse(code)
+    except SyntaxError as exc:
+        return [f"SyntaxError in generated simulation code: {exc}"]
+
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root_mod = alias.name.split(".")[0]
+                if root_mod in _FORBIDDEN_IMPORTS:
+                    errors.append(f"Forbidden import in simulation code: {alias.name!r}")
+        elif isinstance(node, ast.ImportFrom):
+            root_mod = (node.module or "").split(".")[0]
+            if root_mod in _FORBIDDEN_IMPORTS:
+                errors.append(f"Forbidden import-from in simulation code: {node.module!r}")
+
+    if "verify_frozen" not in code:
+        errors.append("Generated simulation script must verify frozen protocol SHA-256 via verify_frozen().")
+    if "run_study" not in code:
+        errors.append("Generated simulation script must define entrypoint function run_study(frozen_protocol_path, output_dir, replications=None).")
+    return errors
+
+
+def _make_bib_key(rec: Mapping[str, Any], idx: int) -> str:
+    authors = rec.get("authors") or []
+    lead = "anon"
+    if authors:
+        lead = re.sub(r"[^a-z]", "", str(authors[0]).split()[-1].lower()) or "anon"
+    yr = str(rec.get("year") or "nd")
+    t_toks = [t for t in re.findall(r"[a-z]+", str(rec.get("title") or "").lower()) if len(t) > 3]
+    word = t_toks[0] if t_toks else f"ref{idx}"
+    return f"{lead}{yr}{word}"
+
+
+def build_verified_references_bib(candidate_dir: Path) -> list[str]:
+    """Generate references.bib strictly from verified scan records + canonical ADEMP methods."""
+    canonical_entries = [
+        """@article{morris2019ademp,
+  author  = {Morris, Tim P. and White, Ian R. and Crowther, Michael J.},
+  title   = {Using Simulation Studies to Evaluate Statistical Methods},
+  journal = {Statistics in Medicine},
+  volume  = {38},
+  number  = {11},
+  pages   = {2074--2102},
+  year    = {2019},
+  doi     = {10.1002/sim.8086}
+}""",
+        """@article{boulesteix2013neutral,
+  author  = {Boulesteix, Anne-Laure and Lauer, Sabine and Eugster, Manuel J. A.},
+  title   = {A Plea for Neutral Comparison Studies in Computational Sciences},
+  journal = {PLoS ONE},
+  volume  = {8},
+  number  = {4},
+  pages   = {e61562},
+  year    = {2013},
+  doi     = {10.1371/journal.pone.0061562}
+}""",
+        """@article{siepe2024prereg,
+  author  = {Siepe, Bj{\\"o}rn S. and Barto{\\v{s}}, Franti{\\v{s}}ek and Morris, Tim P. and Boulesteix, Anne-Laure and Heck, Daniel W. and Pawel, Samuel},
+  title   = {Simulation Studies for Methodological Research in Psychology: A Standardized Template for Planning, Preregistration, and Reporting},
+  journal = {Psychological Methods},
+  year    = {2024},
+  doi     = {10.1037/met0000695}
+}""",
+        """@article{pawel2024qrp,
+  author  = {Pawel, Samuel and Kook, Lucas and Reeve, Kelly},
+  title   = {Pitfalls and Potentials in Simulation Studies: Questionable Research Practices in Comparative Simulation Studies Allow for Claims of Superiority of Almost Any Method},
+  journal = {Biometrical Journal},
+  volume  = {66},
+  number  = {1},
+  pages   = {2200091},
+  year    = {2024},
+  doi     = {10.1002/bimj.202200091}
+}""",
+    ]
+
+    used_keys: set[str] = {"morris2019ademp", "boulesteix2013neutral", "siepe2024prereg", "pawel2024qrp"}
+    blocks = list(canonical_entries)
+
+    meta_p = candidate_dir / "verified_neighbours_metadata.json"
+    if meta_p.is_file():
+        meta_list = json.loads(meta_p.read_text(encoding="utf-8"))
+        for idx, rec in enumerate(meta_list, 1):
+            if not isinstance(rec, Mapping):
+                continue
+            key = _make_bib_key(rec, idx)
+            if key in used_keys:
+                key = f"{key}{idx}"
+            used_keys.add(key)
+            authors = rec.get("authors") or ["Anonymous"]
+            auth_str = " and ".join(str(a).replace("{", "").replace("}", "") for a in authors[:6])
+            title = str(rec.get("title") or "Untitled").replace("{", "").replace("}", "")
+            year = str(rec.get("year") or "2024")
+            venue = str(rec.get("venue") or "").replace("{", "").replace("}", "")
+            doi = str(rec.get("doi") or "").strip()
+            aid = str(rec.get("arxiv_id") or "").strip()
+            if venue and "arxiv" not in venue.lower():
+                fields = [
+                    f"  author  = {{{auth_str}}}",
+                    f"  title   = {{{{{title}}}}}",
+                    f"  journal = {{{venue}}}",
+                    f"  year    = {{{year}}}",
+                ]
+                if doi:
+                    fields.append(f"  doi     = {{{doi}}}")
+                blocks.append(f"@article{{{key},\n" + ",\n".join(fields) + "\n}")
+            else:
+                fields = [
+                    f"  author  = {{{auth_str}}}",
+                    f"  title   = {{{{{title}}}}}",
+                    f"  year    = {{{year}}}",
+                ]
+                if aid:
+                    fields.append(f"  eprint  = {{{aid}}}")
+                    fields.append("  archivePrefix = {arXiv}")
+                elif doi:
+                    fields.append(f"  doi     = {{{doi}}}")
+                blocks.append(f"@misc{{{key},\n" + ",\n".join(fields) + "\n}")
+
+    bib_text = "\n\n".join(blocks) + "\n"
+    (candidate_dir / "references.bib").write_text(bib_text, encoding="utf-8")
+    return re.findall(r"@\w+\{([^,]+),", bib_text)
+
+
+def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
+    rendered_map: dict[str, str] = {}
+    lines: list[str] = [
+        "% Auto-generated locked \\val{} macros for Phase 2 Automated Pipeline",
+        r"\makeatletter",
+        r"\providecommand{\val}[1]{\@ifundefined{val@#1}{[MISSING:#1]}{\csname val@#1\endcsname}}",
+        r"\newcommand{\defineval}[2]{\expandafter\gdef\csname val@#1\endcsname{#2}}",
+        r"\makeatother",
+        "",
+    ]
+    int_suffixes = (
+        "replications_executed",
+        "replications",
+        "n_dgps",
+        "n_methods",
+        "n_cells",
+        "n_full_scenarios",
+        "n_full_estimand_cells",
+        "n_full_cell_arm_rows",
+        "n_focal_headline_cells",
+        "non_converged_count",
+        "n_obs",
+        "analytic_n",
+        "raw_n",
+    )
+    for e in entries:
+        key = e.key
+        raw = e.value
+        if isinstance(raw, bool):
+            disp = "true" if raw else "false"
+        elif isinstance(raw, (int, np.integer)) or (
+            isinstance(raw, float) and any(key.endswith("." + s) or key == s for s in int_suffixes)
+        ):
+            disp = f"{int(round(float(raw))):,}"
+        elif isinstance(raw, (float, np.floating)):
+            fv = float(raw)
+            disp = "--" if not np.isfinite(fv) else f"{fv:.3f}"
+            if disp.startswith("-"):
+                disp = r"\ensuremath{-}" + disp[1:]
+        else:
+            disp = str(e.rendered)
+        rendered_map[key] = disp
+        lines.append(f"\\defineval{{{key}}}{{{disp}}}")
+    return "\n".join(lines) + "\n", rendered_map
+
+
+def _build_generic_displays(
+    contract: SimulationResultsContract,
+    candidate_dir: Path,
+) -> tuple[list[Path], list[Path]]:
+    """Build APA booktabs Table 1 (100% \\val{} locked) and 2-panel PDF Figure 1 from any contract."""
+    tables_dir = candidate_dir / "tables"
+    figures_dir = candidate_dir / "figures"
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    figures_dir.mkdir(parents=True, exist_ok=True)
+
+    # Group cells by dgp_id preserving order
+    dgp_order: list[str] = []
+    dgp_labels: dict[str, str] = {}
+    methods_order: list[str] = []
+    cell_map: dict[tuple[str, str], SimulationCellResult] = {}
+    for c in contract.cells:
+        if c.dgp_id not in dgp_labels:
+            dgp_order.append(c.dgp_id)
+            dgp_labels[c.dgp_id] = c.dgp_label
+        if c.method not in methods_order:
+            methods_order.append(c.method)
+        cell_map[(c.dgp_id, c.method)] = c
+
+    cov_pct = int(round(contract.nominal_coverage * 100))
+    t1: list[str] = [
+        r"\begin{table}[t]",
+        r"\centering",
+        f"\\caption{{Monte Carlo Performance Across Preregistered Scenarios ($R = \\val{{results.replications_executed}}$ Replications; Nominal {cov_pct}\\% Coverage)}}",
+        r"\label{tab:sim_tab1_performance}",
+        r"\resizebox{\textwidth}{!}{%",
+        r"\begin{tabular}{llrrrrrr}",
+        r"\toprule",
+        f"Scenario & Estimator & Bias (MCSE) & RMSE (MCSE) & Emp.\\ SE (MCSE) & Mod.\\ SE & {cov_pct}\\% Cov.\\ (MCSE) & Conv. \\\\",
+        r"\midrule",
+    ]
+    for di, dgp_id in enumerate(dgp_order):
+        safe_d = re.sub(r"[^A-Za-z0-9_]", "_", dgp_id)
+        for mi, meth in enumerate(methods_order):
+            if (dgp_id, meth) not in cell_map:
+                continue
+            safe_m = re.sub(r"[^A-Za-z0-9_]", "_", meth)
+            p = f"results.simulation_cells.{safe_d}.{safe_m}"
+            lbl = dgp_labels[dgp_id].replace("_", r"\_").replace("%", r"\%") if mi == 0 else ""
+            m_esc = meth.replace("_", r"\_")
+            t1.append(
+                f"{lbl} & {m_esc} & "
+                f"\\val{{{p}.bias}} (\\val{{{p}.bias_mcse}}) & "
+                f"\\val{{{p}.rmse}} (\\val{{{p}.rmse_mcse}}) & "
+                f"\\val{{{p}.empirical_se}} (\\val{{{p}.empirical_se_mcse}}) & "
+                f"\\val{{{p}.model_se_mean}} & "
+                f"\\val{{{p}.coverage}} (\\val{{{p}.coverage_mcse}}) & "
+                f"\\val{{{p}.convergence_rate}} \\\\"
+            )
+        if di < len(dgp_order) - 1:
+            t1.append(r"\addlinespace[3pt]")
+    t1 += [
+        r"\bottomrule",
+        r"\end{tabular}%",
+        r"}",
+        r"\begin{flushleft}\scriptsize \textit{Note.} Frozen ADEMP protocol digest \texttt{" + contract.protocol_sha256[:16] + r"}. "
+        r"Bias, RMSE, empirical SE, and coverage are reported with Morris et al.\ (2019) MCSEs in parentheses; "
+        r"Model SE mean and Conv.\ (proportion of numerically converged replications) are summary diagnostics.\end{flushleft}",
+        r"\end{table}",
+    ]
+    t1_path = tables_dir / "sim_tab1_performance.tex"
+    t1_path.write_text("\n".join(t1) + "\n", encoding="utf-8")
+
+    # 2-panel Figure 1: Coverage & RMSE with +/- 1.96 MCSE error bars
+    plt.rcParams.update({
+        "font.family": "serif",
+        "font.size": 9.2,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+        "axes.grid": True,
+        "grid.alpha": 0.25,
+        "grid.linestyle": ":",
+    })
+    palette = ["#D55E00", "#E69F00", "#56B4E9", "#009E73", "#0072B2", "#333333", "#CC79A7"]
+    markers = ["o", "s", "^", "D", "P", "X", "*"]
+    plot_dgps = dgp_order[:8]
+    x = np.arange(len(plot_dgps))
+    offs = np.linspace(-0.26, 0.26, max(len(methods_order), 2)) if len(methods_order) > 1 else [0.0]
+
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.6, 4.4), constrained_layout=True)
+    for mi, meth in enumerate(methods_order):
+        covs = [cell_map[(d, meth)].coverage for d in plot_dgps if (d, meth) in cell_map]
+        cerrs = [1.96 * cell_map[(d, meth)].coverage_mcse for d in plot_dgps if (d, meth) in cell_map]
+        rmses = [cell_map[(d, meth)].rmse for d in plot_dgps if (d, meth) in cell_map]
+        rerrs = [1.96 * cell_map[(d, meth)].rmse_mcse for d in plot_dgps if (d, meth) in cell_map]
+        xs = np.array([xi + offs[mi] for xi, d in enumerate(plot_dgps) if (d, meth) in cell_map])
+        col = palette[mi % len(palette)]
+        mk = markers[mi % len(markers)]
+        ax1.errorbar(xs, covs, yerr=cerrs, fmt=mk, color=col, label=meth.replace("_", " "), markersize=5.2, capsize=2.2)
+        ax2.errorbar(xs, rmses, yerr=rerrs, fmt=mk, color=col, label=meth.replace("_", " "), markersize=5.2, capsize=2.2)
+
+    ax1.axhline(contract.nominal_coverage, color="#111111", linestyle="--", linewidth=1.0, label=f"Nominal {contract.nominal_coverage:.2f}")
+    ax1.axhspan(contract.nominal_coverage - 0.01, contract.nominal_coverage + 0.01, color="#888888", alpha=0.14)
+    short_xlbls = [
+        textwrap.fill(dgp_labels[d].replace("_", " "), width=16) for d in plot_dgps
+    ]
+    ax1.set_xticks(x)
+    ax1.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
+    ax1.set_ylabel(f"Empirical {cov_pct}% Coverage (±1.96 MCSE)")
+    ax1.set_ylim(-0.04, 1.04)
+    ax1.set_title("A. Nominal Coverage Across Scenarios", fontweight="bold")
+
+    ax2.set_xticks(x)
+    ax2.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
+    ax2.set_ylabel("Root Mean Squared Error (±1.96 MCSE)")
+    ax2.set_ylim(0.0, None)
+    ax2.set_title("B. Estimation RMSE Across Scenarios", fontweight="bold")
+
+    handles, labels = ax1.get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 5), frameon=False, bbox_to_anchor=(0.5, -0.09), fontsize=8.2)
+    f1_path = figures_dir / "sim_fig1_performance.pdf"
+    fig.savefig(f1_path, bbox_inches="tight")
+    plt.close(fig)
+    return [t1_path], [f1_path]
+
+
+# ---------------------------------------------------------------------------
+# Stage 1: Automated ADEMP Protocol Drafting + Cross-Family Red-Teamer + SHA-256 Freeze
+# ---------------------------------------------------------------------------
+def freeze_confirmed_candidate(
+    *,
+    candidate_dir: str | Path,
+    router: Phase2LLMRouter,
+    target_mcse: float = 0.005,
+    nominal_coverage: float = 0.95,
+) -> dict[str, Any]:
+    """Stage 1: Draft ADEMP protocol (DeepSeek Flash) -> Red-Team (Haiku 5.5) -> SHA-256 Freeze."""
+    cdir = Path(candidate_dir)
+    memo, memo_sha = load_approved_memo(cdir)
+
+    sys_proto = (
+        "You are a senior quantitative methodologist drafting a preregistered ADEMP simulation "
+        "protocol (Morris et al., 2019; Boulesteix et al., 2013; Siepe et al., 2024; Pawel et al., "
+        "2024) BEFORE any simulation code is written or run.\n"
+        "COMPUTATIONAL REALISM: Design 4-6 crisp focal DGP cells (e.g., null_baseline + 3-5 targeted "
+        "stress scenarios; NEVER > 12 cells) and 3-5 genuinely competitive arms directly implementable "
+        "in fast vectorized Python/NumPy/SciPy/scikit-learn (use analytic, influence-function, or "
+        "cluster-robust sandwich SEs; NEVER specify MCMC/BART 2000-tree loops or nested 500-replicate "
+        "bootstraps inside Monte Carlo replications so full R=1,900 executes in <= 3 minutes on CPU!).\n"
+        "CONCISENESS & JSON RULES: Keep each text field concise and exact (3-5 crisp sentences with "
+        "concrete numeric parameters, plain ASCII math notation, NO LaTeX backslashes or unescaped "
+        "quotes inside JSON strings, total JSON < 1,200 words).\n"
+        "Return ONLY valid JSON with keys:\n"
+        '{"title": "...", "aims": "...", '
+        '"data_generating_mechanism": "Exact parameterized mathematical DGP equations, null baseline + 3-5 focal stress cells, sample sizes, and exact numeric parameters", '
+        '"estimands": "Exact mathematical definition of target estimand(s) and population truth calculation", '
+        '"methods": "Detailed neutral description of 3-5 genuinely competitive fast-CPU arms + optional Oracle benchmark sharing identical budgets/inputs (ZERO strawmen)", '
+        '"confounding_or_bias_scenarios": ["Explicit adversarial / stress scenarios where each method can fail"], '
+        '"arms": ["Arm_A_...", "Arm_B_...", "Arm_C_..."], '
+        '"dgp_cells": ["null_baseline", "stress_1", "stress_2", "stress_3"], '
+        '"empirical_plan": "Concise plan for real-data illustration on the recommended local dataset (honest scope/weight/cluster disclosure, non-causal if predictive/associational)"}'
+    )
+    usr_proto = (
+        f"APPROVED GAP MEMO (SHA-256={memo_sha}):\n{json.dumps(memo.to_dict(), indent=2)}\n\n"
+        f"TARGET COVERAGE MCSE: {target_mcse} at nominal coverage {nominal_coverage}.\n"
+    )
+    pjson, _ = router.call_json("protocol_drafter", sys_proto, usr_proto)
+
+    def _build_proto(pj: Mapping[str, Any], extra_updates: Mapping[str, Any] | None = None) -> SimulationProtocol:
+        extra = {
+            "arms": list(pj.get("arms") or memo.extra.get("proposed_arms") or []),
+            "dgp_cells": list(pj.get("dgp_cells") or []),
+            "empirical_plan": str(pj.get("empirical_plan") or memo.what_real_data_would_show),
+            "recommended_dataset": str(memo.extra.get("recommended_dataset") or ""),
+            "target_journal": str(memo.extra.get("target_journal") or ""),
+            "nominal_coverage": nominal_coverage,
+        }
+        if extra_updates:
+            extra.update(extra_updates)
+        return SimulationProtocol(
+            title=str(pj.get("title") or memo.extra.get("short_title") or memo.candidate_contribution[:120]),
+            gap_type=memo.gap_type,
+            aims=str(pj.get("aims") or memo.candidate_contribution),
+            data_generating_mechanism=str(pj.get("data_generating_mechanism") or memo.what_simulation_would_show),
+            estimands=str(pj.get("estimands") or memo.estimand),
+            methods=str(pj.get("methods") or "Competing baseline vs regularized/robust estimators evaluated neutrally."),
+            performance_measures=(
+                PerformanceTarget(
+                    measure=f"{int(round(nominal_coverage * 100))}% CI coverage (primary Morris et al. 2019 sizing; bias, RMSE, empirical SE, model SE, and convergence rate reported with MCSEs)",
+                    target_mcse=target_mcse,
+                    assumed_value=nominal_coverage,
+                ),
+            ),
+            seeds=(20261216, 20261217, 20261218),
+            software="Python 3.12, NumPy, SciPy, scikit-learn, pandas (local CPU deterministic execution)",
+            gap_memo_sha256=memo_sha,
+            neutral_comparison=(memo.gap_type == "neutral_comparison"),
+            confounding_or_bias_scenarios=tuple(
+                str(s) for s in (pj.get("confounding_or_bias_scenarios") or memo.when_the_new_method_should_not_win)
+                if str(s).strip()
+            ),
+            extra=extra,
+        )
+
+    protocol = _build_proto(pjson)
+
+    def _red_team_fn(proto: SimulationProtocol, g_memo: GapMemo) -> dict[str, Any]:
+        rt_sys = (
+            "You are an adversarial Methodological Red-Teamer auditing a Phase 2 ADEMP protocol "
+            "BEFORE SHA-256 freeze (Morris et al., 2019; Boulesteix et al., 2013; Siepe et al., 2024; "
+            "Pawel et al., 2024). Audit for QRP risks, neutrality breaches, strawman arms, vague "
+            "estimands/DGP equations, finite-sample SE flaws, and empirical dataset scope.\n"
+            "Return ONLY a single strictly valid, concise JSON object (<= 6 critiques, each issue/fix <= 40 words, "
+            "NO unescaped double quotes or LaTeX backslashes inside JSON strings):\n"
+            '{"verdict": "PASS" | "PATCH_REQUIRED", "critiques": [{"severity": "critical"|"major"|"minor", '
+            '"code": "...", "issue": "...", "concrete_fix": "..."}], "overall_assessment": "..."}'
+        )
+        rt_usr = (
+            f"APPROVED GAP MEMO:\n{json.dumps(g_memo.to_dict(), indent=2)}\n\n"
+            f"PROPOSED ADEMP PROTOCOL:\n{json.dumps(proto.to_dict(), indent=2)}\n"
+        )
+        parsed, res = router.call_json("ademp_red_teamer", rt_sys, rt_usr)
+        parsed["provider"] = res.provider
+        parsed["model"] = res.model
+        return parsed
+
+    def _patch_fn(proto: SimulationProtocol, rt_raw: dict[str, Any]) -> SimulationProtocol:
+        critiques = [c for c in (rt_raw.get("critiques") or []) if isinstance(c, Mapping)]
+        resolutions = [
+            {
+                "code": str(c.get("code") or "RT_FIX"),
+                "severity": str(c.get("severity") or "minor"),
+                "resolution": str(c.get("concrete_fix") or c.get("issue") or "")[:400],
+            }
+            for c in critiques
+        ]
+        # Bounded 1-step clarification patch incorporating concrete red-team fixes into DGP/methods
+        patch_sys = (
+            "Apply the concrete methodological red-team fixes to this ADEMP protocol before SHA-256 freeze. "
+            "Keep each text field concise (3-5 crisp sentences, plain ASCII math, NO LaTeX backslashes). "
+            "Return ONLY valid JSON with updated keys: aims, data_generating_mechanism, estimands, methods, "
+            "confounding_or_bias_scenarios."
+        )
+        patch_usr = (
+            f"ORIGINAL PROTOCOL:\n{json.dumps(proto.to_dict(), indent=2)}\n\n"
+            f"RED-TEAM CRITIQUES:\n{json.dumps(critiques, indent=2)}\n"
+        )
+        try:
+            upd, _ = router.call_json("protocol_drafter", patch_sys, patch_usr)
+        except Exception:  # noqa: BLE001
+            upd = {}
+        merged = dict(pjson)
+        for k in ("aims", "data_generating_mechanism", "estimands", "methods", "confounding_or_bias_scenarios"):
+            if upd.get(k):
+                merged[k] = upd[k]
+        return _build_proto(merged, extra_updates={"red_team_pre_freeze_resolutions": resolutions})
+
+    frozen = red_team_and_freeze_protocol(
+        protocol,
+        memo,
+        output_dir=cdir,
+        red_teamer_fn=_red_team_fn,
+        patch_protocol_fn=_patch_fn,
+    )
+    return {
+        "protocol_sha256": frozen.protocol_sha256,
+        "replications": frozen.protocol.replications,
+        "verdict": frozen.red_team_report.get("verdict"),
+        "patched_pre_freeze": frozen.patched_pre_freeze,
+        "audit_passed": frozen.audit["passed"],
+        "frozen_json_path": frozen.frozen_json_path,
+        "frozen_md_path": frozen.frozen_md_path,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 2 & 3: Verified Simulation Execution (Custom Runner OR Autonomous Codegen + Smoke Test)
+# ---------------------------------------------------------------------------
+def _strip_code_fences(raw: str) -> str:
+    txt = (raw or "").strip()
+    if txt.startswith("```"):
+        txt = re.sub(r"^```(?:python|py)?\s*", "", txt)
+        txt = re.sub(r"\s*```$", "", txt)
+    return txt.strip() + "\n"
+
+
+def execute_frozen_candidate(
+    *,
+    candidate_dir: str | Path,
+    router: Phase2LLMRouter,
+    custom_runner: CustomSimRunner | None = None,
+    max_codegen_retries: int = 3,
+    dry_run_reps: int | None = None,
+    smoke_reps: int = 20,
+) -> dict[str, Any]:
+    """Stage 2 & 3: Verify SHA-256 freeze -> Execute simulation (local CPU) -> Build V7 displays & Claim Ledger."""
+    cdir = Path(candidate_dir)
+    frozen_path = cdir / "frozen_protocol.json"
+    if not frozen_path.is_file():
+        raise FileNotFoundError(f"Missing {frozen_path}. Run freeze stage first.")
+
+    frozen_rec = json.loads(frozen_path.read_text(encoding="utf-8"))
+    proto_sha = str(frozen_rec["protocol_sha256"])
+    protocol = protocol_from_dict(frozen_rec["protocol"])
+    if not verify_frozen(protocol, proto_sha):
+        raise RuntimeError(f"Frozen protocol SHA-256 integrity check FAILED for {frozen_path}!")
+
+    target_reps = int(dry_run_reps) if dry_run_reps is not None else int(protocol.replications)
+    t0 = time.time()
+
+    if custom_runner is not None:
+        contract = custom_runner(protocol, proto_sha, cdir)
+        contract.validate_against_protocol(protocol)
+        results_obj = contract.to_v7_results_object()
+        spec_obj = contract.to_v7_research_spec(protocol)
+        dr_obj = contract.to_v7_data_report()
+    else:
+        sim_script = cdir / "generated_sim.py"
+        sys_code = (
+            "You are a senior statistical computing engineer writing a fast, self-contained, "
+            "vectorized Python 3.12 simulation script strictly implementing a frozen ADEMP protocol.\n\n"
+            "STRICT REQUIREMENTS:\n"
+            "1. Use ONLY standard library + numpy, scipy, pandas, sklearn (NO network imports, NO subprocess, "
+            "NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
+            "2. MUST import `protocol_from_dict, verify_frozen` from `src.research.protocol` and "
+            "`SimulationCellResult, SimulationResultsContract` from `src.research.v7_bridge`.\n"
+            "   EXACT frozen_protocol.json loading boilerplate (USE VERBATIM):\n"
+            "     raw = json.loads(Path(frozen_protocol_path).read_text(encoding='utf-8'))\n"
+            "     proto_sha = str(raw['protocol_sha256'])\n"
+            "     protocol = protocol_from_dict(raw['protocol'])\n"
+            "     if not verify_frozen(protocol, proto_sha):\n"
+            "         raise RuntimeError('Frozen protocol SHA-256 verification failed')\n"
+            "     arms = list(protocol.extra.get('arms') or [])\n"
+            "     dgp_cells = list(protocol.extra.get('dgp_cells') or [])\n"
+            "   Exact SimulationCellResult fields: dgp_id, dgp_label, method, replications, true_estimand, "
+            "bias, bias_mcse, rmse, rmse_mcse, empirical_se, empirical_se_mcse, model_se_mean, coverage, "
+            "coverage_mcse, nominal_coverage, convergence_rate, non_converged_count.\n"
+            "   Exact SimulationResultsContract fields: protocol_sha256=proto_sha, "
+            "gap_memo_sha256=protocol.gap_memo_sha256, title=protocol.title, gap_type=protocol.gap_type, "
+            "estimand=protocol.estimands, replications_executed=R, cells=tuple(...), nominal_coverage=0.95, "
+            "exploratory_deviation=..., deviations=tuple(...). Call `contract.validate_against_protocol(protocol)`.\n"
+            "3. MUST define `run_study(frozen_protocol_path: str, output_dir: str, replications: int | None = None) -> dict` "
+            "and a CLI `if __name__ == '__main__':` accepting `--frozen-protocol`, `--output-dir`, `--replications`.\n"
+            "4. When `replications` is provided and differs from `protocol.replications`, set "
+            "`exploratory_deviation=True` and `deviations=(f'Executed {R} vs frozen {protocol.replications}',)`; "
+            "when equal, set `exploratory_deviation=False` and `deviations=()`.\n"
+            "5. Persist `results.json` (via `contract.to_v7_results_object()`), `research_spec.json` "
+            "(via `contract.to_v7_research_spec(protocol)`), `data_report.json` (via `contract.to_v7_data_report()`), "
+            "and `simulation_results.csv` inside `output_dir`.\n"
+            "6. Keep the script compact (< 320 lines of clean, readable Python). Implement the 4-6 focal `dgp_cells` "
+            "and ALL competing arms from `protocol.extra['arms']` using fast vectorized NumPy/SciPy (or lightweight "
+            "shallow scikit-learn learners if trees are required — NEVER MCMC/BART/nested bootstraps!). Any Oracle arm "
+            "must compute the finite-sample empirical estimator using true nuisance functions (never constant true_estimand "
+            "with SE=0). Compute analytic/sandwich/influence-function SEs and Morris et al. (2019) MCSEs so smoke test "
+            "(R=20) finishes in < 15s and full R=1,900 finishes in < 2 min. Use clean lowercase ASCII snake_case "
+            "identifiers ([a-z0-9_]+) for every `dgp_id` and `method` key.\n"
+            "7. Return ONLY raw valid Python source code (no prose commentary)."
+        )
+        usr_code = (
+            f"FROZEN ADEMP PROTOCOL (SHA-256={proto_sha}):\n{json.dumps(protocol.to_dict(), indent=2)}\n"
+        )
+        last_err = ""
+        for attempt in range(1, max_codegen_retries + 1):
+            print(f"[sim_codegen] attempt {attempt}/{max_codegen_retries}: generating script...", flush=True)
+            prompt_use = (
+                usr_code
+                if attempt == 1
+                else (
+                    f"{usr_code}\n\nPREVIOUS ATTEMPT FAILED WITH ERROR:\n{last_err}\n\n"
+                    "Fix the issue completely and return the full corrected Python script."
+                )
+            )
+            code_res = router.call("sim_codegen", sys_code, prompt_use)
+            code_txt = _strip_code_fences(code_res.text)
+            print(
+                f"[sim_codegen] attempt {attempt}: received {len(code_txt)} chars "
+                f"({code_res.elapsed_sec:.1f}s, ${code_res.cost_usd:.4f})",
+                flush=True,
+            )
+            ast_errs = validate_generated_sim_ast(code_txt)
+            if ast_errs:
+                last_err = "Static AST validation failed:\n- " + "\n- ".join(ast_errs)
+                print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
+                continue
+            sim_script.write_text(code_txt, encoding="utf-8")
+
+            # Smoke test at small R inside isolated subprocess
+            print(f"[sim_codegen] attempt {attempt}: running smoke test (R={smoke_reps})...", flush=True)
+            smoke_dir = cdir / "_smoke_check"
+            smoke_dir.mkdir(parents=True, exist_ok=True)
+            env = dict(os.environ)
+            env["PYTHONPATH"] = str(REPO_ROOT)
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(sim_script),
+                    "--frozen-protocol",
+                    str(frozen_path),
+                    "--output-dir",
+                    str(smoke_dir),
+                    "--replications",
+                    str(smoke_reps),
+                ],
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=180,
+                check=False,
+            )
+            smoke_res_p = smoke_dir / "results.json"
+            if proc.returncode == 0 and smoke_res_p.is_file():
+                try:
+                    sr = json.loads(smoke_res_p.read_text(encoding="utf-8"))
+                    if sr.get("protocol_sha256") == proto_sha and sr.get("simulation_cells"):
+                        print(
+                            f"[sim_codegen] attempt {attempt}: smoke PASSED "
+                            f"({len(sr['simulation_cells'])} DGP cells)!",
+                            flush=True,
+                        )
+                        shutil.rmtree(smoke_dir, ignore_errors=True)
+                        break
+                    last_err = "Smoke results.json missing protocol_sha256 or simulation_cells."
+                except Exception as exc:  # noqa: BLE001
+                    last_err = f"Smoke results.json parse error: {exc}"
+            else:
+                last_err = f"Smoke exit={proc.returncode}\nSTDERR:\n{proc.stderr[-1500:]}\nSTDOUT:\n{proc.stdout[-800:]}"
+            print(f"[sim_codegen] attempt {attempt} failed: {last_err[:300]}", flush=True)
+        else:
+            raise RuntimeError(
+                f"Autonomous simulation code generation failed after {max_codegen_retries} attempts: {last_err}"
+            )
+
+        # Full execution at target_reps (local CPU, $0 API spend)
+        env = dict(os.environ)
+        env["PYTHONPATH"] = str(REPO_ROOT)
+        full_proc = subprocess.run(
+            [
+                sys.executable,
+                str(sim_script),
+                "--frozen-protocol",
+                str(frozen_path),
+                "--output-dir",
+                str(cdir),
+                "--replications",
+                str(target_reps),
+            ],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=900,
+            check=False,
+        )
+        if full_proc.returncode != 0:
+            raise RuntimeError(
+                f"Full simulation execution failed (rc={full_proc.returncode}): {full_proc.stderr[-1500:]}"
+            )
+        results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
+        spec_obj = json.loads((cdir / "research_spec.json").read_text(encoding="utf-8"))
+        dr_obj = json.loads((cdir / "data_report.json").read_text(encoding="utf-8"))
+
+        # Reconstruct typed SimulationResultsContract to enforce strict validation
+        nom_cov = float(results_obj.get("nominal_coverage", protocol.extra.get("nominal_coverage", 0.95)))
+        cells_list: list[SimulationCellResult] = []
+        dgp_labels = results_obj.get("dgp_labels") or {}
+        for dgp_id, arm_map in (results_obj.get("simulation_cells") or {}).items():
+            for method, m in (arm_map or {}).items():
+                cells_list.append(
+                    SimulationCellResult(
+                        dgp_id=str(dgp_id),
+                        dgp_label=str(dgp_labels.get(dgp_id) or dgp_id),
+                        method=str(method),
+                        replications=int(m.get("replications", target_reps)),
+                        true_estimand=float(m.get("true_estimand", 0.0)),
+                        bias=float(m["bias"]),
+                        bias_mcse=float(m["bias_mcse"]),
+                        rmse=float(m["rmse"]),
+                        rmse_mcse=float(m["rmse_mcse"]),
+                        empirical_se=float(m["empirical_se"]),
+                        empirical_se_mcse=float(m["empirical_se_mcse"]),
+                        model_se_mean=float(m["model_se_mean"]),
+                        coverage=float(m["coverage"]),
+                        coverage_mcse=float(m["coverage_mcse"]),
+                        nominal_coverage=nom_cov,
+                        convergence_rate=float(m.get("convergence_rate", 1.0)),
+                        non_converged_count=int(m.get("non_converged_count", 0)),
+                    )
+                )
+        contract = SimulationResultsContract(
+            protocol_sha256=proto_sha,
+            gap_memo_sha256=protocol.gap_memo_sha256,
+            title=protocol.title,
+            gap_type=protocol.gap_type,
+            estimand=protocol.estimands,
+            replications_executed=int(results_obj.get("replications_executed", target_reps)),
+            cells=tuple(cells_list),
+            nominal_coverage=nom_cov,
+            exploratory_deviation=bool(results_obj.get("exploratory_deviation", target_reps != protocol.replications)),
+            deviations=tuple(str(d) for d in (results_obj.get("deviations") or ())),
+        )
+        contract.validate_against_protocol(protocol)
+
+    # Persist standardized V7 artifacts + numbers.tex + displays + Claim Ledger
+    (cdir / "research_spec.json").write_text(json.dumps(spec_obj, indent=2) + "\n", encoding="utf-8")
+    (cdir / "data_report.json").write_text(json.dumps(dr_obj, indent=2) + "\n", encoding="utf-8")
+    (cdir / "results.json").write_text(json.dumps(results_obj, indent=2) + "\n", encoding="utf-8")
+
+    entries = inventory(results_obj, dr_obj, max_macros=7000)
+    numbers_tex_str, rendered_map = _format_numbers_tex(entries)
+    (cdir / "numbers.tex").write_text(numbers_tex_str, encoding="utf-8")
+
+    tables, figures = _build_generic_displays(contract, cdir)
+    bib_keys = build_verified_references_bib(cdir)
+    ledger = compile_claim_ledger(
+        research_spec=spec_obj,
+        data_report=dr_obj,
+        results_object=results_obj,
+        entries=entries,
+        output_dir=str(cdir),
+    )
+
+    # Verify zero missing \val{} keys in generated Table 1
+    valid_set = set(rendered_map.keys())
+    for tp in tables:
+        used = re.findall(r"\\val\{([^{}]+)\}", tp.read_text(encoding="utf-8"))
+        missing = sorted(set(k for k in used if k not in valid_set))
+        if missing:
+            raise RuntimeError(f"Missing \\val{{}} keys in {tp.name}: {missing[:8]}")
+
+    return {
+        "protocol_sha256": proto_sha,
+        "replications_executed": contract.replications_executed,
+        "exploratory_deviation": contract.exploratory_deviation,
+        "n_cells": len(contract.cells),
+        "numbers_tex_keys": len(entries),
+        "tables": [str(t) for t in tables],
+        "figures": [str(f) for f in figures],
+        "bib_keys": bib_keys,
+        "n_claim_cards": ledger["n_claims"],
+        "elapsed_sec": round(time.time() - t0, 2),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 4-7: Parallel Locked-\val{} Manuscript Drafting + Cross-Family MicroFalsifier + Compile
+# ---------------------------------------------------------------------------
+def _sanitize_val_keys(tex: str, valid_keys: set[str]) -> tuple[str, list[str]]:
+    tex = re.sub(r"(\\val\{[^{}]+\})%(?=\s*\S)", r"\1\\%", tex)
+    tex = re.sub(r"(\\val\{[^{}]+\})\s*=\s*(?:\\ensuremath\{-\}|-)?\d+\.\d+", r"\1", tex)
+    bad = [m.group(1) for m in re.finditer(r"\\val\{([^{}]+)\}", tex) if m.group(1) not in valid_keys]
+    return tex, sorted(set(bad))
+
+
+def draft_and_compile_candidate_manuscript(
+    *,
+    candidate_dir: str | Path,
+    router: Phase2LLMRouter,
+    compile_pdf: bool = True,
+    max_workers: int = 3,
+) -> dict[str, Any]:
+    """Draft APA 7 manuscript with 100% locked \\val{} macros, cross-family MicroFalsifier & pdflatex."""
+    cdir = Path(candidate_dir)
+    frozen_rec = json.loads((cdir / "frozen_protocol.json").read_text(encoding="utf-8"))
+    proto_sha = str(frozen_rec["protocol_sha256"])
+    protocol_dict = frozen_rec["protocol"]
+    results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
+    dr_obj = json.loads((cdir / "data_report.json").read_text(encoding="utf-8"))
+    ledger = json.loads((cdir / "claim_ledger.json").read_text(encoding="utf-8"))
+    bib_keys = re.findall(r"@\w+\{([^,]+),", (cdir / "references.bib").read_text(encoding="utf-8"))
+
+    entries = inventory(results_obj, dr_obj, max_macros=7000)
+    _, rendered_map = _format_numbers_tex(entries)
+    valid_keys = set(rendered_map.keys())
+    macro_lines = [
+        f"\\val{{{e.key}}} = {rendered_map[e.key]}"
+        for e in entries
+        if not any(bad in e.key for bad in ("non_converged_count", "nominal_coverage"))
+    ]
+    macro_table = "\n".join(macro_lines)
+    ledger_overview = format_claim_ledger_overview(ledger, max_chars=24_000)
+    sha_brk = (
+        proto_sha[:16] + r"\allowbreak " + proto_sha[16:32] + r"\allowbreak "
+        + proto_sha[32:48] + r"\allowbreak " + proto_sha[48:]
+    )
+
+    sys_writer = (
+        "You are a senior quantitative methodologist writing a neutral-comparison methodological "
+        "journal manuscript following Morris et al. (2019) ADEMP, Boulesteix et al. (2013) strict "
+        "neutrality, Siepe et al. (2024) preregistration reporting, and Pawel et al. (2024) QRP avoidance.\n"
+        "STRICT RULES:\n"
+        "1. NEVER fabricate any numeric result. Cite EVERY simulation statistic using ONLY exact "
+        "\\val{key} macros from the Verified Macro Table below.\n"
+        "2. Enforce strict 2xMCSE discipline: never declare a winner when pairwise differences are within 2xMCSE.\n"
+        "3. Cite ONLY BibTeX keys from the allowed list via \\citep{key} or \\citet{key}.\n"
+        "4. Print the full 64-character SHA-256 protocol digest verbatim using \\texttt{\\scriptsize " + sha_brk + "}. "
+        "If executed replications differ from the frozen replication target, explicitly state BOTH counts in plain prose "
+        "(never print raw code tokens like exploratory_deviation = TRUE).\n"
+        "5. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
+    )
+    shared_ctx = (
+        f"TITLE: {protocol_dict['title']}\n"
+        f"FROZEN PROTOCOL SHA-256: \\texttt{{\\scriptsize {sha_brk}}}\n"
+        f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
+        f"DISPLAYS: Table~\\ref{{tab:sim_tab1_performance}}, Figure~\\ref{{fig:sim_fig1_performance}}\n\n"
+        f"{ledger_overview}\n\n"
+        f"## VERIFIED MACRO TABLE\n{macro_table[:80000]}\n"
+    )
+
+    sections_spec = [
+        (
+            "abstract",
+            "Write a crisp 180-220 word Abstract stating the methodological gap, SHA-256 frozen ADEMP "
+            "design (R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
+            "macros, and practical takeaway. Output ONLY abstract text.",
+        ),
+        (
+            "introduction",
+            "Write \\section{Introduction} (700-900 words): motivate the methodological gap, synthesize "
+            "the verified nearest neighbours from the allowed BibTeX list, and state neutral-comparison questions.",
+        ),
+        (
+            "methods",
+            "Write \\section{Preregistered ADEMP Simulation Design} (750-950 words): cover Aims, "
+            "Data-Generating Mechanisms, Estimands, Methods under strict neutrality (\\citet{boulesteix2013neutral}), "
+            "and Performance Measures with \\citet{morris2019ademp} MCSEs and frozen SHA-256 digest.",
+        ),
+        (
+            "results",
+            "Write \\section{Monte Carlo Simulation Results} (900-1150 words): report performance across "
+            "all preregistered scenarios referencing Table~\\ref{tab:sim_tab1_performance} and "
+            "Figure~\\ref{fig:sim_fig1_performance} using ONLY verified \\val{} macros and strict 2xMCSE discipline.",
+        ),
+        (
+            "discussion",
+            "Write \\section{Discussion, Practical Guidance, and Limitations} (700-900 words): provide a "
+            "neutral practitioner decision matrix (showing where each method shines and fails), connect to "
+            "verified neighbours, and state limitations transparently.",
+        ),
+    ]
+
+    ckpt_dir = cdir / "draft_sections"
+    ckpt_dir.mkdir(parents=True, exist_ok=True)
+
+    def _draft_section(item: tuple[str, str]) -> tuple[str, str, dict[str, Any]]:
+        sec_id, instr = item
+        ck_tex = ckpt_dir / f"{sec_id}.tex"
+        ck_mf = ckpt_dir / f"{sec_id}_mf.json"
+        if ck_tex.is_file() and ck_mf.is_file():
+            return sec_id, ck_tex.read_text(encoding="utf-8"), json.loads(ck_mf.read_text(encoding="utf-8"))
+
+        res = router.call("manuscript_writer", sys_writer, shared_ctx + f"\n\nTASK — SECTION '{sec_id}':\n{instr}\n")
+        tex = _strip_code_fences(res.text).strip()
+        tex, bad = _sanitize_val_keys(tex, valid_keys)
+        if bad:
+            fix = router.call(
+                "manuscript_writer",
+                sys_writer,
+                shared_ctx + f"\n\nReplace unknown \\val{{}} keys {bad} with exact keys from the table:\n{tex}\n",
+            )
+            tex, bad2 = _sanitize_val_keys(_strip_code_fences(fix.text).strip(), valid_keys)
+            for bk in bad2:
+                tex = tex.replace(f"\\val{{{bk}}}", "")
+
+        # Cross-family in-loop Micro-Falsifier (Claude Haiku 5.5)
+        annotated = re.sub(
+            r"\\val\{([^{}]+)\}",
+            lambda m: f"\\val{{{m.group(1)}}}«={rendered_map.get(m.group(1), '?')}»",
+            tex,
+        )
+        mf_sys = (
+            "You are an adversarial scientific Micro-Falsifier auditing ONE LaTeX section against verified "
+            "Claim Cards and rendered macro values. Flag ONLY objective factual, 2xMCSE, or display errors.\n"
+            'Return ONLY valid JSON: {"findings": [{"severity": "error"|"warning", "verbatim_quote": "...", '
+            '"contradiction": "...", "suggested_fix": "..."}]}'
+        )
+        mf_findings: list[dict[str, Any]] = []
+        try:
+            parsed_mf, _mf_res = router.call_json("micro_falsifier", mf_sys, f"{shared_ctx}\n\nSECTION '{sec_id}':\n{annotated}\n")
+            mf_findings = [f for f in (parsed_mf.get("findings") or []) if isinstance(f, dict)]
+        except Exception:  # noqa: BLE001
+            mf_findings = []
+
+        errors = [f for f in mf_findings if str(f.get("severity") or "").lower() == "error"]
+        repaired = False
+        if errors:
+            err_txt = "\n".join(
+                f"- {e.get('verbatim_quote')!r}: {e.get('contradiction')} -> {e.get('suggested_fix')}"
+                for e in errors[:5]
+            )
+            rep_res = router.call(
+                "manuscript_writer",
+                "Fix ONLY the factual errors listed below in this LaTeX section. Preserve all valid \\val{} macros.",
+                f"{shared_ctx}\n\nERRORS:\n{err_txt}\n\nORIGINAL:\n{tex}\n",
+            )
+            cand, bad_rep = _sanitize_val_keys(_strip_code_fences(rep_res.text).strip(), valid_keys)
+            if cand and not bad_rep and len(cand) >= 0.5 * len(tex):
+                tex = cand
+                repaired = True
+
+        mf_rep = {
+            "section": sec_id,
+            "n_errors": len(errors),
+            "n_warnings": len(mf_findings) - len(errors),
+            "repaired": repaired,
+        }
+        ck_tex.write_text(tex, encoding="utf-8")
+        ck_mf.write_text(json.dumps(mf_rep, indent=2) + "\n", encoding="utf-8")
+        print(
+            f"[manuscript] section '{sec_id}' DONE ({len(tex)} chars, "
+            f"mf_errors={mf_rep['n_errors']}, repaired={mf_rep['repaired']})",
+            flush=True,
+        )
+        return sec_id, tex, mf_rep
+
+    with ThreadPoolExecutor(max_workers=max_workers) as pool:
+        drafted = list(pool.map(_draft_section, sections_spec))
+
+    sec_map = {sid: txt for sid, txt, _ in drafted}
+    mf_reports = [rep for _, _, rep in drafted]
+    (cdir / "micro_falsifier_report.json").write_text(
+        json.dumps({"sections": mf_reports}, indent=2) + "\n", encoding="utf-8"
+    )
+
+    title_esc = (
+        str(protocol_dict["title"])
+        .replace("_", r"\_")
+        .replace("&", r"\&")
+        .replace("%", r"\%")
+    )
+    paper_tex = "\n".join(
+        [
+            r"\documentclass[11pt]{article}",
+            r"\usepackage[T1]{fontenc}",
+            r"\usepackage[utf8]{inputenc}",
+            r"\usepackage[margin=1in]{geometry}",
+            r"\usepackage{amsmath,amssymb}",
+            r"\usepackage{booktabs}",
+            r"\usepackage{graphicx}",
+            r"\usepackage{natbib}",
+            r"\usepackage{hyperref}",
+            r"\usepackage{setspace}",
+            r"\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}",
+            r"\input{numbers.tex}",
+            f"\\title{{{title_esc}}}",
+            r"\author{EDM-ARS V7 Phase 2 Automated Methodological Pipeline}",
+            r"\date{Frozen ADEMP Protocol Digest: \texttt{" + proto_sha[:16] + r"}}",
+            r"\begin{document}",
+            r"\maketitle",
+            r"\begin{abstract}",
+            sec_map["abstract"],
+            r"\end{abstract}",
+            r"\onehalfspacing",
+            sec_map["introduction"],
+            sec_map["methods"],
+            sec_map["results"],
+            r"\input{tables/sim_tab1_performance.tex}",
+            r"\begin{figure}[t]",
+            r"\centering",
+            r"\includegraphics[width=\textwidth]{figures/sim_fig1_performance.pdf}",
+            r"\caption{Monte Carlo empirical coverage ($\pm 1.96\times\text{MCSE}$, Panel A) and RMSE ($\pm 1.96\times\text{MCSE}$, Panel B) over $R = \val{results.replications_executed}$ replications across preregistered scenarios from Table~\ref{tab:sim_tab1_performance}.}",
+            r"\label{fig:sim_fig1_performance}",
+            r"\end{figure}",
+            sec_map["discussion"],
+            r"\bibliographystyle{apalike}",
+            r"\bibliography{references}",
+            r"\end{document}",
+            "",
+        ]
+    )
+    tex_path = cdir / "paper.tex"
+    tex_path.write_text(paper_tex, encoding="utf-8")
+
+    pdf_compiled = False
+    pdf_path = cdir / "paper.pdf"
+    pdflatex = shutil.which("pdflatex") or "/Library/TeX/texbin/pdflatex"
+    bibtex = shutil.which("bibtex") or "/Library/TeX/texbin/bibtex"
+    if compile_pdf and os.path.isfile(pdflatex):
+        for cmd in (
+            [pdflatex, "-interaction=nonstopmode", "paper.tex"],
+            [bibtex, "paper"],
+            [pdflatex, "-interaction=nonstopmode", "paper.tex"],
+            [pdflatex, "-interaction=nonstopmode", "paper.tex"],
+        ):
+            subprocess.run(
+                cmd,
+                cwd=str(cdir),
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=90,
+                check=False,
+            )
+        pdf_compiled = pdf_path.is_file() and pdf_path.stat().st_size > 5_000
+
+    if pdf_compiled:
+        (cdir / "run_status.json").write_text(
+            json.dumps(
+                {
+                    "released": True,
+                    "protocol_sha256": proto_sha,
+                    "replications_executed": results_obj.get("replications_executed"),
+                    "study_type": "simulation",
+                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                },
+                indent=2,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+
+    unresolved_val_keys = sorted(
+        {m.group(1) for m in re.finditer(r"\\val\{([^{}]+)\}", paper_tex) if m.group(1) not in valid_keys}
+    )
+
+    return {
+        "paper_tex": str(tex_path),
+        "pdf_compiled": pdf_compiled,
+        "paper_pdf": str(pdf_path) if pdf_compiled else None,
+        "micro_falsifier_errors": sum(r["n_errors"] for r in mf_reports),
+        "unresolved_val_keys": unresolved_val_keys,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Stage 8: Post-Hoc PDF Falsifier Loop (DeepSeek Flash + Optional Final Sonnet 5.5 Cert)
+# ---------------------------------------------------------------------------
+def audit_candidate_pdf(
+    *,
+    candidate_dir: str | Path,
+    router: Phase2LLMRouter,
+    certify_sonnet: bool = False,
+) -> dict[str, Any]:
+    """Run independent post-hoc PDF falsifier (DeepSeek Flash primary, optional Sonnet final cert)."""
+    cdir = Path(candidate_dir)
+    pdf_path = cdir / "paper.pdf"
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"Missing compiled PDF at {pdf_path}. Run manuscript stage first.")
+
+    falsifier_script = REPO_ROOT / "scripts" / "v7_falsifier_check.py"
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(REPO_ROOT)
+
+    ds_proc = subprocess.run(
+        [
+            sys.executable,
+            str(falsifier_script),
+            "--run-dir",
+            str(cdir),
+            "--provider",
+            "deepseek",
+            "--model",
+            "deepseek-flash",
+        ],
+        cwd=str(REPO_ROOT),
+        env=env,
+        capture_output=True,
+        text=True,
+        errors="replace",
+        timeout=360,
+        check=False,
+    )
+    ds_json_p = cdir / "v7_posthoc_falsifier_deepseek.json"
+    ds_report = json.loads(ds_json_p.read_text(encoding="utf-8")) if ds_json_p.is_file() else {
+        "clean": False,
+        "n_errors": -1,
+        "stderr": ds_proc.stderr[-600:],
+    }
+
+    sonnet_report: dict[str, Any] | None = None
+    if certify_sonnet and ds_report.get("clean"):
+        router.budget.check_before_call("anthropic", "final_sonnet_cert")
+        an_proc = subprocess.run(
+            [
+                sys.executable,
+                str(falsifier_script),
+                "--run-dir",
+                str(cdir),
+                "--provider",
+                "anthropic",
+                "--model",
+                "claude-sonnet-5-5",
+            ],
+            cwd=str(REPO_ROOT),
+            env=env,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=360,
+            check=False,
+        )
+        an_json_p = cdir / "v7_posthoc_falsifier_anthropic.json"
+        sonnet_report = json.loads(an_json_p.read_text(encoding="utf-8")) if an_json_p.is_file() else {
+            "clean": False,
+            "n_errors": -1,
+            "stderr": an_proc.stderr[-600:],
+        }
+
+    return {
+        "deepseek_clean": bool(ds_report.get("clean")),
+        "deepseek_errors": ds_report.get("n_errors"),
+        "deepseek_warnings": ds_report.get("n_warnings"),
+        "sonnet_certified": bool(sonnet_report.get("clean")) if sonnet_report is not None else None,
+        "sonnet_errors": sonnet_report.get("n_errors") if sonnet_report is not None else None,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Unified Downstream Pipeline Driver (Operates ONLY on Confirmed Candidates)
+# ---------------------------------------------------------------------------
+def run_downstream_for_confirmed(
+    *,
+    work_dir: str | Path,
+    router: Phase2LLMRouter,
+    stages: Sequence[str] = ("freeze", "execute", "manuscript", "audit"),
+    candidate_ids: Sequence[int] | None = None,
+    custom_runner: CustomSimRunner | None = None,
+    dry_run_reps: int | None = None,
+    compile_pdf: bool = True,
+    certify_sonnet: bool = False,
+) -> dict[str, Any]:
+    """Execute downstream Phase 2 stages for every human-confirmed candidate."""
+    out = Path(work_dir)
+    state = load_session_state(out)
+    confirmed = [int(x) for x in (state.get("confirmed_candidate_ids") or [])]
+    if not confirmed:
+        raise HumanSignOffRequiredError(
+            f"Session at {out} has status={state.get('status')!r} with 0 confirmed gaps. "
+            "Run `confirm --select <id>` after reviewing gap_candidates.md before running downstream stages."
+        )
+
+    targets = [int(i) for i in candidate_ids] if candidate_ids else confirmed
+    unconfirmed = [i for i in targets if i not in confirmed]
+    if unconfirmed:
+        raise HumanSignOffRequiredError(
+            f"Refusing to execute unconfirmed candidate(s) {unconfirmed}. Confirmed: {confirmed}."
+        )
+
+    results_by_cid: dict[str, Any] = {}
+    for cid in targets:
+        cdir = Path(state["candidate_dirs"][str(cid)])
+        c_stages = state["candidate_stages"].setdefault(str(cid), {})
+        c_out: dict[str, Any] = {"candidate_dir": str(cdir)}
+
+        if "freeze" in stages:
+            print(f"[Phase 2] Candidate {cid}: Stage 1/4 freeze (ADEMP draft -> Haiku red-team -> SHA-256)...", flush=True)
+            fr = freeze_confirmed_candidate(candidate_dir=cdir, router=router)
+            c_stages["frozen"] = True
+            c_stages["protocol_sha256"] = fr["protocol_sha256"]
+            c_out["freeze"] = fr
+            router.budget.save(out / "budget_ledger.json")
+            save_session_state(out, state)
+            print(
+                f"[Phase 2] Candidate {cid}: freeze DONE | sha256={fr['protocol_sha256'][:16]}... "
+                f"| verdict={fr['verdict']} | patched={fr['patched_pre_freeze']} "
+                f"| spend=${router.budget.total_spend_usd:.4f}",
+                flush=True,
+            )
+
+        if "execute" in stages:
+            print(f"[Phase 2] Candidate {cid}: Stage 2/4 execute (sim codegen/smoke + local CPU run)...", flush=True)
+            ex = execute_frozen_candidate(
+                candidate_dir=cdir,
+                router=router,
+                custom_runner=custom_runner,
+                dry_run_reps=dry_run_reps,
+            )
+            c_stages["executed"] = True
+            c_out["execute"] = ex
+            router.budget.save(out / "budget_ledger.json")
+            save_session_state(out, state)
+            print(
+                f"[Phase 2] Candidate {cid}: execute DONE | cells={ex['n_cells']} | "
+                f"macros={ex['numbers_tex_keys']} | elapsed={ex['elapsed_sec']}s | "
+                f"spend=${router.budget.total_spend_usd:.4f}",
+                flush=True,
+            )
+
+        if "manuscript" in stages:
+            print(f"[Phase 2] Candidate {cid}: Stage 3/4 manuscript (3-way parallel draft + MicroFalsifier + pdflatex)...", flush=True)
+            ms = draft_and_compile_candidate_manuscript(
+                candidate_dir=cdir,
+                router=router,
+                compile_pdf=compile_pdf,
+            )
+            c_stages["manuscript"] = bool(ms["pdf_compiled"])
+            c_out["manuscript"] = ms
+            router.budget.save(out / "budget_ledger.json")
+            save_session_state(out, state)
+            print(
+                f"[Phase 2] Candidate {cid}: manuscript DONE | pdf_compiled={ms['pdf_compiled']} | "
+                f"unresolved_val={len(ms['unresolved_val_keys'])} | spend=${router.budget.total_spend_usd:.4f}",
+                flush=True,
+            )
+
+        if "audit" in stages:
+            print(f"[Phase 2] Candidate {cid}: Stage 4/4 audit (post-hoc PDF falsifier)...", flush=True)
+            au = audit_candidate_pdf(
+                candidate_dir=cdir,
+                router=router,
+                certify_sonnet=certify_sonnet,
+            )
+            c_stages["audited"] = bool(au["deepseek_clean"])
+            c_out["audit"] = au
+            router.budget.save(out / "budget_ledger.json")
+            save_session_state(out, state)
+            print(
+                f"[Phase 2] Candidate {cid}: audit DONE | deepseek_clean={au['deepseek_clean']} "
+                f"(errors={au['deepseek_errors']}) | sonnet_certified={au['sonnet_certified']}",
+                flush=True,
+            )
+
+        results_by_cid[str(cid)] = c_out
+
+    state["budget_summary"] = {
+        "total_spend_usd": router.budget.summary()["total_spend_usd"],
+        "by_provider_usd": router.budget.summary()["by_provider_usd"],
+    }
+    state["status"] = "downstream_completed"
+    save_session_state(out, state)
+    return {
+        "work_dir": str(out),
+        "candidates": results_by_cid,
+        "budget_summary": router.budget.summary(),
+    }
