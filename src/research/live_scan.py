@@ -1,0 +1,652 @@
+"""Multi-source live literature scanner & local educational dataset cataloger.
+
+Extends ``src/research/scan.py`` (arXiv + OpenAlex) with:
+- Semantic Scholar Graph API (using ``SEMANTIC_SCHOLAR_API_KEY`` when set)
+- Crossref API (targeted methodological & educational statistics journals)
+- Concise arXiv multi-term queries (avoiding exact-phrase 0-hit failure modes)
+- Rich bibliographic metadata (authors, venue, DOI, arXiv ID, citation count)
+  so every downstream NearestNeighbour and BibTeX entry is 100% grounded in
+  live retrieved records (zero fabricated citations)
+- Local dataset discovery over ``data_registry/datasets/*.yaml`` and ``data/raw/``
+  (strictly excluding sealed/heldout directories).
+
+Fully testable offline via injected ``Transport`` callables.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Iterable, Mapping, Sequence
+
+import requests
+import yaml
+
+from src.research.scan import (
+    ARXIV_CATEGORIES,
+    METHODS_JOURNALS,
+    Query,
+    Record,
+    ScanResult,
+    Transport,
+)
+
+EXTENDED_METHODS_JOURNALS: tuple[str, ...] = METHODS_JOURNALS + (
+    "Journal of Educational Data Mining",
+    "AERA Open",
+    "Biometrics",
+    "Journal of the American Statistical Association",
+)
+
+# Sealed paths that must NEVER be inspected or referenced by automated discovery
+_FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
+    "heldout",
+    "prose_style",
+    "prose_heldout_sealed",
+    "style_pass",
+    "LSAR-public",
+)
+
+
+@dataclass(frozen=True)
+class EnrichedRecord:
+    """Bibliographically complete retrieved paper record (convertible to ``scan.Record``)."""
+
+    source: str
+    title: str
+    identifier: str = ""  # Canonical DOI, arXiv URL, or Semantic Scholar ID
+    year: int | None = None
+    abstract: str = ""
+    authors: tuple[str, ...] = ()
+    venue: str = ""
+    doi: str = ""
+    arxiv_id: str = ""
+    citation_count: int | None = None
+
+    def to_scan_record(self) -> Record:
+        return Record(
+            source=self.source,
+            title=self.title,
+            identifier=self.identifier or self.doi or self.arxiv_id,
+            year=self.year,
+            abstract=self.abstract,
+        )
+
+    def short_citation(self) -> str:
+        yr = str(self.year) if self.year else "n.d."
+        if not self.authors:
+            lead = "Unknown"
+        elif len(self.authors) == 1:
+            lead = self.authors[0].split()[-1]
+        elif len(self.authors) == 2:
+            lead = f"{self.authors[0].split()[-1]} & {self.authors[1].split()[-1]}"
+        else:
+            lead = f"{self.authors[0].split()[-1]} et al."
+        venue_part = f", {self.venue}" if self.venue else ""
+        return f"{lead} ({yr}{venue_part})"
+
+    def canonical_resolves(self) -> str:
+        if self.doi:
+            d = self.doi.removeprefix("https://doi.org/").removeprefix("http://dx.doi.org/")
+            return f"doi:{d}"
+        if self.arxiv_id:
+            return f"arXiv:{self.arxiv_id.removeprefix('arXiv:')}"
+        return self.identifier
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "source": self.source,
+            "title": self.title,
+            "identifier": self.identifier,
+            "year": self.year,
+            "abstract": self.abstract,
+            "authors": list(self.authors),
+            "venue": self.venue,
+            "doi": self.doi,
+            "arxiv_id": self.arxiv_id,
+            "citation_count": self.citation_count,
+            "short_citation": self.short_citation(),
+            "resolves": self.canonical_resolves(),
+        }
+
+
+@dataclass
+class MultiSourceScanResult:
+    queries: list[Query] = field(default_factory=list)
+    records: list[EnrichedRecord] = field(default_factory=list)
+    failures: list[str] = field(default_factory=list)
+    n_duplicates: int = 0
+
+    def to_scan_result(self) -> ScanResult:
+        return ScanResult(
+            queries=list(self.queries),
+            records=[r.to_scan_record() for r in self.records],
+            failures=list(self.failures),
+            n_duplicates=self.n_duplicates,
+        )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "n_queries": len(self.queries),
+            "n_records": len(self.records),
+            "n_duplicates": self.n_duplicates,
+            "failures": list(self.failures),
+            "queries": [q.to_dict() for q in self.queries],
+            "records": [r.to_dict() for r in self.records],
+        }
+
+
+def _dedupe_enriched_key(rec: EnrichedRecord) -> str:
+    if rec.doi:
+        return "doi:" + rec.doi.lower().removeprefix("https://doi.org/").strip("/")
+    if rec.arxiv_id:
+        aid = re.sub(r"v\d+$", "", rec.arxiv_id.lower().removeprefix("arxiv:").strip())
+        return "arxiv:" + aid
+    return "title:" + re.sub(r"[^a-z0-9]+", "", rec.title.lower())
+
+
+def build_multi_source_plan(
+    queries_by_source: Mapping[str, Sequence[str]],
+    *,
+    years: tuple[int, int] = (2020, 2026),
+    per_query: int = 12,
+    include_openalex: bool = False,
+) -> list[Query]:
+    """Construct deterministic multi-source API queries from structured search phrases.
+
+    ``queries_by_source`` accepts keys: ``arxiv`` (concise 2-4 word phrases),
+    ``semantic_scholar``, ``crossref``, and optionally ``openalex``.
+    """
+    plan: list[Query] = []
+
+    for phrase in queries_by_source.get("semantic_scholar") or ():
+        q = phrase.strip()
+        if not q:
+            continue
+        plan.append(
+            Query(
+                source="semantic_scholar",
+                purpose=f"Semantic Scholar literature scan: {q}",
+                url="https://api.semanticscholar.org/graph/v1/paper/search",
+                params={
+                    "query": q,
+                    "limit": min(per_query, 25),
+                    "year": f"{years[0]}-{years[1]}",
+                    "fields": "title,year,authors,venue,journal,abstract,citationCount,externalIds",
+                },
+            )
+        )
+
+    for phrase in queries_by_source.get("arxiv") or ():
+        q = phrase.strip()
+        if not q:
+            continue
+        # Join individual tokens with AND rather than brittle exact-phrase quoting
+        tokens = [t for t in re.findall(r"[A-Za-z0-9-]+", q) if len(t) > 1][:5]
+        if not tokens:
+            continue
+        term_expr = " AND ".join(f"all:{t}" for t in tokens)
+        cat_expr = " OR ".join(f"cat:{c}" for c in ARXIV_CATEGORIES)
+        plan.append(
+            Query(
+                source="arxiv",
+                purpose=f"arXiv methods scan ({', '.join(ARXIV_CATEGORIES)}): {q}",
+                url="https://export.arxiv.org/api/query",
+                params={
+                    "search_query": f"({cat_expr}) AND ({term_expr})",
+                    "max_results": min(per_query, 20),
+                    "sortBy": "relevance",
+                    "sortOrder": "descending",
+                },
+            )
+        )
+
+    for phrase in queries_by_source.get("crossref") or ():
+        q = phrase.strip()
+        if not q:
+            continue
+        plan.append(
+            Query(
+                source="crossref",
+                purpose=f"Crossref journal literature scan: {q}",
+                url="https://api.crossref.org/works",
+                params={
+                    "query.bibliographic": q,
+                    "filter": f"from-pub-date:{years[0]}-01-01,type:journal-article",
+                    "rows": min(per_query, 15),
+                    "sort": "relevance",
+                },
+            )
+        )
+
+    if include_openalex:
+        for phrase in queries_by_source.get("openalex") or ():
+            q = phrase.strip()
+            if not q:
+                continue
+            plan.append(
+                Query(
+                    source="openalex",
+                    purpose=f"OpenAlex methods scan: {q}",
+                    url="https://api.openalex.org/works",
+                    params={
+                        "search": q,
+                        "filter": f"from_publication_date:{years[0]}-01-01",
+                        "per-page": min(per_query, 15),
+                    },
+                )
+            )
+
+    return plan
+
+
+# ---------------------------------------------------------------------------
+# Source Parsers
+# ---------------------------------------------------------------------------
+def parse_arxiv_enriched(body: str) -> list[EnrichedRecord]:
+    out: list[EnrichedRecord] = []
+    for entry in re.findall(r"<entry>(.*?)</entry>", body, re.DOTALL):
+        tm = re.search(r"<title>(.*?)</title>", entry, re.DOTALL)
+        if not tm:
+            continue
+        title = re.sub(r"\s+", " ", tm.group(1)).strip()
+        im = re.search(r"<id>(.*?)</id>", entry, re.DOTALL)
+        ident = im.group(1).strip() if im else ""
+        aid = ""
+        am = re.search(r"arxiv\.org/abs/([0-9]+\.[0-9]+(?:v\d+)?)", ident)
+        if am:
+            aid = am.group(1)
+        sm = re.search(r"<summary>(.*?)</summary>", entry, re.DOTALL)
+        abstract = re.sub(r"\s+", " ", sm.group(1)).strip() if sm else ""
+        pm = re.search(r"<published>(\d{4})", entry)
+        year = int(pm.group(1)) if pm else None
+        authors = tuple(
+            re.sub(r"\s+", " ", a).strip()
+            for a in re.findall(r"<author>\s*<name>(.*?)</name>", entry, re.DOTALL)
+        )
+        out.append(
+            EnrichedRecord(
+                source="arxiv",
+                title=title,
+                identifier=ident or (f"arXiv:{aid}" if aid else ""),
+                year=year,
+                abstract=abstract,
+                authors=authors[:8],
+                venue="arXiv preprint",
+                arxiv_id=aid,
+            )
+        )
+    return out
+
+
+def parse_semantic_scholar_enriched(body: str) -> list[EnrichedRecord]:
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        return []
+    out: list[EnrichedRecord] = []
+    for item in payload.get("data") or []:
+        if not isinstance(item, dict):
+            continue
+        title = str(item.get("title") or "").strip()
+        if not title:
+            continue
+        ext = item.get("externalIds") or {}
+        doi = str(ext.get("DOI") or "").strip()
+        arxiv_id = str(ext.get("ArXiv") or "").strip()
+        ident = f"https://doi.org/{doi}" if doi else (f"arXiv:{arxiv_id}" if arxiv_id else str(item.get("paperId") or ""))
+        authors = tuple(
+            str(a.get("name") or "").strip()
+            for a in (item.get("authors") or [])
+            if isinstance(a, dict) and a.get("name")
+        )
+        venue = str(item.get("venue") or "").strip()
+        if not venue and isinstance(item.get("journal"), dict):
+            venue = str(item["journal"].get("name") or "").strip()
+        year_raw = item.get("year")
+        year = int(year_raw) if isinstance(year_raw, int) else None
+        cc_raw = item.get("citationCount")
+        cc = int(cc_raw) if isinstance(cc_raw, int) else None
+        out.append(
+            EnrichedRecord(
+                source="semantic_scholar",
+                title=title,
+                identifier=ident,
+                year=year,
+                abstract=str(item.get("abstract") or "").strip(),
+                authors=authors[:8],
+                venue=venue,
+                doi=doi,
+                arxiv_id=arxiv_id,
+                citation_count=cc,
+            )
+        )
+    return out
+
+
+def parse_crossref_enriched(body: str) -> list[EnrichedRecord]:
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        return []
+    items = (payload.get("message") or {}).get("items") or []
+    out: list[EnrichedRecord] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        titles = item.get("title") or []
+        title = str(titles[0] if titles else "").strip()
+        if not title:
+            continue
+        doi = str(item.get("DOI") or "").strip()
+        authors_list: list[str] = []
+        for a in (item.get("author") or [])[:8]:
+            if not isinstance(a, dict):
+                continue
+            fam = str(a.get("family") or "").strip()
+            giv = str(a.get("given") or "").strip()
+            if fam:
+                authors_list.append(f"{giv} {fam}".strip())
+        ct = item.get("container-title") or []
+        venue = str(ct[0] if ct else "").strip()
+        yr_block = (
+            item.get("published-print")
+            or item.get("published-online")
+            or item.get("issued")
+            or {}
+        )
+        parts = yr_block.get("date-parts") or [[None]]
+        year = int(parts[0][0]) if parts and parts[0] and isinstance(parts[0][0], int) else None
+        raw_abs = str(item.get("abstract") or "")
+        clean_abs = re.sub(r"<[^>]+>", " ", raw_abs)
+        clean_abs = re.sub(r"\s+", " ", clean_abs).strip()
+        cc_raw = item.get("is-referenced-by-count")
+        cc = int(cc_raw) if isinstance(cc_raw, int) else None
+        out.append(
+            EnrichedRecord(
+                source="crossref",
+                title=title,
+                identifier=f"https://doi.org/{doi}" if doi else "",
+                year=year,
+                abstract=clean_abs,
+                authors=tuple(authors_list),
+                venue=venue,
+                doi=doi,
+                citation_count=cc,
+            )
+        )
+    return out
+
+
+def parse_openalex_enriched(body: str) -> list[EnrichedRecord]:
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        return []
+    out: list[EnrichedRecord] = []
+    for work in payload.get("results") or []:
+        if not isinstance(work, dict):
+            continue
+        title = str(work.get("title") or work.get("display_name") or "").strip()
+        if not title:
+            continue
+        doi = str(work.get("doi") or "").strip().removeprefix("https://doi.org/")
+        ident = f"https://doi.org/{doi}" if doi else str(work.get("id") or "")
+        yr = work.get("publication_year")
+        year = int(yr) if isinstance(yr, int) else None
+        authors = tuple(
+            str((a.get("author") or {}).get("display_name") or "").strip()
+            for a in (work.get("authorships") or [])[:8]
+            if isinstance(a, dict) and (a.get("author") or {}).get("display_name")
+        )
+        venue = str(((work.get("primary_location") or {}).get("source") or {}).get("display_name") or "")
+        cc = work.get("cited_by_count")
+        out.append(
+            EnrichedRecord(
+                source="openalex",
+                title=title,
+                identifier=ident,
+                year=year,
+                authors=authors,
+                venue=venue,
+                doi=doi,
+                citation_count=int(cc) if isinstance(cc, int) else None,
+            )
+        )
+    return out
+
+
+_ENRICHED_PARSERS: dict[str, Callable[[str], list[EnrichedRecord]]] = {
+    "arxiv": parse_arxiv_enriched,
+    "semantic_scholar": parse_semantic_scholar_enriched,
+    "crossref": parse_crossref_enriched,
+    "openalex": parse_openalex_enriched,
+}
+
+
+def make_live_http_transport(
+    *,
+    timeout: float = 20.0,
+    delay_sec: float = 1.05,
+    user_agent: str = "EDM-ARS-Phase2/1.0 (mailto:edmars-research@example.org)",
+) -> Transport:
+    """Create a polite live HTTP transport supporting Semantic Scholar API key & pacing."""
+    s2_key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "").strip()
+    last_ts: dict[str, float] = {}
+
+    def _transport(url: str, params: dict[str, Any]) -> tuple[str, int]:
+        host = url.split("/")[2] if "://" in url else url
+        now = time.time()
+        gap = now - last_ts.get(host, 0.0)
+        if gap < delay_sec:
+            time.sleep(delay_sec - gap)
+        headers = {"User-Agent": user_agent}
+        if "semanticscholar.org" in host and s2_key:
+            headers["x-api-key"] = s2_key
+        resp = requests.get(url, params=params, headers=headers, timeout=timeout)
+        last_ts[host] = time.time()
+        return resp.text, int(resp.status_code)
+
+    return _transport
+
+
+def collect_multi_source(
+    plan: Iterable[Query],
+    transport: Transport,
+    *,
+    require_any: bool = True,
+) -> MultiSourceScanResult:
+    """Execute multi-source scan, merge/deduplicate preferring richer metadata (abstract+DOI)."""
+    res = MultiSourceScanResult()
+    raw_records: list[EnrichedRecord] = []
+
+    for query in plan:
+        res.queries.append(query)
+        try:
+            body, status = transport(query.url, query.params)
+        except Exception as exc:  # noqa: BLE001
+            res.failures.append(f"{query.source}: {type(exc).__name__}: {exc}")
+            continue
+        if status != 200:
+            res.failures.append(f"{query.source}: HTTP {status} ({query.purpose[:60]})")
+            continue
+        parser = _ENRICHED_PARSERS.get(query.source)
+        if parser is None:
+            res.failures.append(f"{query.source}: no parser")
+            continue
+        raw_records.extend(parser(body))
+
+    seen: dict[str, EnrichedRecord] = {}
+    for rec in raw_records:
+        key = _dedupe_enriched_key(rec)
+        if key in seen:
+            res.n_duplicates += 1
+            old = seen[key]
+            # Keep whichever copy has more bibliographic detail (abstract + DOI + authors)
+            old_score = int(bool(old.abstract)) * 3 + int(bool(old.doi)) * 2 + int(bool(old.authors))
+            new_score = int(bool(rec.abstract)) * 3 + int(bool(rec.doi)) * 2 + int(bool(rec.authors))
+            if new_score > old_score:
+                seen[key] = rec
+            continue
+        seen[key] = rec
+
+    res.records = list(seen.values())
+    if require_any and not res.records:
+        raise RuntimeError(
+            f"Multi-source literature scan returned 0 records across {len(res.queries)} queries "
+            f"({'; '.join(res.failures[:4])})."
+        )
+    return res
+
+
+# ---------------------------------------------------------------------------
+# Local Educational Dataset Cataloger (Safe Read-Only Discovery)
+# ---------------------------------------------------------------------------
+@dataclass(frozen=True)
+class LocalDatasetEntry:
+    dataset_id: str
+    full_name: str
+    local_path: str
+    registered_yaml: str = ""
+    structure: str = ""
+    capabilities: tuple[str, ...] = ()
+    notes: str = ""
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "dataset_id": self.dataset_id,
+            "full_name": self.full_name,
+            "local_path": self.local_path,
+            "registered_yaml": self.registered_yaml,
+            "structure": self.structure,
+            "capabilities": list(self.capabilities),
+            "notes": self.notes,
+        }
+
+
+def discover_local_datasets(repo_root: str | Path) -> list[LocalDatasetEntry]:
+    """Safely catalog registered datasets and raw folders without touching sealed paths."""
+    root = Path(repo_root)
+    entries: dict[str, LocalDatasetEntry] = {}
+
+    reg_dir = root / "data_registry" / "datasets"
+    if reg_dir.is_dir():
+        for yp in sorted(reg_dir.glob("*.yaml")):
+            if yp.name.endswith("_draft.yaml") or any(tok in str(yp) for tok in _FORBIDDEN_PATH_TOKENS):
+                continue
+            try:
+                cfg = yaml.safe_load(yp.read_text(encoding="utf-8")) or {}
+            except Exception:  # noqa: BLE001
+                continue
+            ds_id = str(cfg.get("name") or yp.stem)
+            full_name = str(cfg.get("full_name") or ds_id)
+            struct = str(cfg.get("data_structure") or "tabular")
+            caps: list[str] = []
+            if "multilevel" in struct.lower():
+                caps.append("multilevel")
+            if cfg.get("waves") or "longitudinal" in full_name.lower():
+                caps.append("longitudinal")
+            sd = cfg.get("survey_design") or {}
+            if isinstance(sd, dict) and (sd.get("weights") or {}).get("available"):
+                caps.append("survey_weights_brr")
+            ml_note = str(cfg.get("multilevel_note") or "")
+            if "suppressed" in ml_note.lower():
+                caps.append("school_ids_suppressed")
+            elif "multilevel" in struct.lower():
+                caps.append("school_ids_observed")
+            levels = cfg.get("levels") or {}
+            lvl_str = ", ".join(f"{k}={v}" for k, v in levels.items()) if isinstance(levels, dict) else ""
+            raw_guess = root / "data" / "raw" / ds_id
+            if ds_id == "hsls09_public":
+                raw_guess = root / "data" / "raw" / "hsls_17_student_pets_sr_v1_0.csv"
+            entries[ds_id] = LocalDatasetEntry(
+                dataset_id=ds_id,
+                full_name=full_name,
+                local_path=str(raw_guess.relative_to(root)) if raw_guess.exists() else f"data/raw/{ds_id}",
+                registered_yaml=str(yp.relative_to(root)),
+                structure=struct,
+                capabilities=tuple(sorted(set(caps))),
+                notes=f"{lvl_str}. {ml_note[:200]}".strip(". "),
+            )
+
+    raw_dir = root / "data" / "raw"
+    known_raw_hints: dict[str, tuple[str, str, tuple[str, ...], str]] = {
+        "TIMSS_2023": (
+            "IEA TIMSS 2023 Grade 8 International Mathematics & Science Assessment",
+            "multilevel_ilsa",
+            ("multilevel", "school_ids_observed", "plausible_values", "survey_weights_jrr", "multi_country"),
+            "47 Grade 8 country SPSS files with 5 plausible values, jackknife replicate weights, and school IDs.",
+        ),
+        "PISA_2022": (
+            "OECD PISA 2022 International Student Assessment",
+            "multilevel_ilsa",
+            ("multilevel", "school_ids_observed", "plausible_values", "survey_weights_brr", "multi_country"),
+            "International 15-year-old assessment with 10 plausible values, BRR weights, and school context.",
+        ),
+        "Project_STAR": (
+            "Tennessee Project STAR Class-Size Randomized Controlled Trial",
+            "cluster_rct",
+            ("multilevel", "rct", "longitudinal", "school_ids_observed"),
+            "Classic K-3 class-size randomized experiment with attrition and compliance.",
+        ),
+        "ECLS_K_1998_99": (
+            "NCES Early Childhood Longitudinal Study (ECLS-K:1998-99)",
+            "multilevel_longitudinal",
+            ("multilevel", "longitudinal", "survey_weights"),
+            "Multi-wave K-8 longitudinal educational cohort.",
+        ),
+        "Leiden_COVID19_EMA": (
+            "Leiden COVID-19 Ecological Momentary Assessment (Intensive Longitudinal)",
+            "intensive_longitudinal",
+            ("longitudinal", "time_series", "ema", "multilevel"),
+            "Repeated-measures intensive longitudinal EMA panel.",
+        ),
+        "ICCS_2016": (
+            "IEA International Civic and Citizenship Education Study (ICCS 2016)",
+            "multilevel_ilsa",
+            ("multilevel", "plausible_values", "survey_weights_jrr", "multi_country"),
+            "Large-scale civic assessment with plausible values and school clustering.",
+        ),
+        "ESS_Round_6_2012": (
+            "European Social Survey Round 6 (2012)",
+            "cross_national_survey",
+            ("multi_country", "survey_weights", "psychometrics"),
+            "Cross-national measurement invariance and well-being survey.",
+        ),
+    }
+
+    if raw_dir.is_dir():
+        for child in sorted(raw_dir.iterdir()):
+            name = child.name
+            if name.startswith(".") or name.endswith(".json") or name.endswith(".md"):
+                continue
+            if any(tok in name.lower() for tok in _FORBIDDEN_PATH_TOKENS):
+                continue
+            # Skip already registered via YAML
+            norm = name.lower().replace("-", "_")
+            if any(norm.startswith(k.split("_")[0]) for k in entries):
+                continue
+            if name in known_raw_hints:
+                fn, st, caps, nt = known_raw_hints[name]
+                entries[name] = LocalDatasetEntry(
+                    dataset_id=name,
+                    full_name=fn,
+                    local_path=str(child.relative_to(root)),
+                    structure=st,
+                    capabilities=caps,
+                    notes=nt,
+                )
+            elif child.is_dir():
+                entries[name] = LocalDatasetEntry(
+                    dataset_id=name,
+                    full_name=name,
+                    local_path=str(child.relative_to(root)),
+                    structure="unregistered_local",
+                    capabilities=("local_raw_files",),
+                    notes="Unregistered raw dataset directory present locally.",
+                )
+
+    return sorted(entries.values(), key=lambda e: e.dataset_id.lower())
