@@ -445,7 +445,7 @@ class Verifier(BaseAgent):
         return findings, notes
 
     def _vision_capable(self) -> bool:
-        return self._provider in ("deepseek", "openai")
+        return self._provider in ("deepseek", "openai", "anthropic", "gemini")
 
     def _resolve_figure(self, ref: str) -> str | None:
         stem = ref.split(".")[0]

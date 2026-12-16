@@ -88,6 +88,27 @@ class Critic(BaseAgent):
         results = results_object if results_object is not None else self.ctx.results_object
         cycle = revision_cycle if revision_cycle is not None else self.ctx.revision_cycle
 
+        # V7 M3.3: Parallel Clean-Context Critic (Methodologist + Substantive
+        # concurrent threads + deterministic merger) when gated on.
+        v7_cfg = (getattr(self, "config", None) or {}).get("v7") or {}
+        pc_cfg = (
+            v7_cfg.get("parallel_critic")
+            if isinstance(v7_cfg.get("parallel_critic"), dict)
+            else {}
+        )
+        if v7_cfg.get("enabled", False) and pc_cfg.get("enabled", False):
+            from src.agents.parallel_critic import run_parallel_critic
+
+            return run_parallel_critic(
+                critic_agent=self,
+                research_spec=spec,
+                data_report=report,
+                results_object=results,
+                revision_cycle=cycle,
+                findings_memory_summary=findings_memory_summary,
+                pre_critic_failures=pre_critic_failures or [],
+            )
+
         registry = self.load_registry()
         # Phase 1h H5: only the registry entries this spec uses reach the prompt.
         from src.registry_context import registry_for_prompt
@@ -132,7 +153,7 @@ class Critic(BaseAgent):
                     "one re-prompt retry before abort."
                 ),
             })
-            retry_response = self.call_llm(
+            retry_response = self._call_critic_llm(
                 user_message
                 + "\n\nIMPORTANT: Your previous response's JSON was malformed "
                 f"({first_err}). Re-emit the COMPLETE review_report as a single "
@@ -140,6 +161,7 @@ class Critic(BaseAgent):
                 "inside strings; do not truncate."
                 + _COMPACT_SCHEMA_INSTRUCTION,
                 max_tokens=self._review_retry_budget(self._critic_budget()),
+                on_truncation="record",
             )
             json_text = self._extract_last_json_object(retry_response)
             review_report = parse_llm_json(json_text)  # 2nd failure aborts per SPEC §8
@@ -209,6 +231,32 @@ class Critic(BaseAgent):
         doubled = max(int(budget) * 2, int(budget) + 4096)
         return min(doubled, _CRITIC_MAX_MAX_TOKENS)
 
+    def _call_critic_llm(
+        self,
+        user_message: str,
+        *,
+        max_tokens: int,
+        on_truncation: str = "raise",
+    ) -> str:
+        """Invoke Critic LLM, caching run-constant head via ``cache_prefix`` in V7."""
+        v7_enabled = bool((((getattr(self, "config", None) or {}).get("v7")) or {}).get("enabled", False))
+        marker = "\n\n## data_report.json\n"
+        if v7_enabled and getattr(self, "_provider", "") == "anthropic" and marker in user_message:
+            head, tail = user_message.split(marker, 1)
+            try:
+                return self.call_llm(
+                    "## data_report.json\n" + tail,
+                    max_tokens=max_tokens,
+                    on_truncation=on_truncation,
+                    cache_prefix=head,
+                )
+            except TypeError as exc:
+                if "cache_prefix" not in str(exc):
+                    raise
+        return self.call_llm(
+            user_message, max_tokens=max_tokens, on_truncation=on_truncation
+        )
+
     def _review_response(self, user_message: str) -> str:
         """One review call, with ONE truncation-aware retry.
 
@@ -222,7 +270,7 @@ class Critic(BaseAgent):
         """
         budget = self._critic_budget()
         try:
-            return self.call_llm(
+            return self._call_critic_llm(
                 user_message, max_tokens=budget, on_truncation="raise"
             )
         except TruncatedResponseError as first:
@@ -238,7 +286,7 @@ class Critic(BaseAgent):
             })
             retry_budget = self._review_retry_budget(budget)
             try:
-                retry_text = self.call_llm(
+                retry_text = self._call_critic_llm(
                     user_message + _COMPACT_SCHEMA_INSTRUCTION,
                     max_tokens=retry_budget,
                     on_truncation="raise",
@@ -399,6 +447,128 @@ class Critic(BaseAgent):
                 relevant[f"{section}.{key}"] = block[key]
         return relevant
 
+    @staticmethod
+    def _compact_literature_for_v7(literature_context: dict | None) -> dict:
+        """Compact ``literature_context`` for Critic under V7.
+
+        Keeps citation metadata, novelty evidence, retrieval summary, and
+        filter_report counts while omitting verbose raw abstracts (>240 chars),
+        venue-audit dumps, and dropped off-domain titles/abstracts.
+        """
+        if not isinstance(literature_context, dict):
+            return {}
+        compact: dict = {}
+        for keep_key in ("search_query", "novelty_evidence", "retrieval"):
+            if keep_key in literature_context:
+                compact[keep_key] = literature_context[keep_key]
+        papers = literature_context.get("papers")
+        if isinstance(papers, list):
+            slim_papers: list[dict] = []
+            for p in papers:
+                if not isinstance(p, dict):
+                    continue
+                entry: dict = {}
+                for k in ("citation_key", "title", "year", "venue", "relevance_tag"):
+                    if p.get(k) is not None:
+                        entry[k] = p[k]
+                authors = p.get("authors")
+                if isinstance(authors, list):
+                    entry["authors"] = authors[:4]
+                elif authors:
+                    entry["authors"] = authors
+                abstract = str(p.get("abstract") or "").strip()
+                if abstract:
+                    entry["abstract"] = (
+                        abstract[:240] + "..." if len(abstract) > 240 else abstract
+                    )
+                slim_papers.append(entry)
+            compact["papers"] = slim_papers
+        fr = literature_context.get("filter_report")
+        if isinstance(fr, dict):
+            fr_summary = {
+                k: fr[k]
+                for k in (
+                    "n_in",
+                    "n_relevant",
+                    "n_tangential",
+                    "n_tangential_kept",
+                    "n_off_domain",
+                    "n_kept",
+                    "n_dropped",
+                    "n_seeded",
+                    "thin_pool",
+                    "pool_empty",
+                )
+                if k in fr
+            }
+            ref_comp = fr.get("reference_composition")
+            if isinstance(ref_comp, dict) and "band_met" in ref_comp:
+                fr_summary["band_met"] = ref_comp["band_met"]
+            compact["filter_report_summary"] = fr_summary
+        return compact
+
+    @staticmethod
+    def _compact_results_for_v7(results_view: dict) -> dict:
+        """Trim oversized error dumps, raw curve arrays, and per-unit vectors from Critic's results view under V7."""
+        if not isinstance(results_view, dict):
+            return {}
+
+        _DROP_FIG_KEYS = frozenset({"values", "encodings_v2", "points", "series", "rows"})
+
+        def _trim(val: Any, *, in_errors: bool = False, in_figs: bool = False) -> Any:
+            if isinstance(val, str):
+                cap = 400 if in_errors else 1200
+                if len(val) > cap:
+                    return val[:cap] + f"... [truncated {len(val) - cap} chars]"
+                return val
+            if isinstance(val, list):
+                if len(val) > 20 and all(
+                    isinstance(x, (int, float)) and not isinstance(x, bool) for x in val[:20]
+                ):
+                    return f"[{len(val)} numeric values omitted]"
+                if len(val) > 30 and all(
+                    isinstance(x, (int, float, bool, str, type(None))) for x in val[:30]
+                ):
+                    return {
+                        "_summarized_list_len": len(val),
+                        "head": val[:5],
+                        "tail": val[-2:],
+                    }
+                if len(val) > 50:
+                    return [
+                        _trim(x, in_errors=in_errors, in_figs=in_figs)
+                        for x in val[:15]
+                    ] + [f"... [{len(val) - 15} more items omitted]"]
+                return [_trim(x, in_errors=in_errors, in_figs=in_figs) for x in val]
+            if isinstance(val, dict):
+                items = [
+                    (k, v)
+                    for k, v in val.items()
+                    if not (in_figs and k in _DROP_FIG_KEYS)
+                ]
+                if len(items) > 60:
+                    head_dict = {
+                        k: _trim(v, in_errors=in_errors, in_figs=in_figs)
+                        for k, v in items[:20]
+                    }
+                    head_dict["_omitted_keys"] = len(items) - 20
+                    return head_dict
+                return {
+                    k: _trim(v, in_errors=in_errors, in_figs=in_figs)
+                    for k, v in items
+                }
+            return val
+
+        out: dict[str, Any] = {}
+        for k, v in results_view.items():
+            if k in ("errors", "warnings"):
+                out[k] = _trim(v, in_errors=True)
+            elif k == "figures_metadata":
+                out[k] = _trim(v, in_figs=True)
+            else:
+                out[k] = _trim(v)
+        return out
+
     def _build_user_message(
         self,
         research_spec: dict | None,
@@ -451,15 +621,24 @@ class Critic(BaseAgent):
             parts += [
                 "## Findings Memory Summary\n" + findings_memory_summary,
             ]
+        v7_enabled = bool((((getattr(self, "config", None) or {}).get("v7")) or {}).get("enabled", False))
+        lit_for_prompt = (
+            self._compact_literature_for_v7(literature_context)
+            if v7_enabled
+            else (literature_context or {})
+        )
+        results_view = agent_results_view(results_object or {})
+        if v7_enabled:
+            results_view = self._compact_results_for_v7(results_view)
         parts += [
             "## research_spec.json\n" + prompt_layout.json_block(research_spec or {}),
             "## literature_context.json\n"
-            + prompt_layout.json_block(literature_context or {}),
+            + prompt_layout.json_block(lit_for_prompt),
             "## data_report.json\n"
             + prompt_layout.data_report_block(agent_data_report_view(data_report or {}, results_object)),
             "## results.json\n"
             # Phase 1j WP1: the compact view (per-unit arrays summarized out).
-            + prompt_layout.json_block(agent_results_view(results_object or {})),
+            + prompt_layout.json_block(results_view),
             # Owner's review of T1: read the template and the checklist after
             # the artifacts, as in 1g-1i, not before them.
             "## Task Template\n"

@@ -709,7 +709,16 @@ def _at_sentence_start(text: str, index: int) -> bool:
         k = j
         while k >= 0 and text[k] in " \t\r\n":
             k -= 1
-        return k < 0 or text[k] in ".!?:"
+        # A blank line (\n\n) always starts a new paragraph/sentence, even when
+        # preceded by a heading command such as \subsubsection{Missing data}.
+        if "\n" in text[k + 1 : j]:
+            return True
+        if k < 0 or text[k] in ".!?:":
+            return True
+        line_before = text[text.rfind("\n", 0, k + 1) + 1 : k + 1].strip()
+        if _ECHO_HEADING_LINE.fullmatch(line_before):
+            return True
+        return False
     return False
 
 

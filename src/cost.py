@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -53,6 +54,10 @@ class TokenUsage:
     reasoning_tokens: int = 0
     stage: Optional[str] = None
     timestamp: Optional[str] = None
+    #: Anthropic prompt-cache write tokens (``cache_creation_input_tokens``),
+    #: billed at ``cache_write`` (default 1.25x base input for 5-min TTL).
+    #: Appended at the end to preserve positional-argument compatibility.
+    cache_creation_tokens: int = 0
 
     @property
     def total_tokens(self) -> int:
@@ -87,16 +92,34 @@ def extract_usage(
                 return int(v)
         return 0
 
-    out.prompt_tokens = _get("prompt_tokens", "input_tokens")
-    out.completion_tokens = _get("completion_tokens", "output_tokens")
     # DeepSeek reports cache hits at the top level; OpenAI nests them
-    # under prompt_tokens_details.cached_tokens.
+    # under prompt_tokens_details.cached_tokens; Anthropic reports
+    # cache_read_input_tokens and cache_creation_input_tokens separately from
+    # uncached-only input_tokens.
     cached = _get("prompt_cache_hit_tokens", "cache_read_input_tokens")
     if not cached:
         details = getattr(usage, "prompt_tokens_details", None)
         if details is not None:
             cached = int(getattr(details, "cached_tokens", 0) or 0)
+    cache_creation = _get("cache_creation_input_tokens", "cache_creation_tokens")
+
+    has_prompt_tokens = (
+        getattr(usage, "prompt_tokens", None) is not None
+        or (isinstance(usage, dict) and usage.get("prompt_tokens") is not None)
+    )
+    if has_prompt_tokens:
+        # OpenAI / DeepSeek / Gemini: prompt_tokens is already total input.
+        out.prompt_tokens = _get("prompt_tokens")
+    else:
+        # Anthropic Messages API: input_tokens is uncached-only, disjoint from
+        # cache_read_input_tokens and cache_creation_input_tokens. Normalize
+        # prompt_tokens to TOTAL input tokens so every TokenUsage row across
+        # providers, LSAR, and falsifier ledgers obeys one uniform invariant:
+        #   uncached = prompt_tokens - cached_prompt_tokens - cache_creation_tokens.
+        out.prompt_tokens = _get("input_tokens") + cached + cache_creation
+    out.completion_tokens = _get("completion_tokens", "output_tokens")
     out.cached_prompt_tokens = cached
+    out.cache_creation_tokens = cache_creation
     details = getattr(usage, "completion_tokens_details", None)
     if details is not None:
         out.reasoning_tokens = int(getattr(details, "reasoning_tokens", 0) or 0)
@@ -258,27 +281,53 @@ def cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
         return None
     if call_period(usage, pricing) in ("peak", "unknown"):
         rates = pricing.peak.rates.get(usage.model, rates)  # type: ignore[union-attr]
-    uncached = max(usage.prompt_tokens - usage.cached_prompt_tokens, 0)
-    cached_rate = rates.get("cached_input", rates.get("input", 0.0))
+    total_input_tokens = max(int(usage.prompt_tokens or 0), 0)
+    cached_tokens = max(int(usage.cached_prompt_tokens or 0), 0)
+    cache_creation_tokens = max(int(usage.cache_creation_tokens or 0), 0)
+    completion_tokens = max(int(usage.completion_tokens or 0), 0)
+    uncached = max(
+        total_input_tokens - cached_tokens - cache_creation_tokens, 0
+    )
+    # Optional tiered long-context rates (e.g. Claude Haiku 5.5 > 100K tokens).
+    threshold = rates.get("long_context_threshold")
+    long_rates = rates.get("long_context")
+    if (
+        isinstance(threshold, (int, float))
+        and threshold > 0
+        and isinstance(long_rates, dict)
+        and total_input_tokens > threshold
+    ):
+        rates = {**rates, **long_rates}
+    input_rate = float(rates.get("input", 0.0))
+    cached_rate = float(rates.get("cached_input", input_rate))
+    cache_write_rate = float(rates.get("cache_write", input_rate * 1.25))
+    output_rate = float(rates.get("output", 0.0))
     total = (
-        uncached * float(rates.get("input", 0.0))
-        + usage.cached_prompt_tokens * float(cached_rate)
-        + usage.completion_tokens * float(rates.get("output", 0.0))
+        uncached * input_rate
+        + cache_creation_tokens * cache_write_rate
+        + cached_tokens * cached_rate
+        + completion_tokens * output_rate
     )
     return total / 1_000_000.0
+
+
+_USAGE_WRITE_LOCK = threading.Lock()
 
 
 def record_usage(output_dir: Optional[str], usage: TokenUsage) -> None:
     """Append one usage record to the run's ``token_usage.jsonl``.
 
     Best-effort by contract: metering never raises into the caller.
+    Thread-safe for concurrent V7 agents (e.g. Stage 4 Parallel Critic).
     """
     if not output_dir:
         return
     try:
         path = os.path.join(output_dir, USAGE_FILENAME)
-        with open(path, "a", encoding="utf-8") as fh:
-            fh.write(json.dumps(usage.to_dict(), allow_nan=False) + "\n")
+        line = json.dumps(usage.to_dict(), allow_nan=False) + "\n"
+        with _USAGE_WRITE_LOCK:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(line)
     except OSError:
         pass
 
@@ -365,11 +414,12 @@ def load_usage_from_checkpoint(output_dir: str) -> list[TokenUsage]:
             TokenUsage(
                 agent=e.get("agent", "?"),
                 model=e.get("model", "?"),
-                provider="",
+                provider=str(e.get("provider") or ""),
                 prompt_tokens=int(e.get("prompt_tokens") or 0),
                 completion_tokens=int(e.get("completion_tokens") or 0),
                 cached_prompt_tokens=int(e.get("cached_prompt_tokens") or 0),
                 timestamp=e.get("timestamp"),
+                cache_creation_tokens=int(e.get("cache_creation_tokens") or 0),
             )
         )
     return out
@@ -415,6 +465,11 @@ def load_usage_from_lsar(output_dir: str) -> list[TokenUsage]:
                     prompt_tokens=int(row.get("prompt_tokens") or 0),
                     completion_tokens=int(row.get("completion_tokens") or 0),
                     cached_prompt_tokens=int(row.get("cached_prompt_tokens") or 0),
+                    cache_creation_tokens=int(
+                        row.get("cache_creation_input_tokens")
+                        or row.get("cache_creation_tokens")
+                        or 0
+                    ),
                 )
             )
     return out
@@ -452,6 +507,7 @@ class CostSummary:
     #: ("peak", "offpeak", "unknown" = no timestamp, priced at peak; "flat" =
     #: a model with no time-of-day rate).
     by_period: dict = field(default_factory=dict)
+    cache_creation_tokens: int = 0
 
 
 def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
@@ -460,10 +516,13 @@ def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
     priced_total = 0.0
     any_priced = False
     unpriced: set[str] = set()
+    total_tokens_acc = 0
     for u in usages:
         s.prompt_tokens += u.prompt_tokens
         s.completion_tokens += u.completion_tokens
         s.cached_prompt_tokens += u.cached_prompt_tokens
+        s.cache_creation_tokens += u.cache_creation_tokens
+        total_tokens_acc += u.total_tokens
         c = cost_usd(u, pricing)
         if c is None:
             unpriced.add(u.model)
@@ -487,7 +546,7 @@ def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
         model["n_calls"] += 1
         model["total_tokens"] += u.total_tokens
         model["cost_usd"] += c or 0.0
-    s.total_tokens = s.prompt_tokens + s.completion_tokens
+    s.total_tokens = total_tokens_acc
     s.cost_usd = round(priced_total, 6) if any_priced else None
     s.unpriced_models = sorted(unpriced)
     return s

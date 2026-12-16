@@ -1008,15 +1008,27 @@ class Orchestrator:
                 return q + venue_hint
         return (self._user_prompt or "") + venue_hint
 
+    def _v7_filter_skills(self, agent_name: str, skills: list[Skill]) -> list[Skill]:
+        """V7 M2.3 lean context skill scoping (delegated to ``src.stages.v7_hooks``)."""
+        from src.stages.v7_hooks import filter_v7_skills
+
+        return filter_v7_skills(
+            config=getattr(self, "config", None),
+            task_type=getattr(getattr(self, "ctx", None), "task_type", None),
+            agent_name=agent_name,
+            skills=skills,
+        )
+
     def _match_skills_for_stage(self, agent_name: str) -> list[Skill]:
         """Return the composed skill list for one stage (testable helper)."""
-        return self.skill_registry.match_and_compose(
+        matched = self.skill_registry.match_and_compose(
             stage=agent_name,
             task_type=self.ctx.task_type,
             dataset=self.ctx.dataset_name,
             context=self._stage_context_string(),
             top_k_per_layer=_resolve_skill_caps(self.ctx.task_type),
         )
+        return self._v7_filter_skills(agent_name, matched)
 
     def _inject_skills(self, agent: BaseAgent, agent_name: str) -> None:
         """Match + attach skills to an agent immediately before invoking it."""
@@ -1290,6 +1302,21 @@ class Orchestrator:
             )
             self.ctx.literature_context = result.get("literature_context")
             self.ctx.retrieved_literature = result.get("retrieved_literature")
+            # V7 M3.1: Stage 1 Methodological Red-Teamer (unlocked runs only).
+            from src.stages.v7_hooks import run_stage1_red_team_hook
+
+            run_stage1_red_team_hook(
+                ctx=self.ctx,
+                config=self.config,
+                problem_formulator=self.problem_formulator,
+                carry_locked_guidance=self._carry_locked_guidance,
+                user_prompt=self._user_prompt,
+                findings_memory_summary=memory_summary,
+                executor=self._executor,
+                task_template=self.task_template,
+                dataset_adapter=self.dataset_adapter,
+                log_fn=lambda msg: self._log("Orchestrator", msg),
+            )
             self._save_formulating_outputs()
             self.ctx.completed_stages.append("FORMULATING")
             self.ctx.current_state = PipelineState.ENGINEERING
@@ -2240,6 +2267,20 @@ class Orchestrator:
             # adopted result (inside the adoption above), and one targeted
             # retry fires only when that adopted analysis still has no estimate.
             result = self._primary_estimate_after_adoption(result)
+            # V7 M3.2: Diagnostics Self-Heal (delegated to src.stages.v7_hooks).
+            from src.stages.v7_hooks import run_stage3_self_heal_hook
+
+            result = run_stage3_self_heal_hook(
+                ctx=self.ctx,
+                config=self.config,
+                results_object=result,
+                re_adopt_fn=self._adopt_analysis_result,
+                persist_fn=self._persist_results_object,
+                executor=self._executor,
+                task_template=self.task_template,
+                dataset_adapter=self.dataset_adapter,
+                log_fn=lambda msg: self._log("Orchestrator", msg),
+            )
             # Phase 1f section 3: a declared analysis that failed on a missing
             # package ends the run environment_missing with no manuscript --
             # whether it was primary or secondary. The evidence is the run's
@@ -2377,6 +2418,19 @@ class Orchestrator:
                 self.ctx.display_retry = {"before": display_retry, "after": after}
             elif isinstance(display_retry, dict):
                 self.ctx.display_retry = {"before": display_retry, "after": None}
+            # V7 M3.2: 1-Step Adaptive Investigator (delegated to src.stages.v7_hooks).
+            from src.stages.v7_hooks import run_stage3_adaptive_investigator_hook
+
+            result = run_stage3_adaptive_investigator_hook(
+                ctx=self.ctx,
+                config=self.config,
+                results_object=result,
+                persist_fn=self._persist_results_object,
+                executor=self._executor,
+                task_template=self.task_template,
+                dataset_adapter=self.dataset_adapter,
+                log_fn=lambda msg: self._log("Orchestrator", msg),
+            )
             # Phase 1h section 3 (J7): a required figure the Analyst's code
             # failed to draw is host-built here, before the Critic and Writer
             # read the paper.
@@ -4243,6 +4297,16 @@ class Orchestrator:
             )
             self._log("Orchestrator", "WARNING: participant flow unavailable: " + str(exc))
 
+    def _run_v7_prewrite_compilers(self) -> None:
+        """V7 M2: Display-First Subgraph + Epistemic Compiler (delegated to ``src.stages.v7_hooks``)."""
+        from src.stages.v7_hooks import run_stage5_prewrite_compilers_hook
+
+        run_stage5_prewrite_compilers_hook(
+            ctx=self.ctx,
+            config=getattr(self, "config", None),
+            log_fn=lambda msg: self._log("Orchestrator", msg),
+        )
+
     def _run_writing(self) -> None:
         self._attach_participant_flow()
         if "WRITING" in self.ctx.completed_stages:
@@ -4307,6 +4371,11 @@ class Orchestrator:
             )
             return
         try:
+            # V7 M2: Display-First Subgraph & Deterministic Epistemic Compiler
+            # run BEFORE OutlineAgent and Writer so frozen display schemas and
+            # section-scoped Claim Cards exist before any prose is drafted.
+            self._run_v7_prewrite_compilers()
+
             # Phase 1: generate outline if outline_first is enabled
             outline = None
             if self.config.get("writer", {}).get("outline_first", True):
@@ -5710,6 +5779,15 @@ class Orchestrator:
                 "Orchestrator",
                 f"VERIFYING stage complete → COMPLETED "
                 f"(release={decision.status}: {status['reason']})",
+            )
+            # V7 M4.2: fail-closed Scientific KG admission after run_status.json is written.
+            from src.stages.v7_hooks import run_stage7_scientific_kg_admission_hook
+
+            _, _, self.findings_memory = run_stage7_scientific_kg_admission_hook(
+                ctx=self.ctx,
+                config=self.config,
+                findings_memory=getattr(self, "findings_memory", None),
+                log_fn=lambda msg: self._log("Orchestrator", msg),
             )
         self._save_checkpoint()
 

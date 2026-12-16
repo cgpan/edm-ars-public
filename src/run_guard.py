@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import json
 import os
+import threading
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -196,6 +197,7 @@ class RunGuard:
         limits: GuardLimits | None = None,
     ) -> None:
         self.output_dir = str(output_dir) if output_dir else ""
+        self._lock = threading.RLock()
         self.limits = limits if limits is not None else limits_from_config(config)
         self.pricing = cost_mod.load_pricing(config or {})
         self.usages = load_guard_usage(self.output_dir)
@@ -225,14 +227,27 @@ class RunGuard:
         once (Phase 1j T5). This is enforced even when both dollar/call limits
         are disabled: the guard's other job is a ledger it can price.
         """
-        self.calls += 1
-        priced = self._add_cost(usage)
-        if priced is None:
-            raise self._unpriced_stop(
-                stage=getattr(usage, "stage", None),
-                agent=getattr(usage, "agent", None),
-            )
-        return priced
+        with self._lock:
+            if self.output_dir and os.path.isfile(
+                os.path.join(self.output_dir, cost_mod.USAGE_FILENAME)
+            ):
+                self._sync_from_ledger()
+                priced = cost_mod.cost_usd(usage, self.pricing)
+                if priced is None:
+                    self.unpriced_models.add(str(getattr(usage, "model", "?")))
+                    raise self._unpriced_stop(
+                        stage=getattr(usage, "stage", None),
+                        agent=getattr(usage, "agent", None),
+                    )
+                return priced
+            self.calls += 1
+            priced = self._add_cost(usage)
+            if priced is None:
+                raise self._unpriced_stop(
+                    stage=getattr(usage, "stage", None),
+                    agent=getattr(usage, "agent", None),
+                )
+            return priced
 
     def _unpriced_stop(self, stage: Any = None, agent: Any = None) -> RunGuardStop:
         """The clean stop for a call that cannot be priced."""
@@ -273,13 +288,14 @@ class RunGuard:
         self.unpriced_models = unpriced
 
     def snapshot(self) -> dict[str, Any]:
-        return {
-            "calls": self.calls,
-            "spend_usd": round(self.cost_usd, 6),
-            "max_cost_usd": self.limits.max_cost_usd,
-            "max_calls": self.limits.max_calls,
-            "unpriced_models": sorted(self.unpriced_models),
-        }
+        with self._lock:
+            return {
+                "calls": self.calls,
+                "spend_usd": round(self.cost_usd, 6),
+                "max_cost_usd": self.limits.max_cost_usd,
+                "max_calls": self.limits.max_calls,
+                "unpriced_models": sorted(self.unpriced_models),
+            }
 
     # -- enforcement ---------------------------------------------------
 
@@ -290,31 +306,32 @@ class RunGuard:
         total a lower bound, so that is the stop worth reporting) and is
         enforced even when both limits are disabled.
         """
-        self._sync_from_ledger()
-        if self.unpriced_models:
-            raise self._unpriced_stop(stage=stage, agent=agent)
-        if not self.limits.enabled:
-            return
-        if self.limits.max_cost_usd is not None and self.cost_usd > self.limits.max_cost_usd:
-            raise RunGuardStop(
-                limit=LIMIT_COST,
-                spend_usd=self.cost_usd,
-                calls=self.calls,
-                max_cost_usd=self.limits.max_cost_usd,
-                max_calls=self.limits.max_calls,
-                stage=stage,
-                agent=agent,
-            )
-        if self.limits.max_calls is not None and self.calls >= self.limits.max_calls:
-            raise RunGuardStop(
-                limit=LIMIT_CALLS,
-                spend_usd=self.cost_usd,
-                calls=self.calls,
-                max_cost_usd=self.limits.max_cost_usd,
-                max_calls=self.limits.max_calls,
-                stage=stage,
-                agent=agent,
-            )
+        with self._lock:
+            self._sync_from_ledger()
+            if self.unpriced_models:
+                raise self._unpriced_stop(stage=stage, agent=agent)
+            if not self.limits.enabled:
+                return
+            if self.limits.max_cost_usd is not None and self.cost_usd > self.limits.max_cost_usd:
+                raise RunGuardStop(
+                    limit=LIMIT_COST,
+                    spend_usd=self.cost_usd,
+                    calls=self.calls,
+                    max_cost_usd=self.limits.max_cost_usd,
+                    max_calls=self.limits.max_calls,
+                    stage=stage,
+                    agent=agent,
+                )
+            if self.limits.max_calls is not None and self.calls >= self.limits.max_calls:
+                raise RunGuardStop(
+                    limit=LIMIT_CALLS,
+                    spend_usd=self.cost_usd,
+                    calls=self.calls,
+                    max_cost_usd=self.limits.max_cost_usd,
+                    max_calls=self.limits.max_calls,
+                    stage=stage,
+                    agent=agent,
+                )
 
 
 # ---------------------------------------------------------------------------

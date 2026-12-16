@@ -313,6 +313,8 @@ _UNICODE_SYMBOLS: dict[str, str] = {
     # when it appears in paper.tex; the template declaration below covers the
     # biblatex-rendered occurrence, which no paper.tex pass can reach.
     "\u1ec5": r"\~{\^e}",                    # e with circumflex and tilde
+    "\u2606": r"\ensuremath{\star}",         # white star (retrieved titles/notes)
+    "\u2605": r"\ensuremath{\star}",         # black star
 }
 
 #: Characters the paper template declares with \DeclareUnicodeCharacter:
@@ -399,6 +401,17 @@ def escape_specials(tex: str) -> tuple[str, EscapeReport]:
             continue
 
         if ch == "%" and (i == 0 or tex[i - 1] != "\\"):
+            # An unescaped '%' immediately following \val{...} with prose still on the
+            # same line (e.g., "\val{results.meta.confidence_level}% level, ...") is a
+            # literal percent sign, NOT a comment; leaving it unescaped comments out the
+            # rest of the line (including \abstract{...}'s closing brace!).
+            if not math_mode and i > 0 and tex[i - 1] == "}":
+                line_end = tex.find("\n", i)
+                rest = tex[i + 1 : (n if line_end == -1 else line_end)]
+                if rest.strip() and re.search(r"\\val\{[^{}]+\}$", tex[max(0, i - 160) : i]):
+                    emit_escape("%")
+                    i += 1
+                    continue
             out.append(ch)
             comment = True
             i += 1
@@ -1516,7 +1529,19 @@ def _apply_replacements_outside_spans(
             if _in_any_span(spans, match.start(), match.end()):
                 continue
             pieces.append(tex[last:match.start()])
-            pieces.append(match.expand(replacement))
+            expanded = match.expand(replacement)
+            if expanded and expanded[0].islower():
+                prefix = tex[:match.start()]
+                head = prefix.rstrip()
+                starts_sentence = (
+                    not head
+                    or head[-1] in ".!?"
+                    or bool(_PARAGRAPH_BREAK_END_RE.search(prefix))
+                    or bool(_SECTION_HEAD_END_RE.search(head))
+                )
+                if starts_sentence:
+                    expanded = expanded[0].upper() + expanded[1:]
+            pieces.append(expanded)
             last = match.end()
             count += 1
         if count:
@@ -1884,6 +1909,84 @@ def repair_incomplete_document(tex: str) -> tuple[str, dict]:
     return value, record
 
 
+_UNCLOSED_CITE_BRACE_RE = re.compile(
+    r"(\\(?:[Pp]arencite|[Tt]extcite|[Aa]utocite|[Cc]ite(?:p|t|alp|alt|author|year)?|nocite)"
+    r"\*?(?:\s*\[[^\[\]]*\]){0,2}\s*\{\s*"
+    r"[A-Za-z0-9_.:/\-]+(?:\s*,\s*[A-Za-z0-9_.:/\-]+)*\s*)"
+    r"([)\]])"
+)
+
+
+def repair_unclosed_citation_braces(tex: str) -> tuple[str, int]:
+    r"""Deterministically close citation commands ended with ')' or ']' instead of '}'.
+
+    A model occasionally closes a multi-key ``\parencite{k1, ..., k10`` with
+    ``)`` instead of ``}`` (for example ``\parencite{..., key10).``), which
+    makes pdflatex die at EOF with ``! File ended while scanning use of
+    \blx@citeargs@iii.`` and ``line: None``, producing no PDF.
+
+    Valid BibTeX keys never contain ``)`` or ``]``. When no unmatched opening
+    ``(`` (or ``[``) precedes the citation on the same line, the trailing ``)``
+    (or ``]``) is a mistyped ``}`` and is replaced with ``}``. When an
+    unmatched opening delimiter precedes the citation on the same line (e.g.
+    ``(see \parencite{k1, k2).``), ``}`` is inserted immediately before it so
+    both the citation group and the outer parenthetical stay balanced.
+
+    Comments and verbatim/bibliography environments are left byte-identical.
+    """
+    value = str(tex or "")
+    if not value or "\\" not in value:
+        return value, 0
+
+    lines = value.splitlines(keepends=True)
+    out_lines: list[str] = []
+    env_stack: list[str] = []
+    repaired = 0
+
+    for line in lines:
+        # Track verbatim/bibliography environments across lines.
+        for env_m in re.finditer(r"\\(begin|end)\s*\{([^{}]*)\}", line):
+            kind, env = env_m.group(1), env_m.group(2).strip()
+            if kind == "begin":
+                env_stack.append(env)
+            elif env in env_stack:
+                env_stack.remove(env)
+        if any(e in _VERBATIM_ENVS or e in _BIBLIOGRAPHY_ENVS for e in env_stack):
+            out_lines.append(line)
+            continue
+
+        # Split off any unescaped trailing TeX comment.
+        comment_m = re.search(r"(?<!\\)%", line)
+        code = line if comment_m is None else line[: comment_m.start()]
+        comment = "" if comment_m is None else line[comment_m.start() :]
+        if "cite" not in code.lower():
+            out_lines.append(line)
+            continue
+
+        def _fix_match(match: re.Match[str]) -> str:
+            nonlocal repaired
+            prefix_body = match.group(1)
+            closer = match.group(2)
+            opener = "(" if closer == ")" else "["
+            before = code[: match.start()]
+            # Count unmatched opening delimiters on this line before the cite.
+            balance = 0
+            for ch in before:
+                if ch == opener:
+                    balance += 1
+                elif ch == closer and balance > 0:
+                    balance -= 1
+            repaired += 1
+            if balance > 0:
+                return prefix_body + "}" + closer
+            return prefix_body + "}"
+
+        new_code = _UNCLOSED_CITE_BRACE_RE.sub(_fix_match, code)
+        out_lines.append(new_code + comment)
+
+    return "".join(out_lines), repaired
+
+
 def compile_and_repair(
     output_dir: str,
     *,
@@ -1962,6 +2065,19 @@ def compile_and_repair(
             + " (problems after: "
             + ("none" if not incomplete["problems_after"] else "; ".join(incomplete["problems_after"]))
             + ")"
+        )
+
+    # V7 deterministic safety net: repair citation commands whose opening '{'
+    # was mistyped as ')' or ']' at the end of a key list (which otherwise
+    # causes EOF '! File ended while scanning use of \blx@citeargs@iii.').
+    tex, cite_braces_fixed = repair_unclosed_citation_braces(tex)
+    if cite_braces_fixed:
+        with open(tex_path, "w", encoding="utf-8") as fh:
+            fh.write(tex)
+        log(
+            "Citation-brace pass: closed "
+            + str(cite_braces_fixed)
+            + " unclosed citation command(s)"
         )
 
     # §2.1.8: refs to labels that do not exist print "??" and were only a

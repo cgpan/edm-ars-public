@@ -2676,17 +2676,23 @@ def render_table_tex(record: dict[str, Any]) -> str:
     layout = record.get("layout") or {}
     mode = str(layout.get("mode") or "plain")
     notes = [str(note) for note in record.get("notes") or [] if str(note or "").strip()]
+    use_sideways = bool(layout.get("sidewaystable"))
+    float_env = "sidewaystable" if use_sideways else "table"
     lines: list[str] = [
-        "\\begin{table}[htbp]",
+        f"\\begin{{{float_env}}}" + ("" if use_sideways else "[htbp]"),
         "  \\centering",
         "  \\caption{" + caption + "}",
         "  \\label{" + label + "}",
     ]
     # Phase 1i round 1 (ho_cau P2 table_clipped): the vertical plan chooses a
     # smaller font when the full-size tabular would run past the text block.
-    size_cmd = {"small": "\\small", "footnotesize": "\\footnotesize"}.get(
-        str(layout.get("font_size") or "")
-    )
+    # V7 M2.1 adds \scriptsize and optional \tabcolsep compaction for pre-write
+    # overflow recovery.
+    size_cmd = {
+        "small": "\\small",
+        "footnotesize": "\\footnotesize",
+        "scriptsize": "\\scriptsize",
+    }.get(str(layout.get("font_size") or ""))
     stretch = layout.get("line_stretch")
     if stretch:
         # The apa7 "man" class double-spaces tables; a tall table must also be
@@ -2699,7 +2705,17 @@ def render_table_tex(record: dict[str, Any]) -> str:
         )
     else:
         stretch_cmd = ""
-    size_prefix = ("{" + size_cmd + stretch_cmd) if (size_cmd or stretch_cmd) else ""
+    tabcolsep_pt = layout.get("tabcolsep_pt")
+    tabcolsep_cmd = (
+        f"\\setlength{{\\tabcolsep}}{{{float(tabcolsep_pt):.1f}pt}}"
+        if isinstance(tabcolsep_pt, (int, float)) and not isinstance(tabcolsep_pt, bool) and float(tabcolsep_pt) > 0
+        else ""
+    )
+    size_prefix = (
+        ("{" + (size_cmd or "") + stretch_cmd + tabcolsep_cmd)
+        if (size_cmd or stretch_cmd or tabcolsep_cmd)
+        else ""
+    )
     if mode == "panels":
         groups = layout.get("panels") or []
         n_render = int(layout.get("n_render_columns") or (len(header)))
@@ -2758,7 +2774,7 @@ def render_table_tex(record: dict[str, Any]) -> str:
             "  \\par\\smallskip\\noindent",
             "  {\\footnotesize\\textit{Note.} " + note_text + "}",
         ]
-    lines += ["\\end{table}", ""]
+    lines += [f"\\end{{{float_env}}}", ""]
     lines.insert(0, "% display_id: " + display_id)
     return "\n".join(lines)
 
@@ -3770,8 +3786,13 @@ def _build_prediction_performance(
     if not body:
         return None
     n_test = _coalesce(data_report.get("n_test"), calibration.get("n"))
-    notes = ["AUC = area under the receiver operating characteristic curve; CI = confidence interval; "
-             "PR-AUC = area under the precision-recall curve."]
+    abbrev = [
+        "AUC = area under the receiver operating characteristic curve",
+        "CI = confidence interval",
+    ]
+    if "PR-AUC" in header:
+        abbrev.append("PR-AUC = area under the precision-recall curve")
+    notes = ["; ".join(abbrev) + "."]
     notes.append(
         prediction_curves_mod.auc_ci_provenance(
             bool(computed_curves), sorted(set(models) - set(computed_curves or {}))

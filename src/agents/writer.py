@@ -317,6 +317,55 @@ def strip_scaffolding(latex: str) -> tuple[str, dict[str, int]]:
         latex,
     )
 
+    # 4. V7 M1: strip pipeline meta-echoes on a section heading line
+    # (e.g., "\section{Method} is written by the assembler; the body below...").
+    latex, n_meta = re.subn(
+        r"(\\(?:sub)*section\*?\{[^{}]*\})[ \t]+[^\n]*\bassembler\b[^\n]*",
+        r"\1",
+        latex,
+        flags=re.IGNORECASE,
+    )
+    if n_meta:
+        stats["assembler_meta"] = n_meta
+
+    # 5. V7 M1: strip empty or TeX-wrapper lstlisting environments (unsupported
+    # by the restricted template and occasionally emitted by LLMs instead of
+    # markdown fences).
+    latex, n_lst = re.subn(
+        r"\\begin\{lstlisting\}(?:\[[^\]]*\])?\s*(.*?)\s*\\end\{lstlisting\}\s*",
+        r"\1\n",
+        latex,
+        flags=re.DOTALL,
+    )
+    if n_lst:
+        stats["lstlisting_stripped"] = n_lst
+
+    # 6. V7 M1: strip leaked drafting scratchpad / prompt-instruction paragraphs
+    # (e.g. "Hmm. The Results section must report estimates via \val keys ...
+    # Let me write." or "headings are not allowed here...").
+    scratchpad_pats = (
+        r"(?m)^[ \t]*Hmm\.[^\n]*(?:\\val\s+keys|run-local\s+lesson|Let\s+me\s+write)[^\n]*\n?",
+        r"(?m)^[ \t]*[^\n]*\bheadings\s+are\s+not\s+allowed\s+here\b[^\n]*\n?",
+        r"(?m)^[ \t]*[^\n]*\b(?:the\s+run-local\s+lesson|must\s+report\s+estimates\s+via\s+\\val\s+keys)\b[^\n]*\n?",
+    )
+    n_scratch = 0
+    for sp in scratchpad_pats:
+        latex, c = re.subn(sp, "", latex, flags=re.IGNORECASE)
+        n_scratch += c
+    if n_scratch:
+        stats["scratchpad_stripped"] = n_scratch
+
+    # 7. V7 M1: strip parenthetical raw NCES/ELS dataset variable codes that
+    # occasionally follow a reader-facing label (e.g., "mathematics self-efficacy
+    # (X1MTHEFF)" -> "mathematics self-efficacy"), while never touching \val{} keys.
+    latex, n_raw_code = re.subn(
+        r"[ \t]*\((?:X[1-4]|S[1-4]|BY|F[1-3]|W[1-4])[A-Z][A-Z0-9_]{2,}\)",
+        "",
+        latex,
+    )
+    if n_raw_code:
+        stats["raw_parenthetical_codes"] = n_raw_code
+
     # Collapse the blank runs the removals leave behind.
     latex = re.sub(r"\n{4,}", "\n\n\n", latex)
     return latex, stats
@@ -462,6 +511,9 @@ class Writer(BaseAgent):
             # section brief are appended AFTER base_context by
             # _run_journal_sectionwise, so consecutive section calls share the
             # whole head byte-for-byte.
+            self._active_spec = spec
+            self._active_report = report
+            self._active_results = results
             try:
                 paper_tex, bibtex = self._run_journal_sectionwise(
                     base_context=base_context,
@@ -673,6 +725,7 @@ class Writer(BaseAgent):
         pool_papers = (lit or {}).get("papers") or []
         if pool_papers:
             bibtex = build_bibtex(pool_papers)
+        paper_tex = self._sanitize_citation_commands(paper_tex)
         paper_tex, bibtex, cite_stats = reconcile_citations(
             paper_tex,
             bibtex,
@@ -1113,7 +1166,19 @@ class Writer(BaseAgent):
         data = [e for e in entries if e.key.startswith("data_report.")]
         results = [e for e in entries if e.key.startswith("results.")]
         icc = [e for e in entries if e.key.startswith("results.icc")]
-        if any(word in low for word in ("introduction", "related", "literature", "background", "theor")):
+        if any(
+            word in low
+            for word in (
+                "introduction",
+                "related",
+                "literature",
+                "background",
+                "theor",
+                "conceptual",
+                "framework",
+                "prior",
+            )
+        ):
             return data
         if any(word in low for word in ("method", "data", "measure", "analytic")):
             # Measurement studies report reliability/fit coefficients in the
@@ -1143,6 +1208,8 @@ class Writer(BaseAgent):
         from src.numbers import verified_numbers_block
 
         selected = self._section_key_filter(name, entries)
+        if callable(getattr(self, "_v7_enabled", None)) and self._v7_enabled() and selected:
+            selected = self._v7_scope_section_entries(name, selected)
         if not selected:
             return (
                 "## Verified numbers\n"
@@ -1435,6 +1502,604 @@ class Writer(BaseAgent):
             )
         return body
 
+    # ------------------------------------------------------------------
+    # V7 M1.2: section-split routing & in-loop Micro-Falsifier helpers
+    # ------------------------------------------------------------------
+
+    def _v7_config(self) -> dict[str, Any]:
+        cfg = (getattr(self, "config", None) or {}).get("v7")
+        return cfg if isinstance(cfg, dict) else {}
+
+    def _v7_enabled(self) -> bool:
+        return bool(self._v7_config().get("enabled", False))
+
+    def _v7_micro_falsifier_cfg(self) -> dict[str, Any]:
+        mf = self._v7_config().get("micro_falsifier")
+        return mf if isinstance(mf, dict) else {}
+
+    def _v7_micro_falsifier_enabled(self) -> bool:
+        if getattr(self, "_micro_falsifier_override", None) is not None:
+            return True
+        mf = self._v7_micro_falsifier_cfg()
+        return bool(mf.get("enabled", False))
+
+    def _v7_display_first_enabled(self) -> bool:
+        df = self._v7_config().get("display_first")
+        return bool(self._v7_enabled() and isinstance(df, dict) and df.get("enabled", False))
+
+    def _v7_claim_ledger_cfg(self) -> dict[str, Any]:
+        cl = self._v7_config().get("claim_ledger")
+        return cl if isinstance(cl, dict) else {}
+
+    def _v7_claim_ledger_enabled(self) -> bool:
+        return bool(self._v7_enabled() and self._v7_claim_ledger_cfg().get("enabled", False))
+
+    def _v7_lean_writer_context_enabled(self) -> bool:
+        return bool(
+            self._v7_claim_ledger_enabled()
+            and self._v7_claim_ledger_cfg().get("lean_writer_context", True) is not False
+        )
+
+    def _get_v7_display_schemas(self) -> dict[str, Any] | None:
+        cached = getattr(self.ctx, "display_schemas", None)
+        if isinstance(cached, dict) and (cached.get("tables") or cached.get("figures")):
+            return cached
+        try:
+            from src.display_subgraph import load_display_schemas
+
+            loaded = load_display_schemas(getattr(self.ctx, "output_dir", None))
+            if isinstance(loaded, dict):
+                return loaded
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def _get_v7_claim_ledger(
+        self,
+        spec: dict | None = None,
+        report: dict | None = None,
+        results: dict | None = None,
+    ) -> dict[str, Any] | None:
+        if not self._v7_claim_ledger_enabled():
+            return None
+        cached = getattr(self.ctx, "claim_ledger", None)
+        if isinstance(cached, dict) and cached.get("claims"):
+            return cached
+        try:
+            from src.claim_ledger import compile_claim_ledger, load_claim_ledger
+
+            out_dir = getattr(self.ctx, "output_dir", None)
+            loaded = load_claim_ledger(out_dir)
+            if isinstance(loaded, dict) and loaded.get("claims"):
+                return loaded
+            if spec or results or report:
+                compiled = compile_claim_ledger(
+                    research_spec=spec or getattr(self.ctx, "research_spec", None),
+                    data_report=report or getattr(self.ctx, "data_report", None),
+                    results_object=results or getattr(self.ctx, "results_object", None),
+                    display_schemas=self._get_v7_display_schemas(),
+                    entries=getattr(self, "_numbers_entries", None),
+                    output_dir=out_dir,
+                )
+                try:
+                    self.ctx.claim_ledger = compiled
+                except Exception:  # noqa: BLE001
+                    pass
+                return compiled
+        except Exception:  # noqa: BLE001
+            pass
+        return None
+
+    def _v7_lean_results_summary(
+        self,
+        results_object: dict | None,
+        data_report: dict | None,
+    ) -> dict[str, Any]:
+        """Compact structural metadata replacing raw 60K+ results/data_report JSON dumps."""
+        res = results_object if isinstance(results_object, dict) else {}
+        dr = data_report if isinstance(data_report, dict) else {}
+        compact_res = self._compact_results_for_v7(res) if isinstance(res, dict) else {}
+
+        summary: dict[str, Any] = {}
+        for k in (
+            "task_id",
+            "scale_name",
+            "primary_metric",
+            "best_model",
+            "best_single_model",
+            "estimand",
+            "group_mean_comparison_permitted",
+            "invariance_highest_level",
+            "dif_flagged_items",
+            "shap_model",
+            "shap_sample_n",
+            "shap_skipped",
+            "shap_skip_reason",
+            "min_cell_n",
+            "subgroup_unscored_cells",
+        ):
+            if k in res and res[k] is not None:
+                summary[k] = res[k]
+        for null_k in ("ablation", "sensitivity_analysis"):
+            if null_k in res and res[null_k] is None:
+                summary[null_k] = "NOT-AVAILABLE (null in results.json; do not invent results)"
+
+        if isinstance(res.get("all_models"), dict) and res["all_models"]:
+            summary["model_names"] = list(res["all_models"].keys())
+        if isinstance(res.get("estimates"), dict) and res["estimates"]:
+            summary["estimators"] = {
+                ek: {
+                    fk: ev.get(fk)
+                    for fk in ("method_name", "estimand", "population", "se_method", "policy_rule_text", "rule_covariates_used", "notes", "status")
+                    if isinstance(ev, dict) and ev.get(fk) is not None
+                }
+                for ek, ev in res["estimates"].items()
+                if isinstance(ev, dict)
+            }
+        if isinstance(res.get("measurement_results"), dict) and res["measurement_results"]:
+            mr_meta: dict[str, Any] = {}
+            for mk, mv in res["measurement_results"].items():
+                if not isinstance(mv, dict):
+                    continue
+                entry: dict[str, Any] = {}
+                for fk in ("estimator", "method", "itemtype", "label", "from_loadings", "converged"):
+                    if mv.get(fk) is not None:
+                        entry[fk] = mv[fk]
+                if isinstance(mv.get("fit_rule"), dict) and mv["fit_rule"].get("rule"):
+                    entry["fit_rule"] = mv["fit_rule"]["rule"]
+                if mk == "P5_dif":
+                    entry["groups"] = list(mv.keys())
+                elif mk in ("P6_invariance", "P6_invariance_numeric_sensitivity"):
+                    entry["groups"] = {
+                        gk: {
+                            "highest_level_held": gv.get("highest_level_held"),
+                            "stopped_at": gv.get("stopped_at"),
+                            "decision_rule": gv.get("decision_rule"),
+                        }
+                        for gk, gv in mv.items()
+                        if isinstance(gv, dict)
+                    }
+                mr_meta[mk] = entry
+            summary["measurement_blocks"] = mr_meta
+        if isinstance(compact_res, dict) and isinstance(compact_res.get("figures_metadata"), list):
+            summary["figures_metadata"] = compact_res["figures_metadata"]
+        if isinstance(res.get("warnings"), list) and res["warnings"]:
+            summary["results_warnings"] = [str(w)[:200] for w in res["warnings"][:8]]
+
+        dr_meta: dict[str, Any] = {}
+        for k in (
+            "dataset",
+            "outcome_variable",
+            "outcome_type",
+            "analytic_sample_rule",
+            "treatment",
+            "grouping_variables",
+            "item_columns",
+            "reverse_coding",
+            "split_info",
+            "school_reconstruction",
+            "cluster",
+        ):
+            if dr.get(k) is not None:
+                dr_meta[k] = dr[k]
+        if isinstance(dr.get("value_labels"), dict) and dr["value_labels"]:
+            # Keep compact variable -> label preview without dumping 50KB dicts
+            compact_vl: dict[str, Any] = {}
+            for vk, vv in list(dr["value_labels"].items())[:25]:
+                compact_vl[vk] = vv
+            dr_meta["value_labels"] = compact_vl
+        if isinstance(dr.get("warnings"), list) and dr["warnings"]:
+            dr_meta["data_warnings"] = [str(w)[:200] for w in dr["warnings"][:6]]
+
+        return {"results_summary": summary, "data_summary": dr_meta}
+
+    @staticmethod
+    def _section_writer_role(section_name: str) -> str:
+        """Route Method/Results/Bibliography to ``writer_technical`` and prose sections to ``writer_prose``."""
+        low = str(section_name or "").strip().lower()
+        if low in ("front", "abstract", "front matter"):
+            return "writer_prose"
+        if "bibliograph" in low or low == "bibtex":
+            return "writer_technical"
+        if any(
+            word in low
+            for word in ("method", "data", "measure", "analytic", "result", "finding")
+        ):
+            return "writer_technical"
+        return "writer_prose"
+
+    def _get_role_caller(self, role_key: str) -> BaseAgent:
+        """Return a cached lightweight stage-resolved caller for ``writer_technical`` / ``writer_prose``."""
+        cfg = getattr(self, "config", None) or {}
+        per_stage = cfg.get("per_stage_providers") or {}
+        section_split = (
+            self._v7_enabled() and self._v7_config().get("section_split_writer", True) is not False
+        ) or (role_key in per_stage)
+        if not section_split:
+            return self
+
+        callers: dict[str, BaseAgent] = getattr(self, "_role_callers", None) or {}
+        if role_key in callers:
+            return callers[role_key]
+
+        from src.agents.provider_resolver import resolve_provider_for_stage
+
+        role_cfg = resolve_provider_for_stage(role_key, cfg)
+        self_provider = getattr(self, "_provider", "")
+        self_model = getattr(self, "model", "")
+        self_effort = getattr(self, "_effort", None)
+        self_thinking = getattr(self, "_thinking", None)
+        self_base_url = getattr(getattr(self, "_provider_cfg", None), "base_url", None)
+
+        if (
+            role_cfg.name == self_provider
+            and (not role_cfg.model or role_cfg.model == self_model)
+            and role_cfg.effort == self_effort
+            and role_cfg.thinking == self_thinking
+            and role_cfg.base_url == self_base_url
+        ):
+            callers[role_key] = self
+            self._role_callers = callers
+            return self
+
+        caller = Writer(
+            self.ctx,
+            role_key,
+            cfg,
+            executor=getattr(self, "_executor", None),
+            task_template=getattr(self, "task_template", None),
+            dataset_adapter=getattr(self, "dataset_adapter", None),
+            skills=getattr(self, "skills", None),
+        )
+        # Share the exact rendered Writer system prompt & temperature so both
+        # technical and prose sub-roles carry identical writing instructions
+        # and share Anthropic prompt-cache entries across calls of the same model.
+        caller.system_prompt = self.system_prompt
+        caller.temperature = self.temperature
+        callers[role_key] = caller
+        self._role_callers = callers
+        return caller
+
+    def _call_role_recovering(
+        self,
+        role_key: str,
+        dynamic_blocks: Sequence[str],
+        *,
+        base_context: str,
+        max_tokens: int,
+    ) -> str:
+        """Invoke the section-appropriate Writer role with Anthropic ``cache_prefix`` when applicable."""
+        caller = self._get_role_caller(role_key)
+        dynamic_text = prompt_layout.compose_blocks(*dynamic_blocks)
+        use_cache_prefix = (
+            getattr(caller, "_provider", "") == "anthropic"
+            and bool(base_context)
+        )
+        if use_cache_prefix:
+            try:
+                return caller._call_llm_recovering(
+                    dynamic_text,
+                    max_tokens=max_tokens,
+                    cache_prefix=base_context,
+                )
+            except TypeError as exc:
+                # Backward-compat guard for test doubles whose fake call_llm
+                # does not accept cache_prefix.
+                if "cache_prefix" not in str(exc):
+                    raise
+        return caller._call_llm_recovering(
+            prompt_layout.compose_blocks(base_context, *dynamic_blocks),
+            max_tokens=max_tokens,
+        )
+
+    def _abstract_numbers_block(self, entries: list, fallback_block: str) -> str:
+        """Compact verified-numbers subset for Front/Abstract under V7.
+
+        The full inventory can exceed 120K chars (50K uncached tokens) when
+        passed outside ``cache_prefix`` on Front/Abstract. Scoping to sample
+        counts, confidence-level meta, and headline/primary estimates trims
+        ~90% of uncached tokens while ``_revise_until_valid`` still validates
+        against the complete inventory.
+        """
+        if not self._v7_enabled() or not entries:
+            return fallback_block
+        from src.numbers import verified_numbers_block
+
+        priority_markers = (
+            "data_report.original_n",
+            "data_report.analytic_n",
+            "data_report.n_",
+            "data_report.train",
+            "data_report.test",
+            "data_report.treated",
+            "data_report.control",
+            "data_report.outcome",
+            "data_report.class_balance",
+            "results.meta.",
+            "results.estimates.",
+            "results.primary",
+            "results.model_comparison",
+            "results.best_model",
+            "results.itr.",
+            "results.policy_value",
+            "results.value_gain",
+            "results.measurement_results",
+            "results.invariance",
+            "results.dif.",
+            "results.reliability",
+            "results.calibration",
+            "results.sensitivity.e_value",
+            "results.sensitivity.evalue",
+            "results.balance_diagnostics",
+            "results.icc",
+        )
+        # Skip verbose per-covariate / per-item grid rows from Front/Abstract prompt.
+        skip_markers = (
+            "pre_adjustment_smd.",
+            "post_adjustment_smd.",
+            "feature_importance.",
+            "shap.",
+            "item_parameters.",
+            "test_information_curve.",
+            "calibration_bins.",
+        )
+        selected = [
+            e
+            for e in entries
+            if any(m in e.key for m in priority_markers)
+            and not any(s in e.key for s in skip_markers)
+        ]
+        if len(selected) < 12:
+            return fallback_block
+        selected = selected[:120]
+        block = verified_numbers_block(
+            selected,
+            limit=len(selected),
+            notes=getattr(self, "_position_notes", None),
+            describes=getattr(self, "_describes", None),
+        )
+        try:
+            from src import fact_sheet as _fact_sheet_mod
+
+            _fmt_fixed = _fact_sheet_mod.code_sentences_block
+            fixed = _fmt_fixed(getattr(self, "_code_sentences", {}) or {})
+        except Exception:  # noqa: BLE001
+            fixed = ""
+        if fixed:
+            block = block + "\n\n" + fixed
+        return block
+
+    @staticmethod
+    def _v7_scope_section_entries(name: str, selected: list) -> list:
+        """Keep section-relevant numbers concise under V7 so prose calls do not send 50K uncached tokens."""
+        low = str(name or "").lower()
+        verbose_grid_markers = (
+            "pre_adjustment_smd.",
+            "post_adjustment_smd.",
+            "feature_importance.",
+            "shap.",
+            "item_parameters.",
+            "test_information_curve.",
+            "theta_grid.",
+            "information_curve.",
+            "roc_curve.",
+            "pr_curve.",
+            "calibration_bins.",
+            "calibration_curve.",
+            "missing_by_variable.",
+            "column_missingness.",
+            "covariate_balance.",
+        )
+        # Never expose plotting grid/curve coordinate arrays (e.g. theta_grid.19)
+        # in prose sections so the Writer cannot mis-cite a plotting axis point
+        # as an estimated parameter or threshold boundary.
+        plot_grid_markers = (
+            "theta_grid.",
+            "information_curve.",
+            "test_information_curve.",
+            "roc_curve.",
+            "pr_curve.",
+            "calibration_curve.",
+        )
+        selected = [
+            e for e in selected if not any(m in e.key for m in plot_grid_markers)
+        ] or selected
+
+        def _cap_without_splitting_missingness(items: list[Any], limit: int) -> list[Any]:
+            """Cap entries to ``limit`` without cutting a missingness_summary family in half."""
+            if len(items) <= limit:
+                return items
+            kept = list(items[:limit])
+            has_miss = any("missingness_summary." in e.key for e in kept)
+            if has_miss:
+                kept_keys = {e.key for e in kept}
+                extra_miss = [
+                    e
+                    for e in items[limit:]
+                    if "missingness_summary." in e.key and e.key not in kept_keys
+                ]
+                kept.extend(extra_miss)
+            return kept
+
+        # Intro / Literature / Conceptual Framework: only top-level sample counts & rates.
+        if any(
+            w in low
+            for w in (
+                "introduction",
+                "related",
+                "literature",
+                "background",
+                "theor",
+                "conceptual",
+                "framework",
+                "prior",
+            )
+        ):
+            compact = [
+                e
+                for e in selected
+                if not any(m in e.key for m in verbose_grid_markers)
+            ]
+            return _cap_without_splitting_missingness(compact if compact else selected, 45)
+
+        # Discussion / Limitations / Future / Conclusion: headline estimates, CIs, Ns,
+        # sensitivity, ICC, balance summaries — never 400 per-covariate/per-item grid rows.
+        if any(w in low for w in ("discussion", "limitation", "conclusion", "future")):
+            headline = [
+                e
+                for e in selected
+                if not any(m in e.key for m in verbose_grid_markers)
+            ]
+            return _cap_without_splitting_missingness(
+                headline if len(headline) >= 12 else selected, 140
+            )
+
+        # Method / Results: keep all non-grid rows + cap huge per-covariate grids cleanly
+        # so uncached per-section suffixes remain lean.
+        if len(selected) > 150:
+            non_grid = [
+                e
+                for e in selected
+                if not any(m in e.key for m in verbose_grid_markers)
+            ]
+            grid = [
+                e
+                for e in selected
+                if any(m in e.key for m in verbose_grid_markers)
+            ]
+            keep_grid = max(0, 150 - len(non_grid))
+            return non_grid + grid[:keep_grid]
+        return selected
+
+    @staticmethod
+    def _sanitize_citation_commands(text: str) -> str:
+        """Unescape ``\\_`` inside LaTeX citation keys and normalize ``\\citeauthor`` to ``\\textcite``.
+
+        LLMs occasionally escape underscores inside bib keys (e.g.
+        ``\\citeauthor{seed\\_bandura1997}``), preventing ``reconcile_citations``
+        from matching or stripping the key and causing raw ``seed_...`` text to
+        leak into the rendered PDF.
+        """
+        if not text:
+            return text
+        out = re.sub(
+            r"\\citeauthor(\*?(?:\[[^\]]*\]){0,2}\{)",
+            r"\\textcite\1",
+            text,
+        )
+        out = re.sub(
+            r"(\\(?:no)?(?:cite[a-zA-Z]*|parencite|textcite|Citep?|Textcite|autocite|footcite)\*?(?:\[[^\]]*\]){0,2}\{)([^{}]+)(\})",
+            lambda m: m.group(1) + m.group(2).replace(r"\_", "_") + m.group(3),
+            out,
+        )
+        # Neutralize software-runtime talk ("DoWhy refuter(s)") that blocks release
+        out = re.sub(r"\bDoWhy\s+refuters\b", "refutation tests", out)
+        out = re.sub(r"\bDoWhy\s+refuter\b", "refutation test", out)
+        return out
+
+    def _compact_results_for_v7(
+        self,
+        results_view: Any,
+        display_schemas: dict[str, Any] | None = None,
+    ) -> Any:
+        """Trim bulky per-point figure plot arrays & stale/bloated error logs from ``results.json`` in V7."""
+        if not self._v7_enabled() or not isinstance(results_view, dict):
+            return results_view
+        trimmed = dict(results_view)
+        fmeta = trimmed.get("figures_metadata")
+        if isinstance(fmeta, list):
+            slim_figs = []
+            for item in fmeta:
+                if not isinstance(item, dict):
+                    continue
+                slim_figs.append(
+                    {
+                        k: v
+                        for k, v in item.items()
+                        if k not in ("values", "encodings_v2", "points", "series", "rows")
+                    }
+                )
+            trimmed["figures_metadata"] = slim_figs
+        existing_fig_ids: set[str] = set()
+        if isinstance(display_schemas, dict):
+            for fig in display_schemas.get("figures") or []:
+                if isinstance(fig, dict) and fig.get("graphic_exists") and fig.get("display_id"):
+                    existing_fig_ids.add(str(fig["display_id"]))
+        for log_key in ("errors", "warnings"):
+            raw_list = trimmed.get(log_key)
+            if isinstance(raw_list, list):
+                cleaned: list[Any] = []
+                for entry in raw_list:
+                    s = str(entry)
+                    if (
+                        existing_fig_ids
+                        and "do not exist on disk" in s.lower()
+                        and any(fid in s for fid in existing_fig_ids)
+                    ):
+                        continue
+                    cleaned.append(s[:280] + ("..." if len(s) > 280 else ""))
+                trimmed[log_key] = cleaned
+        try:
+            from src.agents.critic import Critic
+
+            trimmed = Critic._compact_results_for_v7(trimmed)
+        except Exception:  # noqa: BLE001
+            pass
+        return trimmed
+
+    def _compact_literature_for_v7(self, lit: dict | None) -> dict | None:
+        """Trim bloated raw abstracts in ``literature_context`` under V7 (preserving all keys)."""
+        if not lit or not self._v7_enabled():
+            return lit
+        papers = lit.get("papers")
+        if not isinstance(papers, list) or not papers:
+            return lit
+        compact_papers = []
+        for p in papers:
+            if not isinstance(p, dict):
+                continue
+            item: dict[str, Any] = {}
+            for k in (
+                "paperId",
+                "title",
+                "year",
+                "venue",
+                "citationCount",
+                "verification_status",
+                "doi",
+            ):
+                if k in p and p[k] is not None:
+                    item[k] = p[k]
+            authors = p.get("authors")
+            if isinstance(authors, list):
+                item["authors"] = authors[:3]
+            elif authors is not None:
+                item["authors"] = authors
+            abstract = p.get("abstract")
+            if isinstance(abstract, str) and abstract.strip():
+                clean_abs = " ".join(abstract.split())
+                item["abstract"] = (
+                    clean_abs[:200].rstrip() + "..." if len(clean_abs) > 200 else clean_abs
+                )
+            compact_papers.append(item)
+        return {**lit, "papers": compact_papers}
+
+    def _make_micro_falsifier(self) -> Any:
+        override = getattr(self, "_micro_falsifier_override", None)
+        if override is not None:
+            return override
+        if not self._v7_micro_falsifier_enabled():
+            return None
+        from src.agents.micro_falsifier import MicroFalsifier
+
+        return MicroFalsifier(
+            self.ctx,
+            self.config,
+            executor=getattr(self, "_executor", None),
+            task_template=getattr(self, "task_template", None),
+            dataset_adapter=getattr(self, "dataset_adapter", None),
+        )
+
     def _run_journal_sectionwise(
         self,
         base_context: str,
@@ -1450,8 +2115,127 @@ class Writer(BaseAgent):
         brief summaries of the sections already written. §2.1.5 gives each
         call only the keys relevant to it, and validates the returned section
         before it is appended.
+
+        V7 M1.2: when ``v7.enabled`` / ``v7.micro_falsifier.enabled`` is set,
+        routes Method/Results/Bibliography through ``writer_technical`` and
+        Front/Intro/Discussion/Limitations through ``writer_prose`` using
+        Anthropic ``cache_prefix``, audits each section in-loop via the
+        clean-context ``MicroFalsifier`` (bounded 2-turn locked repair +
+        Run-Local Lessons), and runs a 1-call Cross-Section Sync pass.
         """
         entries = list(entries or getattr(self, "_numbers_entries", []) or [])
+        micro_falsifier = self._make_micro_falsifier()
+        mf_cfg = self._v7_micro_falsifier_cfg()
+        mf_max_repairs = int(mf_cfg.get("max_repair_turns", 2))
+        mf_max_findings = int(mf_cfg.get("max_findings_per_section", 8))
+        mf_sync_enabled = bool(mf_cfg.get("cross_section_sync", True))
+
+        artifact_ground_truth = ""
+        mf_macro_map: dict[str, str] = {}
+        mf_section_reports: list[dict[str, Any]] = []
+        run_local_lessons: list[str] = []
+
+        spec_for_mf = getattr(self, "_active_spec", None) or getattr(self.ctx, "research_spec", None)
+        report_for_mf = getattr(self, "_active_report", None) or getattr(self.ctx, "data_report", None)
+        results_for_mf = getattr(self, "_active_results", None) or getattr(self.ctx, "results_object", None)
+        claim_ledger = self._get_v7_claim_ledger(spec_for_mf, report_for_mf, results_for_mf)
+        has_display_schemas_in_prefix = bool(self._get_v7_display_schemas())
+
+        def _section_claim_cards_block(sec_name: str) -> str:
+            if not claim_ledger:
+                return ""
+            try:
+                from src.claim_ledger import format_section_prohibitions_reminder
+
+                return format_section_prohibitions_reminder(
+                    claim_ledger,
+                    sec_name,
+                    max_chars=4_500,
+                )
+            except Exception:  # noqa: BLE001
+                return ""
+
+        if micro_falsifier is not None:
+            from src.agents.micro_falsifier import (
+                build_artifact_ground_truth,
+                build_macro_lookup,
+            )
+
+            out_dir = getattr(self.ctx, "output_dir", None)
+            mf_macro_map = build_macro_lookup(entries=entries, output_dir=out_dir)
+            artifact_ground_truth = build_artifact_ground_truth(
+                output_dir=out_dir,
+                research_spec=spec_for_mf,
+                data_report=report_for_mf,
+                results_object=results_for_mf,
+                entries=entries,
+            )
+
+        def _make_repair_call(role_key: str) -> Any:
+            caller = self._get_role_caller(role_key)
+
+            def _repair(prompt: str) -> str:
+                return caller.call_llm(prompt, max_tokens=2000)
+
+            return _repair
+
+        def _append_lessons(new_lessons: Sequence[str]) -> None:
+            for lesson in new_lessons:
+                if lesson and lesson not in run_local_lessons:
+                    run_local_lessons.append(lesson)
+            if len(run_local_lessons) > 6:
+                del run_local_lessons[:-6]
+
+        # V7 M1: on full runs (>25 verified numbers), append a compact,
+        # run-constant Verified-numbers + Fixed-sentences table ONCE to
+        # ``base_context`` so it is cached across ALL sections (~$0.25-$0.35/paper
+        # savings vs re-sending 30K-143K uncached chars on Method/Results/Discussion).
+        cached_numbers_in_prefix = False
+        if self._v7_enabled() and len(entries) > 25:
+            skip_in_cached_numbers = (
+                "theta_grid.",
+                "information_curve.",
+                "test_information_curve.",
+                "roc_curve.",
+                "pr_curve.",
+                "calibration_curve.",
+                "calibration.bins.",
+                "calibration.bin_edges.",
+                "probability_calibration.calibration.",
+                "figures_metadata.",
+                "pre_adjustment_smd.",
+                "post_adjustment_smd.",
+                "feature_importance.",
+                "shap.",
+                "calibration_bins.",
+                "covariate_balance.",
+                "missing_by_variable.",
+                "column_missingness.",
+                "item_parameters.",
+            )
+            kept_entries = [
+                e for e in entries if not any(m in e.key for m in skip_in_cached_numbers)
+            ] or list(entries)
+            num_lines = [
+                f"- \\val{{{e.key}}} = {e.rendered}"
+                + (f" [{e.label[:50]}]" if getattr(e, "label", "") else "")
+                for e in kept_entries
+            ]
+            compact_num_block = (
+                "## Verified numbers (cite exact keys inside \\val{...}; NEVER type raw numerals)\n"
+                + "\n".join(num_lines)
+            )
+            try:
+                from src import fact_sheet as _fact_sheet_mod
+
+                _fmt_fixed = _fact_sheet_mod.code_sentences_block
+                fixed_block = _fmt_fixed(getattr(self, "_code_sentences", {}) or {})
+            except Exception:  # noqa: BLE001
+                fixed_block = ""
+            if fixed_block:
+                compact_num_block = compact_num_block + "\n\n" + fixed_block
+            base_context = base_context + "\n\n" + compact_num_block
+            cached_numbers_in_prefix = True
 
         # 1) Front matter: title / abstract / keywords. The abstract is a
         # primary claim by definition, so it gets the full inventory and the
@@ -1499,9 +2283,18 @@ class Writer(BaseAgent):
             " treatment. Never claim national representativeness unless a"
             " weighted estimate is reported."
         )
-        front_resp = self._call_llm_recovering(
-            prompt_layout.compose_blocks(base_context, numbers_block, front_task),
-            max_tokens=4000,
+        front_numbers_block = (
+            "## Verified numbers\nUse exact \\val{<key>} keys from the Verified numbers table in the shared context above."
+            if cached_numbers_in_prefix
+            else self._abstract_numbers_block(entries, numbers_block)
+        )
+        front_claim_cards = _section_claim_cards_block("Abstract")
+        front_blocks = [b for b in (front_numbers_block, front_claim_cards, front_task) if b]
+        front_resp = self._call_role_recovering(
+            "writer_prose",
+            front_blocks,
+            base_context=base_context,
+            max_tokens=6000 if self._v7_enabled() else 4000,
         )
         front = self._extract_latex(front_resp)
         if not front or front == _MINIMAL_STUB_TEX:
@@ -1516,23 +2309,67 @@ class Writer(BaseAgent):
         )
         if revised != abstract_text:
             front = prefix + revised + suffix
+            abstract_text = revised
+
+        if micro_falsifier is not None and abstract_text.strip():
+            audited_abs, abs_mf_report, abs_lessons = micro_falsifier.audit_and_repair_section(
+                section_name="Abstract",
+                section_tex=abstract_text,
+                artifact_context=artifact_ground_truth,
+                entries=entries,
+                macro_map=mf_macro_map,
+                repair_call=_make_repair_call("writer_prose"),
+                is_abstract=True,
+                max_repair_turns=mf_max_repairs,
+                max_findings=mf_max_findings,
+                section_claim_cards=front_claim_cards,
+            )
+            mf_section_reports.append(abs_mf_report)
+            _append_lessons(abs_lessons)
+            if audited_abs != abstract_text:
+                audited_abs = self._revise_until_valid(
+                    name="Abstract",
+                    body=audited_abs,
+                    allowed=entries,
+                    entries=entries,
+                    abstract=True,
+                )
+                front = prefix + audited_abs + suffix
+                abstract_text = audited_abs
 
         sections_tex: list[str] = []
+        sections_by_name: dict[str, str] = {}
+        section_order: list[str] = []
         summaries: list[str] = []
         section_plan = self._journal_sections(profile)
         plan_names = [planned_name for planned_name, _ in section_plan]
         for name, words in section_plan:
+            role_key = self._section_writer_role(name)
             prior = (
                 "\n".join(f"- {s}" for s in summaries)
                 if summaries else "(none yet)"
             )
-            section_block, allowed = self._section_numbers_block(name, entries)
+            if cached_numbers_in_prefix:
+                _, allowed = self._section_numbers_block(name, entries)
+                section_block = (
+                    "## Verified numbers\n"
+                    "Cite exact \\val{<key>} keys from the Verified numbers table in the shared context above "
+                    "(never type raw numerals)."
+                )
+            else:
+                section_block, allowed = self._section_numbers_block(name, entries)
             # T1: per-call blocks go after the shared head, in this order:
             # the draft so far (one-line section summaries), the section's
             # number subset, then the section brief last of all.
             summaries_block = (
                 "## SECTIONS ALREADY WRITTEN (one-line summaries)\n" + prior
             )
+            lessons_clause = ""
+            if run_local_lessons:
+                lessons_clause = (
+                    "\n\nRUN-LOCAL LESSONS (do NOT repeat these errors caught in earlier sections):\n"
+                    + "\n".join(f"- {lesson}" for lesson in run_local_lessons)
+                )
             section_task = (
                 f"## TASK (one section only)\n"
                 f"Write ONLY the \\section{{{name}}} of the journal "
@@ -1569,11 +2406,16 @@ class Writer(BaseAgent):
                 " first mentioned. Never invent a display id, never write a"
                 " display the context does not list, and do not describe a"
                 " figure beyond its recorded metadata."
+                + lessons_clause
             )
-            resp = self._call_llm_recovering(
-                prompt_layout.compose_blocks(
-                    base_context, summaries_block, section_block, section_task
-                ),
+            section_claim_cards = _section_claim_cards_block(name)
+            sec_dynamic_blocks = [
+                b for b in (summaries_block, section_block, section_claim_cards, section_task) if b
+            ]
+            resp = self._call_role_recovering(
+                role_key,
+                sec_dynamic_blocks,
+                base_context=base_context,
                 max_tokens=12000,
             )
             body = self._extract_latex(resp)
@@ -1597,10 +2439,10 @@ class Writer(BaseAgent):
                     f"manuscript as LaTeX body text, targeting ~{words} words. "
                     + self._section_requirement(name, plan_names)
                 )
-                resp = self._call_llm_recovering(
-                    prompt_layout.compose_blocks(
-                        base_context, summaries_block, section_block, retry_task
-                    ),
+                resp = self._call_role_recovering(
+                    role_key,
+                    [summaries_block, section_block, retry_task],
+                    base_context=base_context,
                     max_tokens=12000,
                 )
                 body = self._extract_latex(resp)
@@ -1613,6 +2455,7 @@ class Writer(BaseAgent):
             body, sec_stats = strip_scaffolding(body)
             if any(sec_stats.values()):
                 self._log_scaffolding(name, sec_stats)
+            body = self._sanitize_citation_commands(body)
 
             heading = f"\\section{{{name}}}"
             if body.strip() and heading not in body and f"\\section*{{{name}}}" not in body:
@@ -1639,6 +2482,37 @@ class Writer(BaseAgent):
                 entries=entries,
                 abstract=False,
             )
+
+            # V7 M1.2: clean-context in-loop Section Micro-Falsifier + bounded surgical repair.
+            # Route surgical factual repairs to frontier writer_prose (Sonnet 5.5) so
+            # caught contradictions are repaired cleanly on the first turn across all profiles.
+            if micro_falsifier is not None and body.strip():
+                audited_body, sec_mf_report, sec_lessons = micro_falsifier.audit_and_repair_section(
+                    section_name=name,
+                    section_tex=body,
+                    artifact_context=artifact_ground_truth,
+                    entries=entries,
+                    macro_map=mf_macro_map,
+                    repair_call=_make_repair_call("writer_prose"),
+                    is_abstract=False,
+                    max_repair_turns=mf_max_repairs,
+                    max_findings=mf_max_findings,
+                    section_claim_cards=section_claim_cards,
+                )
+                mf_section_reports.append(sec_mf_report)
+                _append_lessons(sec_lessons)
+                if audited_body != body:
+                    audited_body = self._revise_until_valid(
+                        name=name,
+                        body=audited_body,
+                        allowed=allowed,
+                        entries=entries,
+                        abstract=False,
+                    )
+                    body = audited_body
+
+            sections_by_name[name] = body
+            section_order.append(name)
             sections_tex.append(body)
             m = re.search(r"SUMMARY:\s*(.+)", resp)
             summaries.append(
@@ -1653,14 +2527,83 @@ class Writer(BaseAgent):
                 ),
             })
 
+        # V7 M1.2: 1-call Cross-Section Sync Pass (Abstract vs. Results vs. Discussion)
+        # and persistence of micro_falsifier_report.json.
+        if micro_falsifier is not None:
+            from src.agents.micro_falsifier import build_report, persist_report
+
+            sync_report: dict[str, Any] = {"ran": False}
+            if mf_sync_enabled and sections_by_name:
+                synced_abs, synced_sections, sync_report = micro_falsifier.audit_cross_section_sync(
+                    abstract_text=abstract_text,
+                    sections_by_name=sections_by_name,
+                    artifact_context=artifact_ground_truth,
+                    entries=entries,
+                    macro_map=mf_macro_map,
+                    repair_call=_make_repair_call("writer_prose"),
+                    max_findings=mf_max_findings,
+                )
+                if synced_abs != abstract_text:
+                    synced_abs = self._revise_until_valid(
+                        name="Abstract",
+                        body=synced_abs,
+                        allowed=entries,
+                        entries=entries,
+                        abstract=True,
+                    )
+                    front = prefix + synced_abs + suffix
+                    abstract_text = synced_abs
+                for idx_sec, sec_name in enumerate(section_order):
+                    updated_sec = synced_sections.get(sec_name, sections_tex[idx_sec])
+                    if updated_sec != sections_tex[idx_sec]:
+                        _, sec_allowed = self._section_numbers_block(sec_name, entries)
+                        updated_sec = self._revise_until_valid(
+                            name=sec_name,
+                            body=updated_sec,
+                            allowed=sec_allowed,
+                            entries=entries,
+                            abstract=False,
+                        )
+                        sections_tex[idx_sec] = updated_sec
+                        sections_by_name[sec_name] = updated_sec
+
+            mf_report = build_report(
+                model=getattr(micro_falsifier, "model", ""),
+                provider=getattr(micro_falsifier, "_provider", ""),
+                section_reports=mf_section_reports,
+                sync_report=sync_report,
+                lessons=run_local_lessons,
+            )
+            persist_report(getattr(self.ctx, "output_dir", None), mf_report)
+            try:
+                self.ctx.micro_falsifier_report = mf_report
+            except Exception:  # noqa: BLE001
+                pass
+            summary_mf = mf_report["summary"]
+            self.ctx.log.append(
+                {
+                    "timestamp": datetime.utcnow().isoformat(),
+                    "agent": "micro_falsifier",
+                    "message": (
+                        f"Micro-Falsifier completed ({summary_mf['sections_audited']} sections): "
+                        f"{summary_mf['total_validated_errors']} errors caught, "
+                        f"{summary_mf['total_repaired']} repaired, "
+                        f"{summary_mf['total_unresolved_errors']} unresolved, "
+                        f"{summary_mf['total_dropped_by_validator']} dropped by quote validator."
+                    ),
+                }
+            )
+
         bib_task = (
             "## TASK (bibliography only)\n"
             "Output ONLY a bibtex code block containing every entry "
             "cited in a manuscript about this study, keyed to the "
             "literature context paperIds."
         )
-        bib_resp = self._call_llm_recovering(
-            prompt_layout.compose_blocks(base_context, bib_task),
+        bib_resp = self._call_role_recovering(
+            "writer_technical",
+            [bib_task],
+            base_context=base_context,
             max_tokens=12000,
         )
         bibtex = self._extract_bibtex(bib_resp) or fallback_bibtex
@@ -2783,7 +3726,7 @@ class Writer(BaseAgent):
             return ""
 
     #: Images in the output dir that are not analysis figures.
-    _NON_FIGURE_PREFIXES: tuple[str, ...] = ("lsar_", "_tmp", "thumb_", "paper")
+    _NON_FIGURE_PREFIXES: tuple[str, ...] = ("lsar_", "_tmp", "thumb_", "paper", "display_preview")
 
     def _available_figures(self, results_object: dict | None) -> list[str]:
         """Figures the paper may embed: the claimed list UNION the disk.
@@ -2901,38 +3844,97 @@ class Writer(BaseAgent):
         # paper's seed_id (they name works by bare id the pool may not hold);
         # the run record and every other agent's prompt keep both.
         writer_literature = self._written_literature_context(literature_context)
-        parts = [
+        writer_literature_prompt = self._compact_literature_for_v7(writer_literature)
+        v7_display_schemas = self._get_v7_display_schemas() if self._v7_enabled() else None
+        v7_ledger = (
+            self._get_v7_claim_ledger(research_spec, data_report, results_object)
+            if self._v7_claim_ledger_enabled()
+            else None
+        )
+        lean_mode = self._v7_claim_ledger_cfg().get("lean_writer_context", True)
+        use_minimal_v7 = bool(
+            self._v7_claim_ledger_enabled()
+            and lean_mode == "minimal"
+            and isinstance(v7_ledger, dict)
+            and v7_ledger.get("claims")
+        )
+        use_cached_ledger_v7 = bool(
+            self._v7_claim_ledger_enabled()
+            and isinstance(v7_ledger, dict)
+            and v7_ledger.get("claims")
+        )
+        parts: list[str] = [
             "## research_spec.json\n"
             + prompt_layout.json_block(_writer_research_spec(research_spec)),
-            "## results.json\n"
-            # I1a: nulls render as loud NOT-AVAILABLE markers so the
-            # model never pads a missing value with an invented number.
-            # Phase 1j WP1: per-unit arrays are summarized out of the view
-            # (src/results_view.py); results.json on disk keeps them.
-            + prompt_layout.json_block(
-                _mark_null_values(agent_results_view(results_object or {}))
-            ),
-            "## data_report.json\n"
-            + prompt_layout.data_report_block(agent_data_report_view(data_report or {}, results_object)),
-            "## literature_context.json\n"
-            + prompt_layout.json_block(writer_literature or {}),
-            # Arc P3: enumerate the legal citation keys explicitly. The
-            # JSON above was the only signal before, and the model
-            # invented keys that no bib entry could satisfy.
-            self._citation_key_block(writer_literature),
-            "## review_report.json\n"
-            # Phase 1j batch 34: an instruction that asks for a figure the
-            # engine's population supersedes is withheld (src/obligations.py).
-            + prompt_layout.json_block(
-                review_report_view(review_report or {}, results_object, data_report)
-            ),
-            # The raw report above has been in this prompt all along
-            # and changed nothing: no rule anywhere tells the Writer
-            # to act on it, and an undifferentiated JSON blob is not
-            # an instruction. This block is, and the manuscript is
-            # checked against it afterwards.
-            self._obligation_block(review_report, results_object, data_report),
         ]
+        if use_minimal_v7:
+            lean_meta = self._v7_lean_results_summary(results_object, data_report)
+            parts.append(
+                "## Run Structural Summary (V7 M2 Minimal Context — cite exact numbers ONLY from Claim Ledger and Verified Numbers)\n"
+                + prompt_layout.json_block(lean_meta)
+            )
+        else:
+            parts.extend(
+                [
+                    "## results.json\n"
+                    # I1a: nulls render as loud NOT-AVAILABLE markers so the
+                    # model never pads a missing value with an invented number.
+                    # Phase 1j WP1: per-unit arrays are summarized out of the view
+                    # (src/results_view.py); results.json on disk keeps them.
+                    + prompt_layout.json_block(
+                        _mark_null_values(
+                            self._compact_results_for_v7(
+                                agent_results_view(results_object or {}),
+                                display_schemas=v7_display_schemas,
+                            )
+                        )
+                    ),
+                    "## data_report.json\n"
+                    + prompt_layout.data_report_block(
+                        agent_data_report_view(data_report or {}, results_object)
+                    ),
+                ]
+            )
+        if use_cached_ledger_v7:
+            if v7_display_schemas:
+                try:
+                    from src.display_subgraph import format_display_schemas_for_prompt
+
+                    ds_block = format_display_schemas_for_prompt(v7_display_schemas)
+                    if ds_block:
+                        parts.append(ds_block)
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                from src.claim_ledger import format_claim_ledger_overview
+
+                cl_block = format_claim_ledger_overview(v7_ledger, max_chars=18_000)
+                if cl_block:
+                    parts.append(cl_block)
+            except Exception:  # noqa: BLE001
+                pass
+        parts.extend(
+            [
+                "## literature_context.json\n"
+                + prompt_layout.json_block(writer_literature_prompt or {}),
+                # Arc P3: enumerate the legal citation keys explicitly. The
+                # JSON above was the only signal before, and the model
+                # invented keys that no bib entry could satisfy.
+                self._citation_key_block(writer_literature),
+                "## review_report.json\n"
+                # Phase 1j batch 34: an instruction that asks for a figure the
+                # engine's population supersedes is withheld (src/obligations.py).
+                + prompt_layout.json_block(
+                    review_report_view(review_report or {}, results_object, data_report)
+                ),
+                # The raw report above has been in this prompt all along
+                # and changed nothing: no rule anywhere tells the Writer
+                # to act on it, and an undifferentiated JSON blob is not
+                # an instruction. This block is, and the manuscript is
+                # checked against it afterwards.
+                self._obligation_block(review_report, results_object, data_report),
+            ]
+        )
         if outline is not None:
             parts += [
                 "## Paper Outline\n" + prompt_layout.json_block(outline),
@@ -2941,6 +3943,38 @@ class Writer(BaseAgent):
             "## Available Figures\n"
             + ("\n".join(f"- {fig}" for fig in figures) if figures else "(none)"),
         ]
+        if self._v7_enabled() and not use_cached_ledger_v7 and research_spec and results_object:
+            if v7_display_schemas:
+                try:
+                    from src.display_subgraph import format_display_schemas_for_prompt
+
+                    ds_block = format_display_schemas_for_prompt(v7_display_schemas)
+                    if ds_block:
+                        parts.append(ds_block)
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                try:
+                    from src.agents.micro_falsifier import _build_in_memory_table_schemas
+
+                    t_schemas = _build_in_memory_table_schemas(
+                        research_spec,
+                        data_report,
+                        results_object,
+                        getattr(self.ctx, "output_dir", None),
+                    )
+                    if t_schemas:
+                        lines = [
+                            f"- {t['table_number']} (`\\ref{{{t['label']}}}`): "
+                            f"columns = {t['printed_columns']} ({t['n_rows']} rows)"
+                            for t in t_schemas
+                        ]
+                        parts.append(
+                            "## Printed Table Schemas (NEVER claim a table prints a column not listed here)\n"
+                            + "\n".join(lines)
+                        )
+                except Exception:  # noqa: BLE001
+                    pass
         if template_text:
             parts += [
                 "--- TEMPLATE START ---\n" + template_text + "\n--- TEMPLATE END ---",

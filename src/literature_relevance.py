@@ -869,6 +869,8 @@ def network_defaults_enabled() -> bool:
 
 
 def _provider_api_key(provider: str) -> str:
+    if provider == "gemini":
+        return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
     env_name = {
         "deepseek": "DEEPSEEK_API_KEY",
         "openai": "OPENAI_API_KEY",
@@ -907,17 +909,28 @@ def make_llm_judge(
     if not network_defaults_enabled():
         return None
     cfg: Mapping[str, Any] = config if config is not None else load_pipeline_config()
-    try:
-        from src.agents.provider_resolver import resolve_provider_for_stage
+    lit_cfg = cfg.get("literature") or {}
+    rel_cfg = lit_cfg.get("relevance_judge") if isinstance(lit_cfg, Mapping) else None
+    if not isinstance(rel_cfg, Mapping) or not rel_cfg.get("model"):
+        rel_cfg = lit_cfg.get("citation_fidelity") if isinstance(lit_cfg, Mapping) else None
+    resolved_base_url: str | None = None
+    if isinstance(rel_cfg, Mapping) and rel_cfg.get("model"):
+        model = str(rel_cfg["model"]).strip()
+        provider = str(rel_cfg.get("provider") or cfg.get("llm_provider") or "deepseek").strip()
+        resolved_base_url = rel_cfg.get("base_url")
+    else:
+        try:
+            from src.agents.provider_resolver import resolve_provider_for_stage
 
-        resolved = resolve_provider_for_stage("problem_formulator", dict(cfg))
-    except Exception:  # noqa: BLE001 - bad config means fallback, not crash
-        return None
-    provider = resolved.name
+            resolved = resolve_provider_for_stage("problem_formulator", dict(cfg))
+        except Exception:  # noqa: BLE001 - bad config means fallback, not crash
+            return None
+        provider = resolved.name
+        model = resolved.model or "deepseek-flash"
+        resolved_base_url = resolved.base_url
     api_key = _provider_api_key(provider)
     if not api_key:
         return None
-    model = resolved.model or "deepseek-flash"
 
     def _before_call() -> None:
         if run_guard is not None:
@@ -940,11 +953,16 @@ def make_llm_judge(
             run_guard.observe(usage)
 
     try:
-        if provider in ("deepseek", "openai"):
+        if provider in ("deepseek", "openai", "gemini"):
             import openai  # type: ignore[import-not-found]
 
             provider_block = dict(cfg.get(provider) or {})
-            base_url = resolved.base_url or provider_block.get("base_url")
+            base_url = resolved_base_url or provider_block.get("base_url")
+            if not base_url and provider == "gemini":
+                base_url = os.environ.get(
+                    "GEMINI_BASE_URL",
+                    "https://generativelanguage.googleapis.com/v1beta/openai/",
+                )
             client_kwargs: dict[str, Any] = {"api_key": api_key}
             if base_url:
                 client_kwargs["base_url"] = base_url
@@ -952,45 +970,51 @@ def make_llm_judge(
 
             def _call(prompt: str) -> str:
                 _before_call()
-                response = client.chat.completions.create(
-                    model=model,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0,
-                    max_tokens=1600,
-                    # Phase 1j Part 3: this deployment's thinking mode is on by
-                    # default and every agent call disables it
-                    # (src/agents/base.py). The 1i judge calls that omitted it
-                    # returned empty or cut-off content (66 of 70 runs empty,
-                    # 4 truncated JSON); the hidden reasoning had consumed the
-                    # small judge response budget. Same prompt, model and cap.
-                    extra_body={"thinking": {"type": "disabled"}},
-                )
+                req_kwargs: dict[str, Any] = {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0,
+                    "max_tokens": 1600,
+                }
+                if provider == "deepseek":
+                    # Phase 1j Part 3: disable DeepSeek's default thinking mode.
+                    req_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                response = client.chat.completions.create(**req_kwargs)
                 _meter(response)
                 return response.choices[0].message.content or ""
 
             return LLMJudge(_call, provider=provider, model=model)
         if provider in ("anthropic", "minimax"):
             import anthropic  # type: ignore[import-not-found]
+            from src.agents.base import should_omit_temperature
 
             client_kwargs = {"api_key": api_key}
             if provider == "minimax":
                 minimax_block = dict(cfg.get("minimax") or {})
-                client_kwargs["base_url"] = resolved.base_url or minimax_block.get(
+                client_kwargs["base_url"] = resolved_base_url or minimax_block.get(
                     "base_url", "https://api.minimax.io/anthropic"
                 )
             client = anthropic.Anthropic(**client_kwargs)
+            omit_temp = should_omit_temperature(model, provider=provider)
+            is_haiku5 = "haiku-5" in str(model or "").lower()
 
             def _call_anthropic(prompt: str) -> str:
                 _before_call()
-                response = client.messages.create(
-                    model=model,
-                    max_tokens=1600,
-                    messages=[{"role": "user", "content": prompt}],
-                )
+                req_kwargs: dict[str, Any] = {
+                    "model": model,
+                    "max_tokens": 1600,
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+                if omit_temp and provider == "anthropic":
+                    req_kwargs["output_config"] = {"effort": "low"}
+                    if is_haiku5:
+                        req_kwargs["thinking"] = {"type": "disabled"}
+                response = client.messages.create(**req_kwargs)
                 _meter(response)
                 blocks = [
                     getattr(block, "text", "")
                     for block in getattr(response, "content", [])
+                    if getattr(block, "type", "text") == "text"
                 ]
                 return "".join(block for block in blocks if isinstance(block, str))
 

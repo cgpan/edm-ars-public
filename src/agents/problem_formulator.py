@@ -232,7 +232,11 @@ class ProblemFormulator(BaseAgent):
         literature_query = self._literature_query(user_prompt, locked_research_spec)
         s2_context = self._search_literature(literature_query)
 
-        if n_candidate_specs > 1:
+        v7_enabled = bool((((getattr(self, "config", None) or {}).get("v7")) or {}).get("enabled", False))
+        # In V7, a locked --research-spec already fixes the design; generating
+        # N redundant copies of the locked spec multiplies Sonnet spend 3x
+        # without exploring distinct RQs. Unlocked runs still branch normally.
+        if n_candidate_specs > 1 and not (locked_research_spec is not None and v7_enabled):
             return self._run_multi_branch(
                 user_prompt=user_prompt,
                 registry=registry,
@@ -428,6 +432,86 @@ class ProblemFormulator(BaseAgent):
             "literature_context": best_lit,
             # Arc P3: full retrieved pool (see _run_single).
             "retrieved_literature": s2_context,
+        }
+
+    def patch_spec(
+        self,
+        *,
+        research_spec: dict,
+        red_team_feedback: str,
+        registry: dict | None = None,
+        s2_context: dict | None = None,
+        literature_context: dict | None = None,
+        user_prompt: str | None = None,
+        findings_memory_summary: str = "",
+    ) -> dict:
+        """V7 M3.1: Execute ONE targeted patch pass addressing Red-Teamer critiques.
+
+        Keeps valid registry variables, temporal ordering, and verified
+        citations intact while repairing specific methodological flaws flagged
+        by the Stage 1 Red-Teamer.
+        """
+        reg = registry if isinstance(registry, dict) else self.load_registry()
+        task_template_data = self.load_task_template()
+        pool = s2_context if isinstance(s2_context, dict) else (literature_context or {})
+
+        base_message = self._build_user_message(
+            registry=reg,
+            task_template=task_template_data,
+            s2_context=pool,
+            user_prompt=user_prompt,
+            revision_instructions=None,
+            findings_memory_summary=findings_memory_summary,
+            prior_specs=[],
+            studied_outcomes=[],
+            locked_research_spec=None,
+        )
+        patch_suffix = (
+            "## Current Candidate research_spec.json (PATCH THIS SPEC)\n"
+            + prompt_layout.json_block(research_spec)
+            + "\n\n"
+            + red_team_feedback
+            + "\n\n## Targeted Patch Task\n"
+            "Return the patched `research_spec` and `literature_context` as ONE JSON "
+            "object wrapped in a ```json code block. Apply ONLY the minimal edits "
+            "needed to resolve the critical/major critiques above. Every variable name "
+            "must exist in the Dataset Registry above, satisfy temporal ordering, and "
+            "every paper in literature_context.papers must come verbatim from the "
+            "retrieved literature."
+        )
+        try:
+            llm_response = self.call_llm(
+                patch_suffix,
+                cache_prefix=base_message,
+            )
+        except TypeError as exc:
+            if "cache_prefix" in str(exc):
+                llm_response = self.call_llm(f"{base_message}\n\n{patch_suffix}")
+            else:
+                raise
+
+        parsed = parse_llm_json(llm_response)
+        patched_spec = parsed.get("research_spec") or {}
+        if not isinstance(patched_spec, dict) or not patched_spec:
+            patched_spec = dict(research_spec)
+        patched_spec = self._host_tie_words(
+            patched_spec, None, "ProblemFormulator, Red-Teamer patch"
+        )
+
+        raw_lit = parsed.get("literature_context") or literature_context or pool
+        if isinstance(pool.get("retrieval"), dict) and isinstance(raw_lit, dict):
+            raw_lit.setdefault("retrieval", pool["retrieval"])
+        if pool.get("papers"):
+            patched_lit = self._filter_hallucinated_papers(raw_lit, pool)
+            patched_lit = self._filter_literature_quality(patched_lit, patched_spec, reg)
+        else:
+            patched_lit = literature_context or raw_lit
+
+        self._log_validation_warnings(patched_spec, reg)
+        return {
+            "research_spec": patched_spec,
+            "literature_context": patched_lit,
+            "retrieved_literature": pool,
         }
 
     def _select_best_candidate(
@@ -1459,13 +1543,39 @@ class ProblemFormulator(BaseAgent):
         # (runs/phase1j_cache_layout.md) shows consecutive multi-branch calls
         # share everything before the prior-candidate list, so that list and
         # the instruction belong in the tail.
+        v7_enabled = bool((((getattr(self, "config", None) or {}).get("v7")) or {}).get("enabled", False))
+        prompt_s2 = s2_context
+        if v7_enabled and isinstance(s2_context, dict) and isinstance(s2_context.get("papers"), list):
+            slim_papers = []
+            for p in s2_context["papers"][:60]:
+                if not isinstance(p, dict):
+                    continue
+                item: dict[str, Any] = {}
+                for k in ("paperId", "title", "year", "venue", "citationCount"):
+                    if k in p and p[k] is not None:
+                        item[k] = p[k]
+                authors = p.get("authors")
+                if isinstance(authors, list):
+                    item["authors"] = authors[:3]
+                elif authors is not None:
+                    item["authors"] = authors
+                abst = p.get("abstract")
+                if isinstance(abst, str) and abst.strip():
+                    clean_a = " ".join(abst.split())
+                    item["abstract"] = clean_a[:280].rstrip() + "..." if len(clean_a) > 280 else clean_a
+                slim_papers.append(item)
+            prompt_s2 = {
+                k: v for k, v in s2_context.items() if k != "papers"
+            }
+            prompt_s2["papers"] = slim_papers
+
         shared = [
             "## Dataset Registry (YAML)\n"
             + prompt_layout.yaml_block(yaml.dump(registry, default_flow_style=False, allow_unicode=True)),
             "## Task Template\n"
             + prompt_layout.yaml_block(yaml.dump(task_template, default_flow_style=False, allow_unicode=True)),
             "## Retrieved Literature (Semantic Scholar + arXiv)\n"
-            + prompt_layout.json_block(s2_context),
+            + prompt_layout.json_block(prompt_s2),
         ]
         # V3.2 Arc D: deterministic design-feasibility report + gap
         # matrix. Computed here (not at call sites) so every PF path —
@@ -1673,6 +1783,7 @@ class ProblemFormulator(BaseAgent):
             papers,
             spec,
             seeds=seeds,
+            config=self.config,
             output_dir=self.ctx.output_dir,
             run_guard=getattr(self.ctx, "run_guard", None),
             stage=str(getattr(self.ctx, "current_state", "") or ""),

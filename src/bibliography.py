@@ -978,6 +978,12 @@ def _crossref_year(message: dict[str, Any]) -> Optional[int]:
 _NAME_SUFFIX_TOKENS = (
     "jr", "jr.", "sr", "sr.", "ii", "iii", "iv", "v", "vi",
 )
+#: A single-letter initial with period (e.g. "R.", "M.", "V.") — never a
+#: generational suffix (Roman numeral "V" carries no period). Some Crossref
+#: publishers (e.g. Serbian CEON/CEES journals) place a patronymic middle
+#: initial in the Crossref ``suffix`` field; folding it into the given name
+#: prevents biber from printing ``Vulović, N., R.``.
+_SINGLE_INITIAL_PERIOD_RE = re.compile(r"^[A-Za-z]\.$")
 
 
 def canonical_bibtex_author_name(name: str) -> str:
@@ -988,6 +994,8 @@ def canonical_bibtex_author_name(name: str) -> str:
       "Family, Given, Suffix"      -> "Family, Suffix, Given"
       "Family, Given,, Suffix"     -> "Family, Suffix, Given"  (round-3 bug)
       "Family, Suffix, Given"      -> unchanged (already canonical)
+      "Family, Given, R."          -> "Family, Given R." (non-suffix middle initial)
+      "Family, R., Given"          -> "Family, Given R." (misfiled initial in suffix slot)
       "Family"                     -> unchanged
     An empty comma part is never emitted (biber rejects the whole entry:
     "Name ... has too many commas, skipping entry", which drops the entry from
@@ -1002,13 +1010,24 @@ def canonical_bibtex_author_name(name: str) -> str:
         return cleaned[0]
     if len(cleaned) == 2:
         return cleaned[0] + ", " + cleaned[1]
-    suffix = cleaned[1].lower()
-    if suffix in _NAME_SUFFIX_TOKENS:
+    if cleaned[1].lower() in _NAME_SUFFIX_TOKENS:
         # already "Last, Suffix, First"
         return cleaned[0] + ", " + cleaned[1] + ", " + " ".join(cleaned[2:])
-    # "Last, Given, Suffix" (including the empty-comma variant): the final
-    # piece is the suffix; move it to the second part.
-    return cleaned[0] + ", " + cleaned[-1] + ", " + " ".join(cleaned[1:-1])
+    if cleaned[-1].lower() in _NAME_SUFFIX_TOKENS:
+        # "Last, Given, Suffix" (including the empty-comma variant): the final
+        # piece is a generational suffix; move it to the second part.
+        return cleaned[0] + ", " + cleaned[-1] + ", " + " ".join(cleaned[1:-1])
+    # Neither part 1 nor the final part is a generational suffix (e.g. a
+    # patronymic middle initial "R."/"M."/"V." emitted in Crossref's suffix
+    # field or previously placed in the second comma slot). Keep all post-family
+    # parts in the single First field so biber never renders ", N., R.".
+    if (
+        len(cleaned) == 3
+        and _SINGLE_INITIAL_PERIOD_RE.fullmatch(cleaned[1])
+        and not _SINGLE_INITIAL_PERIOD_RE.fullmatch(cleaned[2])
+    ):
+        return cleaned[0] + ", " + cleaned[2] + " " + cleaned[1]
+    return cleaned[0] + ", " + " ".join(cleaned[1:])
 
 
 def _crossref_authors(
@@ -1050,6 +1069,13 @@ def _crossref_authors(
         given = clean_metadata_text(item.get("given")).strip().strip(",").strip()
         suffix = clean_metadata_text(item.get("suffix")).strip().strip(",").strip()
         name = clean_metadata_text(item.get("name")).strip().strip(",").strip()
+        # Publishers such as CEON/CEES store patronymic middle initials ("R.",
+        # "M.", "V.") in Crossref's suffix field. Fold a single-letter initial
+        # into given names so biblatex prints "Family, G. M." instead of
+        # "Family, G., M." (which triggers placeholder_text).
+        if suffix and _SINGLE_INITIAL_PERIOD_RE.fullmatch(suffix):
+            given = (given + " " + suffix).strip()
+            suffix = ""
         if family:
             base = normalize_person_name((given + " " + family).strip())
             if base:

@@ -218,7 +218,7 @@ _CAPTION = re.compile(r"\\caption\{([^{}]*)\}")
 _LABEL = re.compile(r"\\label\{(fig:[^}]+)\}")
 _REF_USE = re.compile(r"\\ref\{(fig:[^}]+)\}")
 
-_NON_FIGURE_PREFIXES = ("lsar_", "_tmp", "thumb_", "paper")
+_NON_FIGURE_PREFIXES = ("lsar_", "_tmp", "thumb_", "paper", "display_preview")
 _IMAGE_SUFFIXES = (".png", ".jpg", ".jpeg", ".pdf")
 
 #: Files a sandboxed or host-executed analysis may leave its generated code in.
@@ -3972,7 +3972,17 @@ def _fallback_love(
             continue
         suffix = str(key)[len(base) + 1:] if "_" in str(key) else ""
         if suffix and not re.fullmatch(r"[\d.]+", suffix):
-            level_label = suffix
+            # Replace sanitized dummy underscores (e.g. Amer_Indian_Alaska_Native_non_Hispanic)
+            # with readable level text, preferring exact normalized match in value_labels.
+            cleaned_suffix = re.sub(r"\s+", " ", suffix.replace("_", " ")).strip()
+            vlabels = (data_report.get("value_labels") or {}).get(base) if isinstance(data_report, dict) else None
+            if isinstance(vlabels, dict):
+                norm_target = re.sub(r"[^a-z0-9]+", "", cleaned_suffix.lower())
+                for _code, _lbl in vlabels.items():
+                    if re.sub(r"[^a-z0-9]+", "", str(_lbl).lower()) == norm_target:
+                        cleaned_suffix = str(_lbl).strip()
+                        break
+            level_label = cleaned_suffix or variable_label
         else:
             level_label = variable_label
         post_value = post.get(key)

@@ -2567,6 +2567,12 @@ def _make_number_rewriter(
                     # ("97.5\%") is not refused (round 108's design review,
                     # finding 2).
                     reasons.extend(NR.check_reply(masked, worded, keys.keys(), dropped))
+                    if re.search(
+                        r"\[(?:none|na|n/a|removed(?:\s+number)?|recorded\s+value|omitted|placeholder)\]",
+                        worded,
+                        re.IGNORECASE,
+                    ):
+                        reasons.append("sentence contains a literal placeholder bracket such as [none]")
                     _ok, contract = validate_rewrite(
                         sentence, masked, worded, mapping, mode="sentence"
                     )
@@ -4769,6 +4775,22 @@ def _run_apa_tables(
             "error": type(exc).__name__ + ": " + str(exc),
         }
     spec = _spec_for_checks(output_dir, ctx)
+    v7_cfg = (config or {}).get("v7") if isinstance(config, dict) else {}
+    df_cfg = (v7_cfg or {}).get("display_first") if isinstance(v7_cfg, dict) else {}
+    preserve_prewrite = bool(
+        isinstance(v7_cfg, dict)
+        and v7_cfg.get("enabled")
+        and isinstance(df_cfg, dict)
+        and df_cfg.get("enabled")
+    )
+    prewrite_snap: dict[str, Any] = {}
+    if preserve_prewrite:
+        try:
+            from src.display_subgraph import snapshot_verified_table_records
+
+            prewrite_snap = snapshot_verified_table_records(output_dir)
+        except Exception:  # noqa: BLE001
+            prewrite_snap = {}
     try:
         record = write_apa_tables(
             spec, results, output_dir, data_report=data_report
@@ -4781,6 +4803,19 @@ def _run_apa_tables(
     except Exception as exc:  # noqa: BLE001 - recorded, never fatal
         return {"ran": False, "error": type(exc).__name__ + ": " + str(exc)}
     payload = record if isinstance(record, dict) else {"record": record}
+    if preserve_prewrite and prewrite_snap:
+        try:
+            from src.display_subgraph import preserve_pre_write_table_layouts
+
+            restored = preserve_pre_write_table_layouts(output_dir, prewrite_snap)
+            if restored:
+                payload["pre_write_layouts_preserved"] = restored
+                log(
+                    "Finalize (a1): preserved Display-First verified layouts for: "
+                    + ", ".join(restored)
+                )
+        except Exception:  # noqa: BLE001
+            pass
     payload.setdefault("ran", True)
     log(
         "Finalize (a1): APA tables: "
@@ -5260,11 +5295,331 @@ def _revert_negation_inverted_style_rewrites(
     return record
 
 
+def _span_new_lowercase_words(before: str, after: str) -> list[str]:
+    """Return lowercase-start words introduced in *after* that were absent in *before*."""
+    if not after or after == before:
+        return []
+    try:
+        from src.latex_sentence_checks import lowercase_sentence_starts
+    except Exception:  # noqa: BLE001
+        return []
+    wrap = lambda s: "\\begin{document}\n" + str(s or "") + "\n\\end{document}\n"
+    before_keys = {
+        (f["word"], f["snippet"][:60])
+        for f in lowercase_sentence_starts(wrap(before))
+    }
+    introduced: list[str] = []
+    for f in lowercase_sentence_starts(wrap(after)):
+        if (f["word"], f["snippet"][:60]) not in before_keys:
+            if f["word"] not in introduced:
+                introduced.append(f["word"])
+    return introduced
+
+
+def _revert_lowercase_start_style_rewrites(
+    output_dir: str,
+    pre_style_tex: str,
+    record: dict,
+    log: LogFn,
+) -> dict:
+    """Deterministic post-style_pass guard rolling back rewrites that introduce a lowercase sentence start.
+
+    Preserves frozen src/style_pass.py untouched while preventing a style rewrite
+    (such as stripping a pre-colon lead-in clause) from creating a blocking
+    citation_subject_missing / MS_SENTENCE_LOWERCASE_START finding.
+    """
+    paper_path = os.path.join(output_dir, "paper.tex")
+    post_tex = _read_text(paper_path) or ""
+    if not pre_style_tex or not post_tex or post_tex == pre_style_tex:
+        return record
+    try:
+        import difflib
+
+        from src.latex_sentence_checks import lowercase_sentence_starts
+        from src.style_pass import _normalise_paragraph as _sp_norm_para  # type: ignore
+        from src.style_pass import sentence_spans as _sp_sentence_spans  # type: ignore
+        from src.style_pass import split_tex_document as _sp_split_doc  # type: ignore
+    except Exception:  # noqa: BLE001
+        return record
+
+    pre_lc = {
+        (f["word"], f["snippet"][:60])
+        for f in lowercase_sentence_starts(pre_style_tex)
+    }
+    post_lc_new = [
+        f
+        for f in lowercase_sentence_starts(post_tex)
+        if (f["word"], f["snippet"][:60]) not in pre_lc
+    ]
+    if not post_lc_new:
+        return record
+
+    pre_doc = _sp_split_doc(pre_style_tex)
+    pre_by_idx = {el.original_index: el.text for el in pre_doc.elements}
+    pre_paras = pre_doc.paragraphs()
+    pre_para_ord = {el.original_index: idx_p for idx_p, el in enumerate(pre_paras)}
+
+    paragraphs = record.get("paragraphs") if isinstance(record.get("paragraphs"), list) else []
+    para_by_eid: dict[int, dict] = {}
+    for p_item in paragraphs:
+        if isinstance(p_item, dict) and isinstance(p_item.get("element_index"), int):
+            para_by_eid[p_item["element_index"]] = p_item
+
+    tr_block = record.get("targeted_repair") if isinstance(record.get("targeted_repair"), dict) else {}
+    tr_sents = tr_block.get("sentences") if isinstance(tr_block.get("sentences"), list) else []
+    tr_patterns = tr_block.get("patterns") if isinstance(tr_block.get("patterns"), dict) else {}
+
+    rolled_back_eids: set[int] = set()
+    rollbacks: list[dict] = []
+    working_tex = post_tex
+
+    def _resolve_post_para(eid: int, hint_after: str, hint_before: str) -> Optional[str]:
+        cur_doc = _sp_split_doc(working_tex)
+        if (
+            len(cur_doc.elements) == len(pre_doc.elements)
+            and 0 <= eid < len(cur_doc.elements)
+            and cur_doc.elements[eid].kind == "paragraph"
+        ):
+            return cur_doc.elements[eid].text
+        cur_paras = cur_doc.paragraphs()
+        if eid in pre_para_ord and len(cur_paras) == len(pre_paras):
+            return cur_paras[pre_para_ord[eid]].text
+        safe_hint_after = re.sub(r"\\[A-Za-z]+\*?\{[^{}]*$", "", str(hint_after or ""))
+        after_norm = _fingerprint_normalise(safe_hint_after)
+        if after_norm:
+            for el in cur_paras:
+                if after_norm in _fingerprint_normalise(el.text):
+                    return el.text
+        before_norm = _fingerprint_normalise(hint_before)
+        best_text: Optional[str] = None
+        best_ratio = 0.0
+        for el in cur_paras:
+            el_norm = _fingerprint_normalise(el.text)
+            if not el_norm:
+                continue
+            for cand_norm in (before_norm, after_norm):
+                if not cand_norm:
+                    continue
+                ratio = difflib.SequenceMatcher(None, cand_norm, el_norm).ratio()
+                if ratio > best_ratio:
+                    best_ratio, best_text = ratio, el.text
+        return best_text if best_ratio >= 0.45 else None
+
+    # 1. Check accepted paragraph-level rewrites (P0 -> P1).
+    for eid, p_item in para_by_eid.items():
+        if not p_item.get("accepted"):
+            continue
+        p0_raw = str(pre_by_idx.get(eid) or p_item.get("before") or "")
+        p0_norm = _sp_norm_para(str(p_item.get("before") or p0_raw))
+        p1_norm = _sp_norm_para(str(p_item.get("after") or ""))
+        bad_words = _span_new_lowercase_words(p0_norm, p1_norm)
+        if not bad_words:
+            continue
+        p2 = _resolve_post_para(eid, p1_norm, p0_norm) or p1_norm
+        if p2 and p2 in working_tex and p0_raw:
+            working_tex = working_tex.replace(p2, p0_raw, 1)
+            p_item["accepted"] = False
+            p_item["after"] = p0_norm
+            reasons = list(p_item.get("rejection_reasons") or [])
+            reasons.append(
+                "finalize_lowercase_start_guard: introduced lowercase start (" + ", ".join(bad_words) + ")"
+            )
+            p_item["rejection_reasons"] = reasons
+            rolled_back_eids.add(eid)
+            rollbacks.append({"kind": "paragraph", "element_index": eid, "words": bad_words})
+
+    # 2. Check accepted targeted_repair sentence/paragraph rewrites (P1 -> P2).
+    for s_item in tr_sents:
+        if not isinstance(s_item, dict) or not s_item.get("accepted"):
+            continue
+        eid = s_item.get("element_index")
+        si = s_item.get("sentence_index")
+        if not isinstance(eid, int):
+            continue
+        pats = [str(p) for p in (s_item.get("patterns") or [])]
+        if eid in rolled_back_eids:
+            s_item["accepted"] = False
+            reasons = list(s_item.get("rejection_reasons") or [])
+            reasons.append("finalize_lowercase_start_guard: parent paragraph rolled back")
+            s_item["rejection_reasons"] = reasons
+            for pat in pats:
+                if isinstance(tr_patterns.get(pat), dict):
+                    tr_patterns[pat]["accepted"] = max(0, _safe_int(tr_patterns[pat].get("accepted")) - 1)
+                    tr_patterns[pat]["sentences"] = max(0, _safe_int(tr_patterns[pat].get("sentences")) - 1)
+            continue
+
+        p_rec = para_by_eid.get(eid)
+        p1_full = (
+            _sp_norm_para(str(p_rec.get("after") or ""))
+            if (isinstance(p_rec, dict) and p_rec.get("accepted"))
+            else _sp_norm_para(str(pre_by_idx.get(eid) or ""))
+        )
+        p2_raw = _resolve_post_para(
+            eid, str(s_item.get("after") or ""), p1_full or str(s_item.get("before") or "")
+        )
+        if not p1_full or not p2_raw:
+            continue
+        p2_full = _sp_norm_para(p2_raw)
+        mode = str(s_item.get("mode") or "sentence")
+        p1_spans = _sp_sentence_spans(p1_full)
+        if mode == "sentence" and isinstance(si, int) and 0 <= si < len(p1_spans):
+            s_start, s_end, orig_sent = p1_spans[si]
+            prefix_slice = p1_full[:s_start]
+            suffix_slice = p1_full[s_end:]
+            if (
+                p2_full.startswith(prefix_slice)
+                and (not suffix_slice or p2_full.endswith(suffix_slice))
+                and len(p2_full) >= len(prefix_slice) + len(suffix_slice)
+            ):
+                new_sent = p2_full[
+                    len(prefix_slice) : len(p2_full) - len(suffix_slice) if suffix_slice else len(p2_full)
+                ]
+            else:
+                p2_spans = _sp_sentence_spans(p2_full)
+                new_sent = p2_spans[si][2] if 0 <= si < len(p2_spans) else p2_full
+            bad_words = _span_new_lowercase_words(orig_sent, new_sent)
+            if not bad_words:
+                continue
+            repaired_para = (
+                p2_full[: len(prefix_slice)]
+                + orig_sent
+                + (p2_full[len(p2_full) - len(suffix_slice) :] if suffix_slice else "")
+                if (
+                    p2_full.startswith(prefix_slice)
+                    and (not suffix_slice or p2_full.endswith(suffix_slice))
+                )
+                else p2_full.replace(new_sent, orig_sent, 1)
+            )
+        else:
+            bad_words = _span_new_lowercase_words(p1_full, p2_full)
+            if not bad_words:
+                continue
+            repaired_para = p1_full
+
+        if p2_raw in working_tex and repaired_para != p2_full:
+            working_tex = working_tex.replace(p2_raw, repaired_para, 1)
+            s_item["accepted"] = False
+            reasons = list(s_item.get("rejection_reasons") or [])
+            reasons.append(
+                "finalize_lowercase_start_guard: introduced lowercase start (" + ", ".join(bad_words) + ")"
+            )
+            s_item["rejection_reasons"] = reasons
+            for pat in pats:
+                if isinstance(tr_patterns.get(pat), dict):
+                    tr_patterns[pat]["accepted"] = max(0, _safe_int(tr_patterns[pat].get("accepted")) - 1)
+                    tr_patterns[pat]["sentences"] = max(0, _safe_int(tr_patterns[pat].get("sentences")) - 1)
+            rollbacks.append(
+                {"kind": "targeted_repair", "element_index": eid, "sentence_index": si, "words": bad_words}
+            )
+
+    # 3. Fallback paragraph match if any style_pass-introduced lowercase start survived.
+    remaining_new = [
+        f
+        for f in lowercase_sentence_starts(working_tex)
+        if (f["word"], f["snippet"][:60]) not in pre_lc
+    ]
+    if remaining_new:
+        cur_doc = _sp_split_doc(working_tex)
+        cur_paras = cur_doc.paragraphs()
+        for cur_idx, cur_el in enumerate(cur_paras):
+            cur_text = cur_el.text
+            if not any(f["snippet"][:40] in " ".join(cur_text.split()) for f in remaining_new):
+                continue
+            cand_pre: Optional[str] = None
+            if len(cur_paras) == len(pre_paras):
+                cand_pre = pre_paras[cur_idx].text
+            else:
+                cur_norm = _fingerprint_normalise(cur_text)
+                best_ratio = 0.0
+                for pre_el in pre_paras:
+                    ratio = difflib.SequenceMatcher(
+                        None, cur_norm, _fingerprint_normalise(pre_el.text)
+                    ).ratio()
+                    if ratio > best_ratio:
+                        best_ratio, cand_pre = ratio, pre_el.text
+                if best_ratio < 0.45:
+                    cand_pre = None
+            if cand_pre and cand_pre != cur_text and cur_text in working_tex:
+                bad_words = _span_new_lowercase_words(cand_pre, cur_text)
+                if bad_words:
+                    working_tex = working_tex.replace(cur_text, cand_pre, 1)
+                    rollbacks.append(
+                        {"kind": "paragraph_fallback", "paragraph_index": cur_idx, "words": bad_words}
+                    )
+
+    if not rollbacks:
+        return record
+
+    record["n_rewrites_accepted"] = sum(
+        1 for p_item in paragraphs if isinstance(p_item, dict) and p_item.get("accepted")
+    )
+    if isinstance(tr_block, dict) and "n_sentences_applied" in tr_block:
+        tr_block["n_sentences_applied"] = sum(
+            1 for s_item in tr_sents if isinstance(s_item, dict) and s_item.get("accepted")
+        )
+    record["paper_tex_sha256_after"] = hashlib.sha256(working_tex.encode("utf-8")).hexdigest()
+    record["finalize_lowercase_start_rollbacks"] = rollbacks
+    try:
+        with open(paper_path, "w", encoding="utf-8") as fh:
+            fh.write(working_tex)
+    except OSError as exc:  # noqa: BLE001
+        log("Finalize (c3): could not write lowercase-start-guarded paper.tex: " + str(exc))
+    sp_path = os.path.join(output_dir, "style_pass.json")
+    if os.path.isfile(sp_path):
+        try:
+            _write_json(sp_path, record)
+        except OSError as exc:  # noqa: BLE001
+            log("Finalize (c3): could not update style_pass.json: " + str(exc))
+    log("Finalize (c3): rolled back " + str(len(rollbacks)) + " style_pass lowercase-start rewrite(s)")
+    return record
+
+
+def _is_frontier_prose_writer(config: dict) -> tuple[bool, str]:
+    """Return ``(True, model_id)`` when ``writer_prose`` resolves to Sonnet/Opus."""
+    try:
+        from src.agents.provider_resolver import resolve_provider_for_stage
+
+        resolved = resolve_provider_for_stage("writer_prose", config or {})
+        model = str(resolved.model or "")
+    except Exception:  # noqa: BLE001
+        model = ""
+    low = model.lower()
+    return (("sonnet" in low) or ("opus" in low)), model
+
+
 def _run_style_pass(ctx: Any, config: dict, output_dir: str, log: LogFn) -> dict:
     """Phase 1e section 4.3: the humanizer-based style pass, if it has landed."""
     vcfg = (config or {}).get("verification") or {}
-    if not ((vcfg.get("style_pass") or {}).get("enabled", False)):
+    style_cfg = vcfg.get("style_pass") or {}
+    if not style_cfg.get("enabled", False):
         return {"ran": False, "why": "verification.style_pass.enabled is false"}
+    # V7 M1.2: skip post-hoc style rewrites when writer_prose uses a frontier
+    # prose model (Sonnet/Opus), preserving src/style_pass.py's frozen hash.
+    if bool(style_cfg.get("skip_for_frontier_prose", False)):
+        is_frontier, prose_model = _is_frontier_prose_writer(config)
+        if is_frontier:
+            why = (
+                "skipped by verification.style_pass.skip_for_frontier_prose "
+                f"(writer_prose={prose_model})"
+            )
+            record: dict[str, Any] = {
+                "ran": False,
+                "why": why,
+                "model": prose_model,
+                "calls": {"n_calls": 0, "prompt_tokens": 0, "completion_tokens": 0, "cached_prompt_tokens": 0},
+            }
+            if output_dir and os.path.isdir(output_dir):
+                try:
+                    with open(
+                        os.path.join(output_dir, "style_pass.json"),
+                        "w",
+                        encoding="utf-8",
+                    ) as fh:
+                        json.dump(record, fh, indent=2)
+                except OSError:
+                    pass
+            log("Style pass: skipped (" + why + ")")
+            return record
     try:
         from src.style_pass import run_style_pass  # type: ignore
     except Exception as exc:  # noqa: BLE001 - not landed: no-op, recorded
@@ -5280,6 +5635,7 @@ def _run_style_pass(ctx: Any, config: dict, output_dir: str, log: LogFn) -> dict
         return {"ran": False, "error": type(exc).__name__ + ": " + str(exc)}
     if isinstance(record, dict) and record.get("ran"):
         record = _revert_negation_inverted_style_rewrites(output_dir, pre_style_tex, record, log)
+        record = _revert_lowercase_start_style_rewrites(output_dir, pre_style_tex, record, log)
     return record if isinstance(record, dict) else {"ran": True, "record": record}
 
 
@@ -6550,6 +6906,11 @@ def _post_write_consistency_review(
     }
     if not cfg["enabled"]:
         record["why"] = "disabled by verification.consistency_review.enabled"
+        return tex, record
+    v7_cfg = (config or {}).get("v7")
+    v7_mf = v7_cfg.get("micro_falsifier") if isinstance(v7_cfg, dict) else None
+    if isinstance(v7_mf, dict) and bool(v7_mf.get("enabled", False)):
+        record["why"] = "disabled because v7.micro_falsifier.enabled is true"
         return tex, record
     budget = _ConsistencyCallBudget(CONTENT_REPAIR_MAX_CALLS)
     try:
@@ -8686,6 +9047,60 @@ def finalize_manuscript(
                 log(
                     "Finalize (d2): sources changed after the release compile; "
                     "recompiled once on the current paper.tex/references.bib"
+                )
+            # (d3) V7 Post-Compile PDF Falsifier + Bounded Surgical Repair Loop:
+            # Opt-in (v7.pdf_falsifier_repair.enabled). Audits the compiled PDF
+            # against run records, surgically repairs error-level prose/note spans
+            # through locked rewrite_contract validation, and recompiles with
+            # automatic rollback on any LaTeX compile error. Runs BEFORE the final
+            # release battery so every deterministic gate sees the final bytes.
+            _v7_pfr_cfg = ((config or {}).get("v7") or {}).get("pdf_falsifier_repair")
+            if (
+                isinstance(_v7_pfr_cfg, dict)
+                and _v7_pfr_cfg.get("enabled")
+                and (result.get("compile") or {}).get("clean")
+            ):
+                chain.begin()
+                _pfr_before_tex = _read_text(os.path.join(output_dir, "paper.tex")) or ""
+                try:
+                    from src.pdf_falsifier_repair import run_pdf_falsifier_repair_loop
+
+                    _pfr_report = run_pdf_falsifier_repair_loop(
+                        output_dir,
+                        config,
+                        compile_fn=lambda: _compile_release(output_dir, config, log),
+                        log=log,
+                        ctx=ctx,
+                    )
+                except Exception as exc:  # noqa: BLE001 - repair never aborts finalize
+                    _pfr_report = {"ran": False, "error": type(exc).__name__ + ": " + str(exc)}
+                    log("Finalize (d3): PDF falsifier repair raised: " + str(exc))
+                result["pdf_falsifier_repair"] = _pfr_report
+                _pfr_after_tex = _read_text(os.path.join(output_dir, "paper.tex")) or ""
+                if isinstance(_pfr_report.get("last_compile"), dict):
+                    result["compile"] = dict(_pfr_report["last_compile"])
+                if _pfr_after_tex != _pfr_before_tex:
+                    result["hashes"]["paper_tex_after"] = _sha256_text(_pfr_after_tex)
+                    tex = _pfr_after_tex
+                chain.end(
+                    "post_compile_pdf_falsifier",
+                    reported_changes=(
+                        _safe_int(_pfr_report.get("total_repairs_applied"))
+                        if _pfr_after_tex != _pfr_before_tex
+                        else 0
+                    ),
+                    detail={
+                        "ran": bool(_pfr_report.get("ran")),
+                        "passes_executed": _pfr_report.get("passes_executed"),
+                        "stopped_reason": _pfr_report.get("stopped_reason"),
+                        "initial_errors": _pfr_report.get("initial_errors"),
+                        "final_errors_observed": _pfr_report.get("final_errors_observed"),
+                        "total_repairs_applied": _pfr_report.get("total_repairs_applied"),
+                    },
+                    removal_reason=(
+                        "the post-compile PDF falsifier repaired a factual contradiction "
+                        "inside an earlier rewrite"
+                    ),
                 )
             result["pdf_integrity"] = _pdf_integrity(output_dir, log)
             # (e2) Phase 1e section 3.5: PDF-level display facts on the release

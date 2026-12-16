@@ -237,7 +237,7 @@ class RunArtifacts:
                     # reported as embedding files that "do not exist" while
                     # they sat in the same directory.
                     if f.lower().endswith((".png", ".jpg", ".jpeg", ".pdf"))
-                    and not f.startswith(("lsar_", "_tmp", "thumb_", "paper"))
+                    and not f.startswith(("lsar_", "_tmp", "thumb_", "paper", "display_preview"))
                 )
             except OSError:
                 names = []

@@ -4088,34 +4088,63 @@ def run_dataset_stage(
         sanitized_reader = sanitize_reader_for_model(reader_output)
         assert_no_host_only_markers(sanitized_reader)
 
-        # 5. Call 1: Survey design reading (Part 4)
-        design_excerpts = _retrieve_call1_excerpts(
-            corpus, sanitized_reader, cli_subset
-        )
-        call1_prompt = _build_call1_user_prompt(
-            dataset_name,
-            question_clean,
-            sanitized_reader,
-            design_excerpts,
-            cli_subset,
-            raw_data_dir=raw_dir,
-        )
-        call1_raw = _tracked_caller("dataset_stage_design", _CALL1_SYSTEM_PROMPT, call1_prompt)
-        call1 = _parse_model_json(call1_raw, "Call 1 (design reading)")
-        design = verify_design_claims(
-            call1,
-            reader_output,
-            corpus,
-            raw_data_dir=raw_dir,
-            cli_subset=cli_subset,
-        )
+        # 4b. V7 M4.1 — Verified Dataset Semantic Cache lookup (gated on v7.dataset_memory.enabled)
+        v7_cfg = eff_config.get("v7") if isinstance(eff_config.get("v7"), Mapping) else {}
+        dm_cfg = v7_cfg.get("dataset_memory") if isinstance(v7_cfg.get("dataset_memory"), Mapping) else {}
+        dm_enabled = bool(v7_cfg.get("enabled", False) and dm_cfg.get("enabled", False))
+        dataset_mem = None
+        cached_dm_entry: Optional[dict[str, Any]] = None
+        dm_hit = False
+        dm_cache_key: Optional[str] = None
+        design: Optional[dict[str, Any]] = None
+        call1_prompt = ""
+        if dm_enabled:
+            from src import dataset_memory as _dm
+
+            cache_dir = str(dm_cfg.get("cache_dir") or _dm.DEFAULT_CACHE_DIR)
+            dataset_mem = _dm.DatasetMemory(cache_dir)
+            dm_cache_key, _, _ = _dm.compute_cache_key(data_files_fp, doc_hashes, subset=cli_subset)
+            cached_dm_entry = dataset_mem.lookup(data_files_fp, doc_hashes, subset=cli_subset)
+            if cached_dm_entry is not None:
+                rebuilt = _dm.reconstruct_design_from_cache(
+                    cached_dm_entry, reader_output, cli_subset=cli_subset
+                )
+                if rebuilt is not None:
+                    design = rebuilt
+                    dm_hit = True
+
+        # 5. Call 1: Survey design reading (Part 4) — skipped at $0 on verified cache hit
+        if design is None:
+            design_excerpts = _retrieve_call1_excerpts(
+                corpus, sanitized_reader, cli_subset
+            )
+            call1_prompt = _build_call1_user_prompt(
+                dataset_name,
+                question_clean,
+                sanitized_reader,
+                design_excerpts,
+                cli_subset,
+                raw_data_dir=raw_dir,
+            )
+            call1_raw = _tracked_caller("dataset_stage_design", _CALL1_SYSTEM_PROMPT, call1_prompt)
+            call1 = _parse_model_json(call1_raw, "Call 1 (design reading)")
+            design = verify_design_claims(
+                call1,
+                reader_output,
+                corpus,
+                raw_data_dir=raw_dir,
+                cli_subset=cli_subset,
+            )
 
         # 6. Call 2: Question -> study kind, variables, and spec (Part 6)
         q_keywords = _extract_query_keywords(question_clean)
+        exclude_vars = set(design["all_pv_vars"]) | set(design["tier3_exact"])
+        if cached_dm_entry is not None:
+            exclude_vars |= set(cached_dm_entry.get("dead_variables") or [])
         catalog = build_compact_variable_catalog(
             design["file_record"],
             question_clean,
-            exclude_vars=design["all_pv_vars"] | design["tier3_exact"],
+            exclude_vars=exclude_vars,
         )
         q_excerpts = _retrieve_call2_excerpts(
             corpus, sanitized_reader, q_keywords, catalog
@@ -4124,20 +4153,38 @@ def run_dataset_stage(
         call2_prompt = _build_call2_user_prompt(
             dataset_name, question_clean, design, catalog, q_excerpts, active_sub
         )
+        if dm_enabled and cached_dm_entry is not None:
+            from src import dataset_memory as _dm
+
+            cached_block = _dm.format_cached_facts_for_call2(cached_dm_entry)
+            if cached_block:
+                call2_prompt = call2_prompt + "\n\n" + cached_block
         call2_raw = _tracked_caller("dataset_stage_question", _CALL2_SYSTEM_PROMPT, call2_prompt)
         call2 = _parse_model_json(call2_raw, "Call 2 (question and variables)")
         if isinstance(call2.get("task_type"), str):
             task_type_hint = call2["task_type"].strip() or None
 
-        registry, spec, subset_rows, onboarding_summary, dropped_var_cits = _build_spec_and_registry(
-            dataset_name=dataset_name,
-            question=question_clean,
-            call2=call2,
-            design=design,
-            corpus=corpus,
-            cli_subset=cli_subset,
-            raw_data_dir=raw_dir,
-        )
+        try:
+            registry, spec, subset_rows, onboarding_summary, dropped_var_cits = _build_spec_and_registry(
+                dataset_name=dataset_name,
+                question=question_clean,
+                call2=call2,
+                design=design,
+                corpus=corpus,
+                cli_subset=cli_subset,
+                raw_data_dir=raw_dir,
+            )
+        except DatasetStageStop as exc:
+            if dm_enabled and dataset_mem is not None and exc.code == "dead_variable":
+                dead_names = re.findall(r"([A-Za-z0-9_]+)\s*\(\d+(?:\.\d+)?%\s*missing\)", str(exc))
+                if dead_names:
+                    try:
+                        dataset_mem.record_dead_variables_atomic(
+                            data_files_fp, doc_hashes, dead_names, design=design, subset=cli_subset
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+            raise
         task_type = str(spec["task_type"])
         task_type_hint = task_type
 
@@ -4151,6 +4198,22 @@ def run_dataset_stage(
             header_columns=header_cols,
             config=eff_config,
         )
+
+        # 7b. V7 M4.1 — Atomically record ONLY host-verified claims to DatasetMemory
+        if dm_enabled and dataset_mem is not None:
+            try:
+                dataset_mem.record_verified_atomic(
+                    data_files_fp,
+                    doc_hashes,
+                    design=design,
+                    registry=registry,
+                    spec=spec,
+                    subset=cli_subset,
+                    question_sha256=question_sha256,
+                    question=question_clean,
+                )
+            except Exception:  # noqa: BLE001 - cache persistence never fails a valid run
+                pass
 
         # 8. Commit validated artifacts atomically to <stage_dir>
         stage_abs.mkdir(parents=True, exist_ok=True)
@@ -4196,6 +4259,12 @@ def run_dataset_stage(
             "prompt_chars": {
                 "call1": len(call1_prompt),
                 "call2": len(call2_prompt),
+            },
+            "dataset_memory": {
+                "enabled": dm_enabled,
+                "hit": dm_hit,
+                "call1_skipped": dm_hit,
+                "cache_key": dm_cache_key,
             },
         }
         report_path.write_text(

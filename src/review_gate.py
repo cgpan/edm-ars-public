@@ -969,13 +969,19 @@ class ReviewGate:
                 )
                 self._record_gate_usage(response)
                 return response.choices[0].message.content or ""
-            with self._llm_client.messages.stream(
-                model=self._llm_model,
-                max_tokens=self.revision_max_tokens,
-                temperature=0.3,
-                system=self._REVISION_SYSTEM_TEXT,
-                messages=[{"role": "user", "content": prompt}],
-            ) as stream:
+            from src.agents.base import should_omit_temperature
+
+            stream_kwargs: dict[str, Any] = {
+                "model": self._llm_model,
+                "max_tokens": self.revision_max_tokens,
+                "system": self._REVISION_SYSTEM_TEXT,
+                "messages": [{"role": "user", "content": prompt}],
+            }
+            if not should_omit_temperature(
+                self._llm_model, provider=self._llm_provider
+            ):
+                stream_kwargs["temperature"] = 0.3
+            with self._llm_client.messages.stream(**stream_kwargs) as stream:
                 final_message = stream.get_final_message()
                 self._record_gate_usage(final_message)
                 return "".join(

@@ -177,6 +177,8 @@ def network_defaults_enabled() -> bool:
 
 
 def _provider_api_key(provider: str) -> str:
+    if provider == "gemini":
+        return (os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY") or "").strip()
     env_name = {
         "deepseek": "DEEPSEEK_API_KEY",
         "openai": "OPENAI_API_KEY",
@@ -260,36 +262,40 @@ def make_citation_judge(
             run_guard.observe(usage)
 
     try:
-        if provider in ("deepseek", "openai"):
+        if provider in ("deepseek", "openai", "gemini"):
             import openai  # type: ignore[import-not-found]
 
             provider_block = dict(cfg.get(provider) or {})
             client_kwargs: dict[str, Any] = {"api_key": api_key}
             resolved_base = base_url or provider_block.get("base_url")
+            if not resolved_base and provider == "gemini":
+                resolved_base = os.environ.get(
+                    "GEMINI_BASE_URL",
+                    "https://generativelanguage.googleapis.com/v1beta/openai/",
+                )
             if resolved_base:
                 client_kwargs["base_url"] = resolved_base
             client = openai.OpenAI(**client_kwargs)
 
             def _call(prompt: str) -> str:
                 _before_call()
-                response = client.chat.completions.create(
-                    model=model,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0,
-                    max_tokens=300,
-                    # Phase 1j Part 3: disable the deployment's default thinking
-                    # mode, exactly as every agent call does (src/agents/base.py).
-                    # The 1i calls that omitted it got 1,798 unparsable answers
-                    # of 2,926 (hidden reasoning ate the 300-token budget).
-                    # Same prompt, model and cap.
-                    extra_body={"thinking": {"type": "disabled"}},
-                )
+                req_kwargs: dict[str, Any] = {
+                    "model": model,
+                    "messages": [{"role": "user", "content": prompt}],
+                    "temperature": 0,
+                    "max_tokens": 300,
+                }
+                if provider == "deepseek":
+                    # Phase 1j Part 3: disable DeepSeek's default thinking mode.
+                    req_kwargs["extra_body"] = {"thinking": {"type": "disabled"}}
+                response = client.chat.completions.create(**req_kwargs)
                 _meter(response)
                 return response.choices[0].message.content or ""
 
             return CitationJudge(_call, provider=provider, model=model)
         if provider in ("anthropic", "minimax"):
             import anthropic  # type: ignore[import-not-found]
+            from src.agents.base import should_omit_temperature
 
             client_kwargs = {"api_key": api_key}
             if provider == "minimax":
@@ -300,18 +306,28 @@ def make_citation_judge(
             elif base_url:
                 client_kwargs["base_url"] = base_url
             client = anthropic.Anthropic(**client_kwargs)
+            omit_temp = should_omit_temperature(model, provider=provider)
+            is_haiku5 = "haiku-5" in str(model or "").lower()
 
             def _call_anthropic(prompt: str) -> str:
                 _before_call()
-                response = client.messages.create(
-                    model=model,
-                    max_tokens=300,
-                    temperature=0,
-                    messages=[{"role": "user", "content": prompt}],
-                )
+                req_kwargs: dict[str, Any] = {
+                    "model": model,
+                    "max_tokens": 600 if omit_temp else 300,
+                    "messages": [{"role": "user", "content": prompt}],
+                }
+                if not omit_temp:
+                    req_kwargs["temperature"] = 0
+                elif provider == "anthropic":
+                    req_kwargs["output_config"] = {"effort": "low"}
+                    if is_haiku5:
+                        req_kwargs["thinking"] = {"type": "disabled"}
+                response = client.messages.create(**req_kwargs)
                 _meter(response)
                 blocks = [
-                    getattr(block, "text", "") for block in getattr(response, "content", [])
+                    getattr(block, "text", "")
+                    for block in getattr(response, "content", [])
+                    if getattr(block, "type", "text") == "text"
                 ]
                 return "".join(block for block in blocks if isinstance(block, str))
 
@@ -856,6 +872,11 @@ def apply_citation_drops(
                     dropped_keys.append(key)
             else:
                 failed_pairs.append((group["sentence_text"], key))
+    if dropped_keys:
+        # Clean up empty punctuation-only parentheticals left behind when
+        # all \parencite{} items inside "(...; ...)" were stripped (e.g. "(;;)").
+        tex = re.sub(r"[ \t]*\(\s*(?:[;,]\s*)+\)", "", tex)
+        tex = re.sub(r"[ \t]*\(\s*\)", "", tex)
     return tex, removals, dropped_keys, [
         {"sentence": group["sentence_text"][:200], "keys": list(group["keys"])}
         for group in groups

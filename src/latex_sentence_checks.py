@@ -45,6 +45,21 @@ _NAME_PARTICLES: frozenset[str] = frozenset(
     }
 )
 
+#: Clause-continuation words that legitimately follow an embedded quoted
+#: question or exclamation in the middle of one sentence, e.g.:
+#:   These models answer the question ``who will enroll?'' but they do not ...
+#: Reporting verbs (e.g. "found", "show") are deliberately excluded so a
+#: deleted citing author after a quoted sentence is still reported.
+_QUOTED_QUESTION_CONTINUATIONS: frozenset[str] = frozenset(
+    {
+        "but", "and", "or", "yet", "so", "while", "whereas", "rather", "not",
+        "which", "that", "instead", "when", "before", "after", "although",
+        "though", "because", "as", "than", "nor",
+    }
+)
+_QUOTED_QUESTION_END_RE = re.compile(r"[?!](?:''|\"|\u2019|\u201d)\s*$")
+_OPEN_QUOTE_RE = re.compile(r"``|\"|\u2018|\u201c")
+
 #: Commands whose whole argument is structure, never the start of prose.
 _SKIP_WITH_ARG = re.compile(
     r"\\(?:section|subsection|subsubsection|paragraph|subparagraph|label|begin|end|"
@@ -199,14 +214,18 @@ def _scan(text: str) -> list[dict[str, Any]]:
     masked = analyzed_tex(text)
     body = masked.find("\\begin{document}")
     findings: list[dict[str, Any]] = []
+    prev_start, prev_end = -1, -1
     for start, end in sentence_spans(text):
         if body >= 0 and end <= body:
+            prev_start, prev_end = start, end
             continue
         kind, offset, word = _first_visible(masked, start, end)
         if kind != "word" or not word[:1].islower():
+            prev_start, prev_end = start, end
             continue
         head = re.split(r"[^A-Za-z]+", word)[0].lower()
         if head in LOWER_START_EXEMPT:
+            prev_start, prev_end = start, end
             continue
         # A surname particle before a capitalised surname ("van Buuren (2018)
         # shows", "da Silva et al.") opens a sentence with a lower-case letter
@@ -214,6 +233,19 @@ def _scan(text: str) -> list[dict[str, Any]]:
         if head in _NAME_PARTICLES and re.match(
             r"[a-z]+\s+(?:(?:der|den|la|le|los|las)\s+)?[A-Z][a-z]+", masked[offset: offset + 40]
         ):
+            prev_start, prev_end = start, end
+            continue
+        # An embedded quoted question/exclamation mid-sentence (e.g.,
+        # "answer the question ``who will enroll?'' but they do not ...")
+        # splits after `?''`, leaving a legitimate lowercase continuation word.
+        if (
+            head in _QUOTED_QUESTION_CONTINUATIONS
+            and prev_start >= 0
+            and "\n\n" not in text[prev_end:offset]
+            and _QUOTED_QUESTION_END_RE.search(masked[prev_start:prev_end])
+            and _OPEN_QUOTE_RE.search(masked[prev_start:prev_end])
+        ):
+            prev_start, prev_end = start, end
             continue
         sentence = " ".join(text[offset:end].split())
         findings.append(
@@ -230,4 +262,5 @@ def _scan(text: str) -> list[dict[str, Any]]:
                 "snippet": sentence[:240],
             }
         )
+        prev_start, prev_end = start, end
     return findings

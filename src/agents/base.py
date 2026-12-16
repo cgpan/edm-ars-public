@@ -25,6 +25,31 @@ _PROVIDER_ANTHROPIC = "anthropic"
 _PROVIDER_MINIMAX = "minimax"
 _PROVIDER_OPENAI = "openai"
 _PROVIDER_DEEPSEEK = "deepseek"
+_PROVIDER_GEMINI = "gemini"
+
+_GEMINI_DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+#: Claude 4.7+ and Claude 5.x models reject non-default ``temperature`` with HTTP 400
+#: and use ``output_config={"effort": ...}`` instead.
+_CLAUDE_OMIT_TEMPERATURE_RE = re.compile(
+    r"^claude-[a-z]+-(?:4-[789]|5)(?:$|[-.])", re.IGNORECASE
+)
+
+
+def should_omit_temperature(
+    model: str,
+    *,
+    provider: str = "",
+    omit_temperature: bool | None = None,
+) -> bool:
+    """Return True when ``temperature`` must be omitted for this model/provider."""
+    if omit_temperature is not None:
+        return bool(omit_temperature)
+    if str(provider or "").lower() == _PROVIDER_ANTHROPIC and _CLAUDE_OMIT_TEMPERATURE_RE.match(
+        str(model or "").strip()
+    ):
+        return True
+    return False
 
 #: Stop/finish reasons that mean "the model ran out of room". OpenAI and
 #: DeepSeek spell it 'length'; Anthropic and MiniMax spell it 'max_tokens'.
@@ -213,6 +238,44 @@ def _image_content_part(path: str) -> dict | None:
     return {"type": "image_url", "image_url": {"url": f"data:{media};base64,{b64}"}}
 
 
+def _anthropic_image_part(path: str) -> dict | None:
+    """Encode a local image as an Anthropic Messages API base64 image block.
+
+    Returns ``None`` with a ``RuntimeWarning`` on unsupported extension,
+    unreadable file, or payload above ``_MAX_IMAGE_BYTES``.
+    """
+    ext = os.path.splitext(path)[1].lower()
+    media = _IMAGE_MEDIA.get(ext)
+    if media is None:
+        warnings.warn(f"not an image type the API accepts: {path}", RuntimeWarning, stacklevel=2)
+        return None
+    try:
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as exc:
+        warnings.warn(f"could not read image {path}: {exc}", RuntimeWarning, stacklevel=2)
+        return None
+    if len(raw) > _MAX_IMAGE_BYTES:
+        warnings.warn(
+            f"image {path} is {len(raw)} bytes, above the {_MAX_IMAGE_BYTES} "
+            "ceiling; not sent",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+        return None
+    import base64
+
+    b64 = base64.b64encode(raw).decode("ascii")
+    return {
+        "type": "image",
+        "source": {
+            "type": "base64",
+            "media_type": media,
+            "data": b64,
+        },
+    }
+
+
 class BaseAgent(ABC):
     def __init__(
         self,
@@ -271,8 +334,11 @@ class BaseAgent(ABC):
         provider_cfg = resolve_provider_for_stage(agent_key, config)
         provider = provider_cfg.name
         self._provider: str = provider
+        self._provider_cfg = provider_cfg
+        self._effort: str | None = provider_cfg.effort
+        self._thinking: str | None = provider_cfg.thinking
         # Annotated as Any because the concrete type varies by provider
-        # (anthropic.Anthropic for anthropic+minimax; openai.OpenAI for openai).
+        # (anthropic.Anthropic for anthropic+minimax; openai.OpenAI for openai/deepseek/gemini).
         self.client: Any
         if provider == "minimax":
             api_key = os.environ.get("MINIMAX_API_KEY")
@@ -332,6 +398,28 @@ class BaseAgent(ABC):
             )
             self.model = provider_cfg.model or "deepseek-flash"
             self.client = openai.OpenAI(api_key=api_key, base_url=base_url)
+        elif provider == "gemini":
+            # V7 M1.1: Gemini via Google's OpenAI-compatible endpoint
+            # (zero extra SDK dependencies; reads GEMINI_API_KEY).
+            api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+            if not api_key:
+                raise EnvironmentError(
+                    "provider 'gemini' selected but GEMINI_API_KEY is "
+                    "not set. Add it to a .env file or export it in your shell."
+                )
+            try:
+                import openai  # type: ignore[import-not-found]
+            except ImportError as exc:
+                raise EnvironmentError(
+                    "provider 'gemini' selected but the openai SDK is "
+                    "not installed (Gemini uses the OpenAI-compatible "
+                    "endpoint). Install it with: pip install openai"
+                ) from exc
+            base_url = provider_cfg.base_url or os.environ.get(
+                "GEMINI_BASE_URL", _GEMINI_DEFAULT_BASE_URL
+            )
+            self.model = provider_cfg.model or "gemini-2.5-flash"
+            self.client = openai.OpenAI(api_key=api_key, base_url=base_url)
         else:
             api_key = os.environ.get("ANTHROPIC_API_KEY")
             if not api_key:
@@ -341,7 +429,10 @@ class BaseAgent(ABC):
                     "export ANTHROPIC_API_KEY=sk-ant-..."
                 )
             self.model = provider_cfg.model or config.get("models", {}).get(agent_key, "")
-            self.client = anthropic.Anthropic(api_key=api_key)
+            anthropic_kwargs: dict[str, Any] = {"api_key": api_key}
+            if provider_cfg.base_url:
+                anthropic_kwargs["base_url"] = provider_cfg.base_url
+            self.client = anthropic.Anthropic(**anthropic_kwargs)
 
         # Phase 3b.10 / §10.2: per-stage max_tokens resolution.
         # Stash the resolved value as a default; per-call max_tokens
@@ -383,9 +474,21 @@ class BaseAgent(ABC):
             return self.system_prompt
         if not self.skills:
             return self.system_prompt.replace(_SKILLS_PLACEHOLDER, "")
-        skills_block = format_skills_for_prompt(
-            self.skills, max_total_chars=self._stage_skill_budget()
-        ).rstrip()
+        budget = self._stage_skill_budget()
+        v7_cfg = (getattr(self, "config", None) or {}).get("v7") or {}
+        cl_cfg = v7_cfg.get("claim_ledger") if isinstance(v7_cfg.get("claim_ledger"), dict) else {}
+        v7_lean = bool(v7_cfg.get("enabled") and cl_cfg.get("enabled") and cl_cfg.get("lean_skills", True))
+        if v7_lean and budget is not None:
+            skills_block = format_skills_for_prompt(
+                self.skills,
+                max_chars=budget,
+                mandatory_chars_unlimited=False,
+                max_total_chars=budget,
+            ).rstrip()
+        else:
+            skills_block = format_skills_for_prompt(
+                self.skills, max_total_chars=budget
+            ).rstrip()
         return self.system_prompt.replace(_SKILLS_PLACEHOLDER, skills_block)
 
     def _stage_skill_budget(self) -> int | None:
@@ -527,6 +630,8 @@ class BaseAgent(ABC):
                     "prompt_tokens": usage.prompt_tokens,
                     "completion_tokens": usage.completion_tokens,
                     "cached_prompt_tokens": usage.cached_prompt_tokens,
+                    "cache_creation_tokens": usage.cache_creation_tokens,
+                    "provider": self._provider,
                     "model": self.model,
                 }
             )
@@ -686,6 +791,15 @@ class BaseAgent(ABC):
                 partial_text=text,
             )
 
+    def _anthropic_caching_enabled(self) -> bool:
+        """True when Anthropic ephemeral prompt-cache breakpoints should be emitted."""
+        if self._provider != _PROVIDER_ANTHROPIC:
+            return False
+        anthropic_cfg = (self.config or {}).get("anthropic")
+        if isinstance(anthropic_cfg, dict) and anthropic_cfg.get("prompt_caching") is False:
+            return False
+        return True
+
     def call_llm(
         self,
         user_message: str,
@@ -693,14 +807,25 @@ class BaseAgent(ABC):
         temperature_override: float | None = None,
         image_paths: list[str] | None = None,
         on_truncation: str = "record",
+        cache_prefix: str | None = None,
+        effort_override: str | None = None,
     ) -> str:
         """Call the configured model.
 
-        ``image_paths`` attaches local images as content parts. Only the
-        OpenAI-compatible providers (deepseek, openai) carry them;
-        anywhere else they are dropped with a warning rather than
-        silently, because a vision check that quietly became a text check
-        would report on figures it never saw.
+        ``image_paths`` attaches local images as content parts on providers
+        that support them (``openai``, ``deepseek``, ``gemini``, ``anthropic``);
+        anywhere else they are dropped with a warning rather than silently,
+        because a vision check that quietly became a text check would report
+        on figures it never saw.
+
+        ``cache_prefix`` supplies a run-constant leading user block. On
+        Anthropic (when prompt caching is enabled), it is emitted with
+        ``cache_control: {"type": "ephemeral"}`` followed by ``user_message``
+        as the dynamic suffix. On other providers it is concatenated before
+        ``user_message`` with ``\\n\\n``.
+
+        ``effort_override`` optionally overrides ``output_config={"effort": ...}``
+        for Anthropic calls.
 
         ``on_truncation`` decides what happens when the provider reports that it
         stopped at the token ceiling:
@@ -737,6 +862,11 @@ class BaseAgent(ABC):
         # skill list once per call. This is a no-op for prompts without
         # the placeholder.
         rendered_system_prompt = self.render_system_prompt()
+        full_user_text = (
+            f"{cache_prefix}\n\n{user_message}"
+            if (cache_prefix and user_message)
+            else (cache_prefix if cache_prefix else user_message)
+        )
         # Phase 3b.7 / A.2: dump the rendered prompt to disk so 3b.7's
         # report can cite exact prompt content per stage. Best-effort —
         # any failure (disk full, helper raised, etc.) is swallowed so
@@ -746,25 +876,31 @@ class BaseAgent(ABC):
             capture_dir = self._capture_prompt_dir()
             if capture_dir is not None:
                 self._write_prompt_capture(
-                    capture_dir, rendered_system_prompt, user_message
+                    capture_dir, rendered_system_prompt, full_user_text
                 )
         except Exception:
             capture_dir = None
-        # Retry on rate-limit (429): exponential backoff up to 3 attempts
+        # Retry on rate-limit (429) and Anthropic overload (529): backoff up to 3 attempts
         max_attempts = 3
         # One content payload, built once. A list of parts for the
         # OpenAI-compatible providers when images are attached; the bare
         # string otherwise, so every existing call is byte-identical.
-        user_content: Any = user_message
+        user_content: Any = full_user_text
+        anthropic_image_parts: list[dict] = []
         if image_paths:
-            if self._provider in (_PROVIDER_OPENAI, _PROVIDER_DEEPSEEK):
-                parts: list[dict] = [{"type": "text", "text": user_message}]
+            if self._provider in (_PROVIDER_OPENAI, _PROVIDER_DEEPSEEK, _PROVIDER_GEMINI):
+                parts: list[dict] = [{"type": "text", "text": full_user_text}]
                 for path in image_paths:
                     part = _image_content_part(path)
                     if part is not None:
                         parts.append(part)
                 if len(parts) > 1:
                     user_content = parts
+            elif self._provider == _PROVIDER_ANTHROPIC:
+                for path in image_paths:
+                    part = _anthropic_image_part(path)
+                    if part is not None:
+                        anthropic_image_parts.append(part)
             else:
                 warnings.warn(
                     f"{len(image_paths)} image(s) were passed to call_llm but "
@@ -857,16 +993,105 @@ class BaseAgent(ABC):
                             pass
                     return full_text
 
+                if self._provider == _PROVIDER_GEMINI:
+                    # V7 M1.1: Gemini via Google's OpenAI-compatible endpoint.
+                    response = self.client.chat.completions.create(
+                        model=self.model,
+                        messages=[
+                            {"role": "system", "content": rendered_system_prompt},
+                            {"role": "user", "content": user_content},
+                        ],
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                    )
+                    full_text = response.choices[0].message.content or ""
+                    self._meter(response)
+                    stop_reason = extract_stop_reason(
+                        response,
+                        response.choices[0] if response.choices else None,
+                    )
+                    self._guard_truncation(
+                        full_text, stop_reason, max_tokens, on_truncation
+                    )
+                    self._note_completed_response(stop_reason)
+                    if capture_dir is not None:
+                        try:
+                            self._write_response_capture(capture_dir, full_text)
+                        except Exception:
+                            pass
+                    return full_text
+
                 # Anthropic / MiniMax (Anthropic-SDK-compatible) path.
                 # Use streaming to avoid SDK timeout on large responses
                 # (> 10 min non-streaming limit).
-                with self.client.messages.stream(
-                    model=self.model,
-                    max_tokens=max_tokens,
-                    temperature=temperature,
-                    system=rendered_system_prompt,
-                    messages=[{"role": "user", "content": user_message}],
-                ) as stream:
+                use_caching = self._anthropic_caching_enabled()
+                if use_caching and rendered_system_prompt:
+                    system_payload: Any = [
+                        {
+                            "type": "text",
+                            "text": rendered_system_prompt,
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ]
+                else:
+                    system_payload = rendered_system_prompt
+
+                if use_caching and cache_prefix:
+                    anthropic_blocks: list[dict[str, Any]] = [
+                        {
+                            "type": "text",
+                            "text": cache_prefix,
+                            "cache_control": {"type": "ephemeral"},
+                        }
+                    ]
+                    if user_message:
+                        anthropic_blocks.append({"type": "text", "text": user_message})
+                    anthropic_blocks.extend(anthropic_image_parts)
+                    anthropic_user_content: Any = anthropic_blocks
+                elif anthropic_image_parts:
+                    anthropic_user_content = [
+                        {"type": "text", "text": full_user_text},
+                        *anthropic_image_parts,
+                    ]
+                else:
+                    anthropic_user_content = full_user_text
+
+                stream_kwargs: dict[str, Any] = {
+                    "model": self.model,
+                    "max_tokens": max_tokens,
+                    "system": system_payload,
+                    "messages": [{"role": "user", "content": anthropic_user_content}],
+                }
+                provider_cfg = getattr(self, "_provider_cfg", None)
+                omit_temp_cfg = getattr(provider_cfg, "omit_temperature", None)
+                if not should_omit_temperature(
+                    self.model,
+                    provider=self._provider,
+                    omit_temperature=omit_temp_cfg,
+                ):
+                    stream_kwargs["temperature"] = temperature
+                effort = (
+                    effort_override
+                    if effort_override is not None
+                    else getattr(self, "_effort", None)
+                )
+                if effort and self._provider == _PROVIDER_ANTHROPIC:
+                    stream_kwargs["output_config"] = {"effort": effort}
+                thinking = getattr(self, "_thinking", None)
+                if (
+                    self._provider == _PROVIDER_ANTHROPIC
+                    and not thinking
+                    and "haiku-5" in (self.model or "").lower()
+                    and max_tokens <= 2048
+                ):
+                    # V7 M1: short Haiku 5.5 calls (e.g. Finalize 800-token sentence
+                    # rewrites) can exhaust max_tokens inside adaptive thinking before
+                    # emitting text; auto-disable thinking on small-budget Haiku calls.
+                    thinking = "disabled"
+                if thinking and self._provider == _PROVIDER_ANTHROPIC:
+                    stream_kwargs["thinking"] = {"type": thinking}
+
+                with self.client.messages.stream(**stream_kwargs) as stream:
                     final_message = stream.get_final_message()
                 # Phase 3b.7 / sub-phase A.1: MiniMax-M2.7 emits "thinking"
                 # content blocks alongside text (similar to Anthropic
@@ -881,6 +1106,24 @@ class BaseAgent(ABC):
                 )
                 self._meter(final_message)
                 stop_reason = extract_stop_reason(final_message)
+                if stop_reason == "refusal" or (
+                    not full_text and stop_reason not in (None, "end_turn", "stop", "max_tokens")
+                ):
+                    block_types = [
+                        getattr(block, "type", None)
+                        for block in (final_message.content or [])
+                    ]
+                    self.ctx.log.append(
+                        {
+                            "timestamp": datetime.utcnow().isoformat(),
+                            "agent": self.agent_name,
+                            "message": (
+                                f"Anthropic {self.model} returned empty/refused response "
+                                f"(stop_reason={stop_reason!r}, content_blocks={block_types!r}, "
+                                f"text_len={len(full_text)})."
+                            ),
+                        }
+                    )
                 self._guard_truncation(
                     full_text, stop_reason, max_tokens, on_truncation
                 )
@@ -892,27 +1135,36 @@ class BaseAgent(ABC):
                         pass
                 return full_text
             except Exception as exc:
-                # Catch rate-limit errors from either SDK and back off.
-                # We can't reference openai.RateLimitError unconditionally
-                # because the openai SDK may not be installed; rely on
-                # class-name + module-name introspection instead.
+                # Catch rate-limit (429) and Anthropic overload (529) errors
+                # from either SDK and back off. We can't reference
+                # openai.RateLimitError unconditionally because the openai SDK
+                # may not be installed; rely on class-name + status-code
+                # introspection instead.
                 exc_name = type(exc).__name__
                 exc_module = type(exc).__module__ or ""
+                status_code = getattr(exc, "status_code", None)
                 is_rate_limit = (
                     isinstance(exc, anthropic.RateLimitError)
+                    or status_code == 429
                     or (exc_name == "RateLimitError" and exc_module.startswith("openai"))
                 )
-                if not is_rate_limit:
+                is_overloaded = (
+                    status_code == 529
+                    or exc_name == "OverloadedError"
+                    or "overloaded_error" in str(exc).lower()
+                )
+                if not (is_rate_limit or is_overloaded):
                     raise
                 if attempt == max_attempts - 1:
                     raise
-                wait_s = 60 * (attempt + 1)  # 60s, 120s
+                wait_s = (15 if is_overloaded else 60) * (attempt + 1)
+                kind_label = "Overloaded (529)" if is_overloaded else "Rate limit"
                 self.ctx.log.append(
                     {
                         "timestamp": datetime.utcnow().isoformat(),
                         "agent": self.agent_name,
                         "message": (
-                            f"Rate limit hit (attempt {attempt + 1}/{max_attempts}); "
+                            f"{kind_label} hit (attempt {attempt + 1}/{max_attempts}); "
                             f"waiting {wait_s}s before retry. ({exc})"
                         ),
                     }

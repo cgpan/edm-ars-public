@@ -32,8 +32,28 @@ from dataclasses import dataclass
 
 
 _KNOWN_PROVIDERS: frozenset[str] = frozenset(
-    {"anthropic", "minimax", "openai", "deepseek"}
+    {"anthropic", "minimax", "openai", "deepseek", "gemini"}
 )
+
+#: Valid Anthropic adaptive-thinking effort levels for ``output_config``.
+_VALID_EFFORTS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh", "max"})
+
+#: Valid Anthropic ``thinking`` mode types.
+_VALID_THINKING_TYPES: frozenset[str] = frozenset({"disabled", "adaptive", "between_tools"})
+
+#: V7 sub-role keys -> parent stage fallback when the sub-role is not
+#: explicitly configured in ``per_stage_providers`` / ``per_stage_max_tokens``.
+_SUBROLE_PARENT_FALLBACK: dict[str, str] = {
+    "writer_technical": "writer",
+    "writer_prose": "writer",
+    "micro_falsifier": "verifier",
+    "red_teamer": "problem_formulator",
+    "critic_methodologist": "critic",
+    "critic_substantive": "critic",
+    "investigator": "analyst",
+    "display_vision": "verifier",
+    "outline_judge": "outline_agent",
+}
 
 
 class ProviderConfigError(ValueError):
@@ -53,11 +73,24 @@ class ProviderConfig:
     base_url:
         Optional base URL override. When ``None``, the provider's default
         endpoint is used.
+    effort:
+        Optional Anthropic ``output_config={"effort": ...}`` level
+        (``"low" | "medium" | "high" | "xhigh" | "max"``).
+    omit_temperature:
+        Optional explicit override for whether to omit the ``temperature``
+        parameter on requests. When ``None``, ``BaseAgent`` auto-detects
+        models that reject non-default temperature (e.g. Claude 4.7+/5.x).
+    thinking:
+        Optional Anthropic ``thinking={"type": ...}`` setting
+        (``"disabled" | "adaptive" | "between_tools"``).
     """
 
     name: str
     model: str
     base_url: str | None = None
+    effort: str | None = None
+    omit_temperature: bool | None = None
+    thinking: str | None = None
 
 
 def resolve_provider_for_stage(
@@ -81,33 +114,69 @@ def resolve_provider_for_stage(
         if a per-stage override is missing required fields.
     """
     per_stage = config.get("per_stage_providers", {}) or {}
+    resolved_key = agent_key
     override = per_stage.get(agent_key)
+    if override is None and agent_key in _SUBROLE_PARENT_FALLBACK:
+        parent_key = _SUBROLE_PARENT_FALLBACK[agent_key]
+        if parent_key in per_stage:
+            resolved_key = parent_key
+            override = per_stage.get(parent_key)
 
     if override is not None:
         if not isinstance(override, dict):
             raise ProviderConfigError(
-                f"per_stage_providers[{agent_key!r}] must be a dict, "
+                f"per_stage_providers[{resolved_key!r}] must be a dict, "
                 f"got {type(override).__name__}"
             )
         provider = override.get("provider")
         model = override.get("model")
         if not provider:
             raise ProviderConfigError(
-                f"per_stage_providers[{agent_key!r}].provider is required"
+                f"per_stage_providers[{resolved_key!r}].provider is required"
             )
         if not model:
             raise ProviderConfigError(
-                f"per_stage_providers[{agent_key!r}].model is required"
+                f"per_stage_providers[{resolved_key!r}].model is required"
             )
         if provider not in _KNOWN_PROVIDERS:
             raise ProviderConfigError(
-                f"Unknown provider {provider!r} for stage {agent_key!r}. "
+                f"Unknown provider {provider!r} for stage {resolved_key!r}. "
                 f"Known providers: {sorted(_KNOWN_PROVIDERS)}"
             )
+        raw_effort = override.get("effort")
+        effort: str | None = None
+        if raw_effort is not None:
+            if not isinstance(raw_effort, str) or raw_effort.strip().lower() not in _VALID_EFFORTS:
+                raise ProviderConfigError(
+                    f"per_stage_providers[{resolved_key!r}].effort must be one of "
+                    f"{sorted(_VALID_EFFORTS)}, got {raw_effort!r}"
+                )
+            effort = raw_effort.strip().lower()
+        raw_omit = override.get("omit_temperature")
+        omit_temperature: bool | None = None
+        if raw_omit is not None:
+            if not isinstance(raw_omit, bool):
+                raise ProviderConfigError(
+                    f"per_stage_providers[{resolved_key!r}].omit_temperature "
+                    f"must be a bool, got {type(raw_omit).__name__}"
+                )
+            omit_temperature = raw_omit
+        raw_thinking = override.get("thinking")
+        thinking: str | None = None
+        if raw_thinking is not None:
+            if not isinstance(raw_thinking, str) or raw_thinking.strip().lower() not in _VALID_THINKING_TYPES:
+                raise ProviderConfigError(
+                    f"per_stage_providers[{resolved_key!r}].thinking must be one of "
+                    f"{sorted(_VALID_THINKING_TYPES)}, got {raw_thinking!r}"
+                )
+            thinking = raw_thinking.strip().lower()
         return ProviderConfig(
             name=provider,
             model=model,
             base_url=override.get("base_url"),
+            effort=effort,
+            omit_temperature=omit_temperature,
+            thinking=thinking,
         )
 
     # Fall back to legacy single-provider schema.
@@ -118,10 +187,15 @@ def resolve_provider_for_stage(
             f"Known providers: {sorted(_KNOWN_PROVIDERS)}"
         )
 
-    if provider in ("minimax", "openai", "deepseek"):
+    parent_key = _SUBROLE_PARENT_FALLBACK.get(agent_key)
+
+    if provider in ("minimax", "openai", "deepseek", "gemini"):
         # Per-provider per-agent model override: config[<provider>][models][<agent_key>]
         provider_block = config.get(provider, {}) or {}
-        model = (provider_block.get("models", {}) or {}).get(agent_key)
+        models_map = provider_block.get("models", {}) or {}
+        model = models_map.get(agent_key)
+        if not model and parent_key:
+            model = models_map.get(parent_key)
         if not model:
             # Provider-class hardcoded defaults are applied in BaseAgent
             # if model is empty; we surface the empty here so callers can
@@ -131,7 +205,8 @@ def resolve_provider_for_stage(
         return ProviderConfig(name=provider, model=model, base_url=base_url)
 
     # Anthropic-direct path uses config["models"][agent_key].
-    model = (config.get("models", {}) or {}).get(agent_key, "")
+    models_map = config.get("models", {}) or {}
+    model = models_map.get(agent_key) or (models_map.get(parent_key) if parent_key else "") or ""
     return ProviderConfig(name=provider, model=model, base_url=None)
 
 
@@ -148,11 +223,16 @@ def resolve_max_tokens_for_stage(
       3. ``fallback`` (default 8192 — matches the BaseAgent legacy default).
     """
     per_stage = config.get("per_stage_max_tokens", {}) or {}
-    if agent_key in per_stage:
-        value = per_stage[agent_key]
+    lookup_key = agent_key
+    if lookup_key not in per_stage and agent_key in _SUBROLE_PARENT_FALLBACK:
+        parent_key = _SUBROLE_PARENT_FALLBACK[agent_key]
+        if parent_key in per_stage:
+            lookup_key = parent_key
+    if lookup_key in per_stage:
+        value = per_stage[lookup_key]
         if not isinstance(value, int) or value <= 0:
             raise ProviderConfigError(
-                f"per_stage_max_tokens[{agent_key!r}] must be a positive "
+                f"per_stage_max_tokens[{lookup_key!r}] must be a positive "
                 f"int, got {value!r}"
             )
         return value

@@ -4,12 +4,13 @@ EDM-ARS is a multi-agent pipeline that takes a public educational dataset and a 
 
 Six LLM agents handle framing, data preparation, analysis planning, critique, outlining, and prose drafting. A deterministic state machine controls execution order, and deterministic post-draft checks hold the finished manuscript against the run's recorded artifacts before release.
 
-> **Version 6.** Five study types, ten certified estimators, four curated datasets plus automated onboarding for unseen SPSS (`.sav`, `.zsav`) and CSV datasets from their documentation, 78 composable `SKILL.md` units, and ~7,400 offline automated tests. An off-peak DeepSeek run takes 18-46 minutes at a median API cost of about **$0.16-$0.17** per paper under a $1.50 and 400-call per-run guard (see [Cost](#cost)).
+> **Version 7 (`v7.0.0`).** Multi-provider per-stage routing (`Claude 5.5` / `DeepSeek Flash` / `Gemini 2.5`) with prompt caching, Display-First figure/table preview & vision audits, deterministic Claim Cards, Stage 1 Methodological Red-Teamer, Adaptive Investigator, Parallel Critic, Best-of-3 Outline Tournament, post-compile PDF falsifier + surgical repair (`Step d3`), Dataset Memory & Scientific KG v2, and a completed Phase 2 ADEMP simulation study (**double cross-family `CLEAN` + calibrated LSAR `6.000`** ≥ AERA Open P25 `5.925`). Five empirical study types plus methodological simulation studies, ten certified estimators, automated unseen-dataset onboarding, 78 composable `SKILL.md` units, and **154** dedicated V7 automated tests. An off-peak all-`deepseek-flash` run (including vision audits and 2-pass Step `d3`) costs about **$0.19** per paper; full-stack Claude 5.5 + Step `d3` achieves `6/6` (100%) release at median **$1.70** per paper (see [Cost](#cost) and [`V7_REPORT.md`](V7_REPORT.md)).
 
 ---
 
 ## Contents
 
+- [What changed in Version 7](#what-changed-in-version-7)
 - [What changed in Version 6](#what-changed-in-version-6)
 - [What it can study](#what-it-can-study)
 - [How it works](#how-it-works)
@@ -25,6 +26,18 @@ Six LLM agents handle framing, data preparation, analysis planning, critique, ou
 - [Tests](#tests)
 - [Known limitations](#known-limitations)
 - [Credits and citation](#credits-and-citation)
+
+---
+
+## What changed in Version 7
+
+See [`V7_REPORT.md`](V7_REPORT.md) for the full milestone evaluation, Claude 5.5 + DeepSeek Flash benchmark tables, calibrated LSAR results, and Phase 2 Study 1 certification.
+
+- **Multi-provider routing, prompt caching, and section-split writing (`src/agents/provider_resolver.py`, `runs/v7_*.yaml`).** Each pipeline stage independently routes across Anthropic (`claude-sonnet-5-5`, `claude-haiku-5-5`, `claude-opus-5-5`), DeepSeek (`deepseek-flash`, natively multimodal/vision-capable), and Gemini (`gemini-2.5-pro`, `gemini-2.5-flash`). Shared artifact prefixes use cache-ordered blocks, and technical vs. narrative sections can route to separate models.
+- **Display-First subgraph and Deterministic Epistemic Compiler (`src/display_subgraph.py`, `src/claim_ledger.py`).** Tables and figures compile and pass vision audits *before* manuscript prose is drafted, freezing exact column schemas and figure metadata (`display_schemas.json`). `src/claim_ledger.py` compiles typed per-section Claim Cards (`claim_ledger.json`) binding exact estimands, denominators, item labels, thresholds, and explicit prohibitions into lean writer prompts.
+- **In-loop Micro-Falsifier and post-compile PDF Falsifier Repair Loop (`src/agents/micro_falsifier.py`, `src/pdf_falsifier_repair.py`).** Each drafted section is audited against run artifacts and surgically repaired under `rewrite_contract` token/citation/sentence-case locks, followed by a Cross-Section Sync pass. Inside `finalize_manuscript()`, opt-in **Step `(d3)`** audits the compiled `paper.pdf`, maps rendered quotes back to exact `\val{...}` spans in `paper.tex` via a macro-expanded shadow index, repairs error-level contradictions with automatic rollback on compile failure, and runs before the final release battery.
+- **Research Intelligence & Novelty Engine (`src/agents/red_teamer.py`, `src/agents/investigator.py`, `src/certified_probes.py`, `src/agents/parallel_critic.py`, `src/agents/outline_agent.py`).** Adds a Stage 1 Methodological Red-Teamer, an Adaptive Investigator (diagnostics self-heal + bounded certified robustness probes), parallel Methodologist and Substantive Critics, and a Best-of-3 Bradley-Terry Outline Tournament.
+- **Dataset Memory, Scientific KG v2, and Phase 2 Methodological Execution (`src/dataset_memory.py`, `src/findings_memory.py`, `src/research/v7_bridge.py`, `src/research/sim_multilevel_fair_cate.py`).** Caches reusable dataset profiles across runs, enforces fail-closed atomic admission to a typed Scientific Knowledge Graph (`FindingsMemory`), and bridges SHA-256-frozen ADEMP simulation studies into the V7 Claim Ledger and falsifier pipeline — demonstrated end-to-end on Phase 2 Study 1 (*Multilevel Fair CATE Estimators Under Cluster Confounding and Informative Cluster Size*, 1,900 replications × 750 cell-arm evaluations + NCES ELS:2002, audited **double cross-family `CLEAN`** on Claude Sonnet 5.5 + DeepSeek Flash and **calibrated LSAR `6.000`** ≥ AERA Open P25 `5.925`).
 
 ---
 
@@ -231,12 +244,15 @@ Set `review_gate.enabled: true` in `config.yaml` to activate the gate during run
 
 `config.yaml` records off-peak and peak token prices (`pricing.per_million_tokens` and `pricing.peak`, keyed by UTC weekday windows) and per-run guard limits (`pipeline.cost_budget_usd: 1.5`, `pipeline.max_llm_calls: 400`).
 
-Across off-peak `deepseek-flash` evaluation batches (`0.15 / 0.003 / 0.60` USD per million uncached-input / cached-input / output tokens):
+Across off-peak V7 evaluation batches (`deepseek-flash`: `0.15 / 0.003 / 0.60` USD per million uncached-input / cached-input / output tokens; `claude-sonnet-5-5`: `2.00 / 0.10 / 10.00`):
 
-| Quantity | Measured range |
+| Profile / Quantity | Measured mean (range) |
 |---|---|
-| Median full paper run (6 agents + style/verification rewrites) | ~$0.16-$0.17 |
-| Observed maximum single run in the 45-cell evaluation batch | $0.25 (343 calls) |
+| V7 All-`deepseek-flash` base pipeline (no Step `d3`, 6 cells) | **~$0.12 / paper** (`$0.09-$0.16`) |
+| V7 All-`deepseek-flash` + 2-pass Step `d3` PDF falsifier repair (`runs/v7_deepseek_default.yaml`) | **~$0.19 / paper** (`$0.16-$0.23`, `6/6` released) |
+| V7 Claude M2 (`claude-sonnet-5-5` + `claude-haiku-5-5`, 5 cells) | **~$1.20 / paper** (`$1.02-$1.32`, `4/5` falsifier-clean) |
+| V7 Claude M4.5 Full-Stack + Step `d3` (`runs/v7_claude_default.yaml`, 6 cells) | **~$1.70 median / paper** (`$1.46-$1.89` across 5 cells, `6/6` released) |
+| V6 off-peak DeepSeek 45-cell batch median (max) | ~$0.16-$0.17 (max `$0.25`, 343 calls) |
 | Prompt-cache hit share | >70% Writer, ~45-55% Critic |
 
 Every model call writes raw prompt, cached-prompt, and completion token counts with a UTC timestamp to `token_usage.jsonl`. `src/cost.py` computes `run_cost.json` at the rate active at each call's timestamp; an unconfigured model reports `null` and halts `RunGuard` (`src/run_guard.py`) cleanly without recording `$0`. Check `config.yaml` against your provider's current price table before quoting dollar figures.
@@ -250,6 +266,7 @@ Beside the empirical-paper pipeline, `src/research/` provides offline determinis
 - `src/research/scan.py`: queries arXiv (`stat.ME`, `stat.ML`, `stat.AP`, `econ.EM`), Crossref/OpenAlex methodology venues (*Psychometrika*, *JEBS*, *Psychological Methods*, *MBR*, *SEM*, *Journal of Causal Inference*), and Semantic Scholar citation graphs to draft candidate gap tables.
 - `src/research/gap_discovery.py`: validates `GapMemo` records, requiring estimands, assumptions, nearest-neighbour `leaves_open` entries, failure conditions, success criteria, kill criteria, and human sign-off (`sign_off == "approved"`) before `may_proceed` becomes true.
 - `src/research/protocol.py` and `scripts/freeze_protocol.py`: derive ADEMP Monte Carlo replication counts from target MCSE (`R = ceil(p(1 - p) / MCSE^2)`, e.g., 1,900 replications for 95% coverage at MCSE 0.005) and freeze canonical `.frozen.json` protocols by SHA-256 before any simulation runs.
+- `src/research/v7_bridge.py` and `src/research/sim_multilevel_fair_cate.py`: bridge frozen ADEMP simulation outputs into `numbers.tex`, APA tables/figures, `claim_ledger.json`, and `v7_falsifier_check.py`. Study 1 (*Multilevel Fair CATE Estimators Under Cluster Confounding and Informative Cluster Size*, archived under `runs/phase2_study1_multilevel_fair_cate/` and executed via `scripts/v7_phase2_run_study1.py`) ran 1,900 replications across 150 factorial cells × 5 arms plus an unweighted NCES ELS:2002 empirical illustration (`n = 7,151` in `J = 640` schools), passed **double cross-family falsifier audits** (`0E / 1W` Claude Sonnet 5.5 + `0E / 0W` DeepSeek Flash), and cleared **calibrated 3-review All-Sonnet LSAR (`6.000` ≥ AERA Open P25 `5.925`)**.
 
 ---
 
@@ -257,16 +274,22 @@ Beside the empirical-paper pipeline, `src/research/` provides offline determinis
 
 ```
 src/                        pipeline and verification source
-  agents/                   ProblemFormulator, DataEngineer, Analyst, Critic, OutlineAgent, Writer, Verifier
+  agents/                   ProblemFormulator, RedTeamer, DataEngineer, Analyst, Investigator, ParallelCritic, OutlineAgent, Writer, MicroFalsifier, Verifier
   skills/                   runtime SKILL.md matching and prompt composition
   figures/                  display checks and release-fact producers
   ideation/                 advisory idea screening and tournament ranking
-  research/                 Phase 2 gap discovery and frozen ADEMP simulation protocols
+  research/                 Phase 2 gap discovery, frozen ADEMP protocols, and multilevel fair CATE simulation engine
   orchestrator.py           twelve-state pipeline state machine
   analysis_engine.py        deterministic causal and psychometric execution engine
   analysis_helpers.py       certified statistical estimators and bootstrap helpers
+  certified_probes.py       bounded adaptive robustness probes for Investigator
+  claim_ledger.py           deterministic per-section Claim Cards (Epistemic Compiler)
+  display_subgraph.py       Display-First table/figure preview compile & vision audit
+  pdf_falsifier_repair.py   Step (d3) post-compile PDF falsifier + locked surgical repair
+  dataset_memory.py         cross-run dataset profile cache
+  findings_memory.py        fail-closed atomic Scientific Knowledge Graph v2
   dataset_stage.py          automated unseen-dataset and documentation onboarding
-  spss_extraction.py           SPSS (.sav/.zsav) metadata and missing-code extraction
+  spss_extraction.py        SPSS (.sav/.zsav) metadata and missing-code extraction
   numbers.py                typed \val{} macro generation (numbers.tex)
   tables.py                 deterministic booktabs builders and width/orientation planner
   figure_contract.py        code-built figure contracts and rebuild checks
@@ -280,10 +303,10 @@ skills/                     78 SKILL.md knowledge units across dataset, methodol
 data_registry/              curated dataset schemas, task templates, venue profiles
 templates/                  ACM sigconf and APA 7 journal LaTeX templates
 r_helpers/                  certified R scripts for IRT, CFA, omega, DIF, invariance, CDM
-runs/                       smoke/journal configs, locked benchmark fixtures, frozen prose/reference profiles
-scripts/                    onboarding, public-path audit, protocol freezing, diagnostics
+runs/                       V7 provider profiles (v7_*.yaml), benchmark fixtures, Phase 2 frozen protocol
+scripts/                    onboarding, public-path audit, V7 falsifier/LSAR/gate runners, Phase 2 runners
 docs/                       capability summary, venue guidelines, Phase 2 protocol guide
-tests/                      ~7,400 offline unit and regression tests
+tests/                      offline unit and regression tests (154 dedicated V7 tests)
 ```
 
 `SPEC.md` defines the inter-agent schemas and architecture contracts. `CLAUDE.md` documents the repository's engineering and coding rules.

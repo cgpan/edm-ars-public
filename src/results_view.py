@@ -93,6 +93,52 @@ def _describe_superseded(path: tuple[str, ...]) -> str:
     )
 
 
+_UNSCORED_CELL_KEYS = frozenset({"subgroup_unscored_cells", "unscored_levels"})
+
+
+def _compact_unscored_cell_list(
+    items: list[Any], max_array: int = DEFAULT_MAX_ARRAY
+) -> list[Any]:
+    """Summarize high-cardinality continuous unscored-cell lists (>= max_array).
+
+    Preserves every discrete/low-cardinality variable's unscored cells verbatim,
+    while collapsing a continuous variable's hundreds/thousands of distinct float
+    levels (e.g. 2,316 raw X1SES values) into a single summary entry so
+    compact_results_view stays well below falsifier size thresholds.
+    """
+    if len(items) < max_array or not all(isinstance(x, dict) for x in items):
+        return items
+    by_var: dict[str, list[dict[str, Any]]] = {}
+    order: list[str] = []
+    for row in items:
+        var = str(row.get("variable") or "__unknown__")
+        if var not in by_var:
+            by_var[var] = []
+            order.append(var)
+        by_var[var].append(row)
+    compacted: list[Any] = []
+    for var in order:
+        rows = by_var[var]
+        if len(rows) < max_array:
+            compacted.extend(rows)
+        else:
+            first = rows[0]
+            compacted.append(
+                {
+                    "variable": var,
+                    "variable_label": first.get("variable_label", ""),
+                    "n_unscored_levels": len(rows),
+                    "sample_levels": [r.get("level") for r in rows[:3]],
+                    "reason": (
+                        OMITTED_PREFIX
+                        + f"{len(rows)} high-cardinality/continuous unscored levels for {var}; "
+                        "discrete subgroup cells are preserved verbatim]"
+                    ),
+                }
+            )
+    return compacted
+
+
 def compact_results_view(
     results: Optional[dict[str, Any]],
     *,
@@ -120,6 +166,8 @@ def compact_results_view(
         if is_long_numeric_array(value, max_array):
             return _describe(path)
         if isinstance(value, list):
+            if path and path[-1] in _UNSCORED_CELL_KEYS and len(value) >= max_array:
+                return _compact_unscored_cell_list(value, max_array)
             return [walk(item, path + ("[]",)) for item in value]
         return value
 

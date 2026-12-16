@@ -1287,7 +1287,9 @@ def _models_named_in(text: str, models: list[str]) -> list[str]:
 
 _MODEL_NEGATION_PREFIX_RE = re.compile(
     r"(?:not(?:\s+for|\s+of)?|rather\s+than(?:\s+for)?|instead\s+of(?:\s+for)?"
-    r"|unlike|differ(?:s|ed|ing)?\s+from|versus|vs\.?|against|compared\s+with)"
+    r"|unlike|differ(?:s|ed|ing)?\s+from|versus|vs\.?|against|compared\s+with"
+    r"|omit(?:s|ted|ting)?|exclud(?:e|es|ed|ing)|without|except(?:\s+for)?"
+    r"|other\s+than|apart\s+from|leaving\s+out)"
     r"\s+(?:the\s+)?$",
     re.IGNORECASE,
 )
@@ -1557,14 +1559,24 @@ def check_figures(
             ({norm_sidecar_model} if norm_sidecar_model else set())
             | set(multi_models)
         )
+        # A learned policy-tree diagram IS a decision tree; do not treat the
+        # prose phrase "decision tree" as a competing ML classifier name on
+        # ITR policy_tree figures.
+        sidecar_kind = str(data.get("kind") or "").strip().lower()
+        sidecar_est = str(data.get("estimand") or "").strip().lower()
+        if sidecar_kind == "policy_tree" or (
+            sidecar_est == "policy_rule" and "tree" in source.lower()
+        ):
+            allowed_sidecar_norms.add(_norm_model("Decision Tree"))
         best_single_model = str(results.get("best_single_model") or "")
         caption_models = _models_named_in(caption, models)
+        non_negated_caption_models = _non_negated_models_named_in(caption, models)
         # -- model ------------------------------------------------------
         if sidecar_model and caption_models:
             bad_cap_models = (
                 [
                     name
-                    for name in caption_models
+                    for name in non_negated_caption_models
                     if _norm_model(name) not in allowed_sidecar_norms
                 ]
                 if len(multi_models) >= 2
@@ -1574,7 +1586,7 @@ def check_figures(
                         _norm_model(name) in allowed_sidecar_norms
                         for name in caption_models
                     )
-                    else caption_models
+                    else non_negated_caption_models
                 )
             )
             if bad_cap_models:
@@ -1730,7 +1742,7 @@ def check_figures(
                 bad_sent_models = (
                     [
                         name
-                        for name in named
+                        for name in non_negated_named
                         if _norm_model(name) not in allowed_sidecar_norms
                     ]
                     if len(multi_models) >= 2
@@ -1745,10 +1757,19 @@ def check_figures(
                         )
                         else [
                             name
-                            for name in named
+                            for name in non_negated_named
                             if _norm_model(name) not in allowed_sidecar_norms
                         ]
-                        or named
+                        or (
+                            []
+                            if not non_negated_named
+                            else [
+                                name
+                                for name in named
+                                if _norm_model(name) not in allowed_sidecar_norms
+                            ]
+                            or named
+                        )
                     )
                 )
                 if bad_sent_models:
@@ -2334,6 +2355,11 @@ _SNAKE_CASE_RE = re.compile(
 )
 _COMMENT_RE = re.compile(r"(?<!\\)%.*")
 _MATH_SPANS: tuple[re.Pattern[str], ...] = (
+    # Display-math $$...$$ MUST precede single-$ matching so opening/closing
+    # '$$' pairs are never consumed as empty inline math spans (leaving
+    # equations such as $$y_{ij}^* = \lambda_j \eta_i + \varepsilon_{ij}$$
+    # exposed to code_identifier_in_prose).
+    re.compile(r"\$\$.*?\$\$", re.DOTALL),
     re.compile(r"\$[^$]*\$", re.DOTALL),
     re.compile(r"\\\[.*?\\\]", re.DOTALL),
     re.compile(r"\\\(.*?\\\)", re.DOTALL),
@@ -2406,10 +2432,14 @@ def _invisible_spans(tex: str) -> list[tuple[int, int]]:
     blanked = _blank(tex, comments)
     math_spans: list[tuple[int, int]] = []
     for pattern in _MATH_SPANS:
+        step_spans: list[tuple[int, int]] = []
         for match in pattern.finditer(blanked):
-            spans.append((match.start(), match.end()))
-            math_spans.append((match.start(), match.end()))
-    blanked = _blank(blanked, math_spans)
+            span = (match.start(), match.end())
+            spans.append(span)
+            math_spans.append(span)
+            step_spans.append(span)
+        if step_spans:
+            blanked = _blank(blanked, step_spans)
     for match in _INVISIBLE_ARG_RE.finditer(blanked):
         spans.append((match.start(), match.end()))
     spans.sort()

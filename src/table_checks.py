@@ -70,7 +70,7 @@ _FLOAT_TOO_LARGE_RE = re.compile(
 
 #: Float environments in the final paper.tex (the released ones are inline).
 _FLOAT_RE = re.compile(
-    r"\\begin\{(?P<kind>table\*?|figure\*?|longtable)\}(?P<body>.*?)\\end\{(?P=kind)\}",
+    r"\\begin\{(?P<kind>table\*?|sidewaystable\*?|figure\*?|longtable)\}(?P<body>.*?)\\end\{(?P=kind)\}",
     re.DOTALL,
 )
 _LABEL_RE = re.compile(r"\\label\{((?:tab|fig):[^}]*)\}")

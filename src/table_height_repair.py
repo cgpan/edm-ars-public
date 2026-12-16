@@ -37,7 +37,10 @@ _SIZE_GROUP_RE = re.compile(
     r"\{\\(?P<size>small|footnotesize)\\linespread\{[^}]*\}\\selectfont"
     r"\\renewcommand\{\\arraystretch\}\{[^}]*\}"
 )
-_TABLE_FLOAT_RE = re.compile(r"\\begin\{table\*?\}.*?\\end\{table\*?\}", re.DOTALL)
+_TABLE_FLOAT_RE = re.compile(
+    r"\\begin\{(?:table\*?|sidewaystable\*?)\}.*?\\end\{(?:table\*?|sidewaystable\*?)\}",
+    re.DOTALL,
+)
 _TABULAR_END = "\\end{tabular}"
 
 

@@ -43,6 +43,12 @@ class DataEngineer(BaseAgent):
     #: Phase 1b used MAX_RETRIES + 1 = 4.
     MAX_ATTEMPTS = 3
 
+    def _de_max_tokens(self) -> int:
+        """Respect configured per_stage_max_tokens.data_engineer under V7."""
+        if bool((((getattr(self, "config", None) or {}).get("v7")) or {}).get("enabled", False)):
+            return max(_DATA_OUTPUT_MAX_TOKENS, int(getattr(self, "max_tokens", 0) or 0))
+        return _DATA_OUTPUT_MAX_TOKENS
+
     def run(
         self,
         research_spec: dict | None = None,
@@ -190,8 +196,9 @@ class DataEngineer(BaseAgent):
                 )
                 return not_run
 
+        de_max_tokens = self._de_max_tokens()
         user_message = self._build_user_message(spec, registry_yaml, revision_instructions)
-        llm_response = self.call_llm(user_message, max_tokens=_DATA_OUTPUT_MAX_TOKENS)
+        llm_response = self.call_llm(user_message, max_tokens=de_max_tokens)
 
         try:
             code = self._extract_code_block(llm_response)
@@ -202,7 +209,7 @@ class DataEngineer(BaseAgent):
                 + "\n\nIMPORTANT: Your previous response contained no ```python code block. "
                 "You MUST output your complete Python solution inside a ```python ... ``` fence. "
                 "Start your response with ```python on the first line.",
-                max_tokens=_DATA_OUTPUT_MAX_TOKENS,
+                max_tokens=de_max_tokens,
             )
             code = self._extract_code_block(llm_response)
         last_response = llm_response
@@ -315,7 +322,7 @@ class DataEngineer(BaseAgent):
             fix_message = self._build_fix_message(
                 code, exec_result, attempt + 1, classified
             )
-            fix_response = self.call_llm(fix_message, max_tokens=_DATA_OUTPUT_MAX_TOKENS)
+            fix_response = self.call_llm(fix_message, max_tokens=de_max_tokens)
             last_response = fix_response
             try:
                 code = self._extract_code_block(fix_response)

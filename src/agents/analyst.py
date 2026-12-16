@@ -416,6 +416,12 @@ class Analyst(BaseAgent):
             timeout *= 2
         return timeout
 
+    def _analyst_max_tokens(self) -> int:
+        """Respect configured per_stage_max_tokens.analyst under V7."""
+        if bool((((getattr(self, "config", None) or {}).get("v7")) or {}).get("enabled", False)):
+            return max(16000, int(getattr(self, "max_tokens", 0) or 0))
+        return 16000
+
     def run(
         self,
         data_report: dict | None = None,
@@ -443,7 +449,8 @@ class Analyst(BaseAgent):
 
         user_message = self._build_user_message(report, spec, revision_instructions)
         prompt_message = self._with_generated_script_guard(user_message)
-        llm_response = self._call_llm_for_code(prompt_message, max_tokens=16000)
+        analyst_max_tokens = self._analyst_max_tokens()
+        llm_response = self._call_llm_for_code(prompt_message, max_tokens=analyst_max_tokens)
 
         try:
             code = self._extract_code_block(llm_response)
@@ -454,7 +461,7 @@ class Analyst(BaseAgent):
                 + "\n\nIMPORTANT: Your previous response contained no ```python code block. "
                 "You MUST output your complete Python solution inside a ```python ... ``` fence. "
                 "Start your response with ```python on the first line.",
-                max_tokens=16000,
+                max_tokens=analyst_max_tokens,
             )
             code = self._extract_code_block(llm_response)
         last_response = llm_response
@@ -484,7 +491,7 @@ class Analyst(BaseAgent):
                 break
             partial_results = self._read_partial_results()
             fix_message = self._build_fix_message(code, exec_result, attempt + 1, partial_results)
-            fix_response = self._call_llm_for_code(fix_message, max_tokens=16000)
+            fix_response = self._call_llm_for_code(fix_message, max_tokens=analyst_max_tokens)
             last_response = fix_response
             try:
                 fixed_code = self._extract_code_block(fix_response)
@@ -515,7 +522,7 @@ class Analyst(BaseAgent):
                     "script, self-contained and runnable as one program, in "
                     "one python fenced block. Do not return a diff."
                 )
-                complete_response = self._call_llm_for_code(complete_message, max_tokens=16000)
+                complete_response = self._call_llm_for_code(complete_message, max_tokens=analyst_max_tokens)
                 last_response = complete_response
                 try:
                     fixed_code = self._extract_code_block(complete_response)
@@ -1891,7 +1898,7 @@ class Analyst(BaseAgent):
             fix_message = self._build_contract_fix_message(
                 code, current_state, attempt
             )
-            response = self._call_llm_for_code(fix_message, max_tokens=16000)
+            response = self._call_llm_for_code(fix_message, max_tokens=self._analyst_max_tokens())
             try:
                 code = self._extract_code_block(response)
             except ValueError:

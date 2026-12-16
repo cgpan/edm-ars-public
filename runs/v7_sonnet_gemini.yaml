@@ -1,0 +1,376 @@
+# EDM-ARS V7 Secondary Profile B — Claude Sonnet 5.5 + Haiku 5.5 + Gemini 2.5 Pro
+# True cross-family verification: Claude writes and critiques; Gemini 2.5 Pro
+# executes the in-loop Section Micro-Falsifier and Verifier checks.
+
+llm_provider: anthropic
+
+anthropic:
+  prompt_caching: true
+
+gemini:
+  base_url: https://generativelanguage.googleapis.com/v1beta/openai/
+  models:
+    micro_falsifier: gemini-2.5-pro
+    verifier: gemini-2.5-pro
+
+per_stage_providers:
+  problem_formulator:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: low
+  red_teamer:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: medium
+  data_engineer:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    thinking: disabled
+  analyst:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    thinking: disabled
+  investigator:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: medium
+  critic:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: low
+  critic_methodologist:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: medium
+  critic_substantive:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: medium
+  outline_agent:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: low
+  outline_judge:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: low
+  writer:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    thinking: disabled
+  writer_technical:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    thinking: disabled
+  writer_prose:
+    provider: anthropic
+    model: claude-sonnet-5-5
+    effort: medium
+  micro_falsifier:
+    provider: gemini
+    model: gemini-2.5-pro
+  verifier:
+    provider: gemini
+    model: gemini-2.5-pro
+  display_vision:
+    provider: anthropic
+    model: claude-haiku-5-5
+    effort: low
+    thinking: disabled
+
+literature:
+  relevance_judge:
+    provider: anthropic
+    model: claude-haiku-5-5
+  citation_fidelity:
+    provider: anthropic
+    model: claude-haiku-5-5
+
+pricing:
+  currency: USD
+  source: >-
+    Anthropic Claude 5.5 Platform pricing verified 2026-12-11;
+    DeepSeek https://api-docs.deepseek.com/quick_start/pricing/ (2026-11-06);
+    Gemini 2.5 API pricing (2026-12-11)
+  per_million_tokens:
+    claude-sonnet-5-5:
+      input: 2.0
+      cache_write: 2.5
+      cached_input: 0.1
+      output: 10.0
+    claude-haiku-5-5:
+      input: 0.1
+      cache_write: 0.125
+      cached_input: 0.01
+      output: 0.5
+      long_context_threshold: 100000
+      long_context:
+        input: 0.5
+        cache_write: 0.625
+        cached_input: 0.05
+        output: 2.5
+    claude-opus-5-5:
+      input: 4.0
+      cache_write: 5.0
+      cached_input: 0.2
+      output: 20.0
+    deepseek-flash:
+      input: 0.15
+      cached_input: 0.003
+      output: 0.6
+    deepseek-v4-flash:
+      input: 0.15
+      cached_input: 0.003
+      output: 0.6
+    deepseek-v4-pro:
+      input: 0.66
+      cached_input: 0.022
+      output: 1.98
+    gemini-2.5-flash:
+      input: 0.3
+      cached_input: 0.03
+      output: 2.5
+    gemini-2.5-pro:
+      input: 1.25
+      cached_input: 0.125
+      output: 10.0
+      long_context_threshold: 200000
+      long_context:
+        input: 2.5
+        cached_input: 0.25
+        output: 15.0
+  peak:
+    timezone: UTC
+    weekdays: [0, 1, 2, 3, 4]
+    windows: ["01:00-04:00", "06:00-10:00"]
+    holidays: []
+    per_million_tokens:
+      deepseek-flash:
+        input: 0.3
+        cached_input: 0.006
+        output: 1.2
+      deepseek-v4-flash:
+        input: 0.3
+        cached_input: 0.006
+        output: 1.2
+      deepseek-v4-pro:
+        input: 1.32
+        cached_input: 0.044
+        output: 3.96
+  batch:
+    anthropic:
+      discount_multiplier: 0.5
+
+v7:
+  enabled: true
+  section_split_writer: true
+  micro_falsifier:
+    enabled: true
+    max_repair_turns: 2
+    cross_section_sync: true
+    max_findings_per_section: 8
+  display_first:
+    enabled: true
+    compile_preview: true
+    max_repair_loops: 2
+    vision_audit: true
+  claim_ledger:
+    enabled: true
+    lean_writer_context: true
+    lean_skills: true
+  red_teamer:
+    enabled: true
+    min_patch_severity: major
+    max_critiques: 6
+  adaptive_investigator:
+    enabled: true
+    diagnostics_self_heal: true
+    max_heal_turns: 2
+    adaptive_probes: true
+    max_probes: 2
+  parallel_critic:
+    enabled: true
+  outline_tournament:
+    enabled: true
+    n_candidates: 3
+    double_orientation: false
+    bt_prior_sd: 1.0
+  dataset_memory:
+    enabled: true
+    cache_dir: findings_memory/dataset_cache
+  scientific_kg:
+    enabled: true
+    require_posthoc_clean: false
+
+pipeline:
+  task_type: prediction
+  max_revision_cycles: 1
+  random_state: 42
+  cost_budget_usd: 2.0
+  max_llm_calls: 400
+  mlp_enabled: false
+  analysis_exec_timeout_s: null
+
+class_imbalance:
+  minority_threshold: 0.2
+  smote_random_state: 42
+  smote_k_neighbors: 5
+  fbeta_beta: 2
+  ablation_enabled: true
+
+sandbox:
+  enabled: true
+  allow_host_fallback: false
+  image: edm-ars-sandbox:r4
+  memory_limit: 6g
+  cpu_count: 2
+  network_disabled: true
+  auto_build: true
+
+semantic_scholar:
+  base_url: https://api.semanticscholar.org/graph/v1
+  max_results: 100
+  year_filter: null
+  year_floor: 1900
+  seminal_query:
+    enabled: true
+    min_citations: 50
+    limit: 20
+    min_primary_pool: 3
+    reserved_pool_slots: 20
+  request_delay_s: 0.5
+  max_retries: 3
+  backoff_base_s: 1.0
+  backoff_factor: 2.0
+  backoff_jitter: true
+
+arxiv:
+  enabled: true
+  max_results_per_query: 10
+  min_interval_s: 3.0
+  cache_dir: .cache/arxiv
+  cache_ttl_s: 604800
+  timeout_s: 20
+  max_attempts: 3
+  backoff_base_s: 2.0
+  abstract_chars: 1200
+  fail_on_error: false
+
+findings_memory:
+  enabled: true
+  path: findings_memory/memory.yaml
+  n_candidate_specs: 3
+
+verification:
+  enabled: true
+  blocking: false
+  judge_enabled: false
+  blocking_codes:
+  - INV_LATEX_NO_PDF
+  finalize:
+    enabled: true
+    compile: true
+    rewrite_sentences: true
+    prose_decimal_rule: true
+    rewrite_attempts: 2
+    max_prose_edits: 40
+    min_verified_share: 0.9
+    fixture_calibration: tests/fixtures/p1j_dropout_r1/check_calibration.json
+    fixture_recall: runs/phase1d_fixture_recall.json
+    released_fact_check: true
+    page_checks:
+    - table_checks
+    - figure_checks
+    - prose_checks
+    - figures
+    - observed_facts
+    - fact_roles
+  consistency_review:
+    enabled: false
+    max_tokens: 32768
+    max_rewrites: 2
+    severity_floor: major
+  assembler:
+    enabled: true
+  style_pass:
+    enabled: true
+    skip_for_frontier_prose: true
+    calibration_path: runs/phase1g_detector_calibration.json
+    detector_freeze_path: runs/phase1g_detector_freeze.json
+    max_paragraphs: 40
+    max_tokens: 1200
+    min_words: 25
+
+review_gate:
+  enabled: false
+  calibration_path: ${LSAR_HOME}/calibration/anchors_edm.yaml
+  median_samples: 3
+  median_trigger_band: 1.5
+  lsar_project_path: ${LSAR_HOME}
+  lsar_config_path: ${LSAR_HOME}/config.yaml
+  venue: AERA_OPEN
+  max_cycles: 2
+  pass_threshold: 5.5
+  dimension_floor: 3
+  revision_model: claude-sonnet-5-5
+  revision_max_tokens: 16000
+
+ideation:
+  venue_fit:
+    rules_path: data_registry/venue_fit_rules_v2.yaml
+  routing:
+    policy_venue: AERA_OPEN
+    computational_venue: EDM
+    psychometrics_venue: JEDM
+  tournament:
+    judge_samples: 3
+    judge_temperature: null
+    weight_venue_fit: 0.3
+    weight_feasibility_penalty: 0.2
+    bt_prior_sd: 1.0
+    max_survivors_to_tournament: 12
+    swiss_rounds: 5
+  priorart:
+    purpose_coverage_min: 0.6
+    anchor_corpus: ${LSAR_HOME}/outputs
+
+skills:
+  max_chars_per_stage:
+    default: 70000
+    problem_formulator: 45000
+    ProblemFormulator: 45000
+    critic: 50000
+    Critic: 50000
+    critic_methodologist: 50000
+    critic_substantive: 50000
+    writer: 45000
+    writer_prose: 45000
+    writer_technical: 45000
+    Writer: 45000
+
+writer:
+  outline_first: true
+  venue: AERA_OPEN
+
+paths:
+  data_registry: data_registry/
+  raw_data: data/raw/
+  output_base: output/
+  agent_prompts: agent_prompts/
+  paper_template: templates/paper_template_v2.tex
+  paper_template_journal: templates/paper_template_journal.tex
+
+per_stage_max_tokens:
+  problem_formulator: 12288
+  data_engineer: 12288
+  analyst: 16384
+  critic: 16384
+  outline_agent: 8192
+  writer: 24576
+  writer_technical: 16384
+  writer_prose: 16384
+  micro_falsifier: 8192

@@ -426,6 +426,7 @@ def table_display_entries(
             "note": note,
             "required": table_id in required or bool(extra.get("required")),
             "caption_latex": caption,
+            "sidewaystable": bool((payload.get("layout") or {}).get("sidewaystable")),
         }
         # The fix trial (2026-11-11): a sample table whose record prints sizes
         # only is cited for what it holds. The registry phrase promises "the
@@ -489,8 +490,11 @@ def build_table_float(entry: dict[str, Any], number: Optional[int] = None) -> st
     title = apa_title_case(str(entry.get("title") or ""))
     note = str(entry.get("note") or "").strip()
     label = "tab:" + str(entry.get("id"))
+    use_sideways = bool(entry.get("sidewaystable"))
+    float_open = "\\begin{sidewaystable}" if use_sideways else "\\begin{table}[t]"
+    float_close = "\\end{sidewaystable}" if use_sideways else "\\end{table}"
     lines = [
-        "\\begin{table}[t]",
+        float_open,
         "\\begin{threeparttable}",
         "\\caption{\\textit{" + _escape_tex(title) + "}}",
         "\\label{" + label + "}",
@@ -508,7 +512,7 @@ def build_table_float(entry: dict[str, Any], number: Optional[int] = None) -> st
         lines.append("\\item \\textit{Note.} " + _escape_tex(note))
         lines.append("\\end{tablenotes}")
     lines.append("\\end{threeparttable}")
-    lines.append("\\end{table}")
+    lines.append(float_close)
     return "\n".join(lines) + "\n"
 
 
@@ -526,7 +530,7 @@ def _table_body(entry: dict[str, Any], output_dir: str) -> str:
             tex = fh.read()
     except OSError:
         return ""
-    if "\\begin{table}" not in tex:
+    if "\\begin{table}" not in tex and "\\begin{sidewaystable}" not in tex:
         return tex.strip()
     # Phase 1g 3.1: a p{}-wrapped or multi-panel body (two tabulars for panels)
     # must stay whole; a full float is reduced to its tabular body so the
@@ -552,11 +556,13 @@ def _table_body(entry: dict[str, Any], output_dir: str) -> str:
         if first >= 0:
             head = tex[:first]
             match = re.search(
-                r"\{\\(?:small|footnotesize)\\linespread\{[^}]*\}\\selectfont"
-                r"\\renewcommand\{\\arraystretch\}\{[^}]*\}\s*$",
+                r"\{(?:\\(?:small|footnotesize|scriptsize))?"
+                r"(?:\\linespread\{[^}]*\}\\selectfont"
+                r"\\renewcommand\{\\arraystretch\}\{[^}]*\})?"
+                r"(?:\\setlength\{\\tabcolsep\}\{[^}]*\})?\s*$",
                 head,
             )
-            if match:
+            if match and match.group(0).strip() != "{":
                 prefix = match.group(0).strip()
         if first >= 0 and last >= 0:
             body = tex[first:last + len("\\end{tabular}")]
@@ -2289,6 +2295,16 @@ def assemble_manuscript(
     body_tex = "\n\n".join(body_parts)
 
     template = _inject_preamble_requirements(template)
+    if (
+        ("\\begin{sidewaystable}" in body_tex or "\\begin{sidewaystable}" in appendix_tex)
+        and "\\usepackage{rotating}" not in template
+    ):
+        marker = "\\begin{document}"
+        template = template.replace(
+            marker,
+            "\\usepackage{rotating}\n\n" + marker,
+            1,
+        )
     if appendix_tex and "%%PLACEHOLDER:APPENDIX%%" not in template:
         # Phase 1j batch 45: the journal template had no appendix slot, so
         # every appendix display was dropped while this record listed it as

@@ -304,6 +304,15 @@ def check_reply(
     order_after = [m.group(0) for m in MARK_RE.finditer(reply_sentence) if m.group(0) in keyed_ids]
     if order_after and order_before != order_after:
         reasons.append("marks with a chosen key changed their order")
+    # V7 M1: reject bracketed placeholder/redaction stubs (e.g. "[value withheld]")
+    # introduced by the rewriter when refusing to key a numeral.
+    _placeholder_re = re.compile(
+        r"\[\s*(?:value\s+(?:withheld|omitted|redacted|unavailable|missing|tbd)|"
+        r"redacted|withheld|omitted|placeholder|tbd)\s*\]",
+        re.IGNORECASE,
+    )
+    if _placeholder_re.search(after_plain) and not _placeholder_re.search(before_plain):
+        reasons.append("placeholder or redaction stub introduced in reworded sentence")
     return reasons
 
 
