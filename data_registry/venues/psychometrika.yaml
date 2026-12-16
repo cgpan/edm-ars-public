@@ -1,0 +1,36 @@
+# Venue profile: Psychometrika (Psychometric Society / Cambridge)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: PSYCHOMETRIKA
+full_name: "Psychometrika"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: PSYCHOMETRIKA
+lsar_calibrated: false
+reporting_standard:
+  name: Morris2019_ADEMP_Psychometric_Identification
+  version: "2019"
+  note: Formal latent-variable model identification and asymptotic properties paired with Morris et al. (2019) ADEMP Monte Carlo evaluation.
+structure:
+  - {section: Introduction, words: 1300}
+  - {section: Latent-Variable Model Identification and Asymptotic Properties, words: 1800}
+  - {section: Estimation and Computational Algorithm, words: 1400}
+  - {section: Preregistered ADEMP Monte Carlo Simulation, words: 1800}
+  - {section: Empirical Psychometric Application, words: 1300}
+  - {section: Discussion and Concluding Remarks, words: 1100}
+length:
+  body_words_target: 8700
+  body_words_min: 6500
+  body_words_max: 11500
+  abstract_words_max: 250
+  source: "Psychometrika author submission guidelines"
+guidelines:
+  url: "https://www.psychometricsociety.org/psychometrika"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7"
+  review: "single-anonymized or double-anonymized"
+  notes: >-
+    Flagship journal of the Psychometric Society. Emphasizes latent-variable
+    measurement, IRT, structural equation modeling, cognitive diagnosis,
+    formal identification conditions, asymptotic variance properties, finite-sample
+    Monte Carlo operating characteristics with MCSEs, and real assessment data.

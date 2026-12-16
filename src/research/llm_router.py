@@ -28,6 +28,10 @@ import yaml
 DEFAULT_PROFILE_PATH = (
     Path(__file__).resolve().parents[2] / "runs" / "v7_phase2_deepseek_haiku.yaml"
 )
+V8_DEFAULT_PROFILE_PATH = (
+    Path(__file__).resolve().parents[2] / "runs" / "v8_qmars_deepseek_haiku.yaml"
+)
+FORBIDDEN_MODELS: frozenset[str] = frozenset({"deepseek-v4-pro"})
 
 _CLAUDE_OMIT_TEMP_RE = re.compile(r"^claude-[a-z]+-(?:4-[789]|5)(?:$|[-.])", re.IGNORECASE)
 
@@ -277,7 +281,7 @@ class Phase2LLMRouter:
         else:
             p = Path(profile_path) if profile_path else DEFAULT_PROFILE_PATH
             self.config = yaml.safe_load(p.read_text(encoding="utf-8")) if p.is_file() else {}
-        p2_cfg = self.config.get("phase2") or {}
+        p2_cfg = self.config.get("qmars") or self.config.get("phase2") or {}
         caps = p2_cfg.get("budget_caps_usd") or {}
         self.budget = budget or Phase2BudgetTracker(
             total_cap_usd=float(caps.get("total_run_cap", 5.00)),
@@ -289,11 +293,24 @@ class Phase2LLMRouter:
         self.mock_caller = mock_caller
         self.deepseek_only = deepseek_only
         self._stages_cfg: dict[str, Any] = dict(p2_cfg.get("stages") or {})
+        for st_name, st_cfg in self._stages_cfg.items():
+            if isinstance(st_cfg, Mapping):
+                mdl = str(st_cfg.get("model") or "").strip().lower()
+                if mdl in FORBIDDEN_MODELS:
+                    raise ValueError(
+                        f"Stage {st_name!r} specifies forbidden model {mdl!r}; "
+                        "QMARS V8 policy strictly prohibits deepseek-v4-pro."
+                    )
 
     def resolve_route(self, stage: str) -> StageRoute:
         sc = self._stages_cfg.get(stage) or {}
         provider = str(sc.get("provider") or "deepseek").lower()
         model = str(sc.get("model") or "deepseek-flash")
+        if model.strip().lower() in FORBIDDEN_MODELS:
+            raise ValueError(
+                f"Stage {stage!r} resolved to forbidden model {model!r}; "
+                "QMARS V8 policy strictly prohibits deepseek-v4-pro."
+            )
         max_tokens = int(sc.get("max_tokens") or 8192)
         temp = sc.get("temperature", 0.2)
         effort = sc.get("effort")
@@ -466,6 +483,11 @@ class Phase2LLMRouter:
         route_override: StageRoute | None = None,
     ) -> LLMCallResult:
         route = route_override or self.resolve_route(stage)
+        if route.model.strip().lower() in FORBIDDEN_MODELS:
+            raise ValueError(
+                f"Stage {stage!r} attempted to invoke forbidden model {route.model!r}; "
+                "QMARS V8 policy strictly prohibits deepseek-v4-pro."
+            )
 
         # Auto-fallback from Anthropic to DeepSeek Flash if ANTHROPIC_API_KEY missing or Anthropic cap reached
         if route.provider == "anthropic" and self.mock_caller is None:

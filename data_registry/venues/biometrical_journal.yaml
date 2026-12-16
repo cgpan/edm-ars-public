@@ -1,0 +1,36 @@
+# Venue profile: Biometrical Journal (IBS / Wiley)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: BIOMETRICAL_JOURNAL
+full_name: "Biometrical Journal"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: BIOMETRICAL_JOURNAL
+lsar_calibrated: false
+reporting_standard:
+  name: Boulesteix2013_Pawel2024_Neutral_ADEMP
+  version: "2024"
+  note: Boulesteix et al. (2013) strict neutral comparison criteria, Morris et al. (2019) ADEMP, and Pawel et al. (2024) Biometrical Journal QRP-avoidance simulation standards.
+structure:
+  - {section: Introduction, words: 1300}
+  - {section: Statistical Framework and Competing Estimators, words: 1500}
+  - {section: Preregistered Neutral ADEMP Simulation Protocol, words: 1900}
+  - {section: Neutral Comparison Simulation Results, words: 1900}
+  - {section: Real-Data Biometrical and Survey Illustration, words: 1200}
+  - {section: Discussion Neutrality Assessment and Limitations, words: 1100}
+length:
+  body_words_target: 8900
+  body_words_min: 6000
+  body_words_max: 11500
+  abstract_words_max: 250
+  source: "Biometrical Journal author guidelines and reproducible research policy"
+guidelines:
+  url: "https://onlinelibrary.wiley.com/journal/15214036"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7 / author-year"
+  review: "single-anonymized + reproducible code check"
+  notes: >-
+    Leading outlet for neutral comparison studies and simulation methodology
+    (Pawel et al., 2024). Enforces strict reproducibility, SHA-256 protocol
+    provenance, zero strawman baselines, explicit non-win boundaries, and paired
+    MCSE uncertainty reporting.

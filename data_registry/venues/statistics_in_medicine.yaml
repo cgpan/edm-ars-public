@@ -1,0 +1,36 @@
+# Venue profile: Statistics in Medicine (Wiley)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: STATISTICS_IN_MEDICINE
+full_name: "Statistics in Medicine"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: STATISTICS_IN_MEDICINE
+lsar_calibrated: false
+reporting_standard:
+  name: Morris2019_ADEMP
+  version: "2019"
+  note: Canonical Morris, White, and Crowther (2019) Statistics in Medicine ADEMP simulation planning, MCSE sizing, and reporting framework.
+structure:
+  - {section: Introduction and Motivating Application, words: 1300}
+  - {section: Notation Estimands and Competing Methods, words: 1500}
+  - {section: Simulation Study Design (ADEMP), words: 1900}
+  - {section: Simulation Study Results, words: 2000}
+  - {section: Empirical Data Illustration, words: 1200}
+  - {section: Discussion and Practical Recommendations, words: 1100}
+length:
+  body_words_target: 9000
+  body_words_min: 6500
+  body_words_max: 12000
+  abstract_words_max: 250
+  source: "Statistics in Medicine author instructions (abstract <= 250 words)"
+guidelines:
+  url: "https://onlinelibrary.wiley.com/journal/10970258"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7 / author-year"
+  review: "single-anonymized"
+  notes: >-
+    Home venue of Morris et al. (2019) ADEMP framework. Requires clear motivating
+    application, formal target estimands, derived replication count R from target
+    coverage MCSE, complete performance measure MCSEs, and honest empirical
+    data analysis.

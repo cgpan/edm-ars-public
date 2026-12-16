@@ -1,13 +1,14 @@
-"""Multi-source live literature scanner & local educational dataset cataloger.
+"""Multi-source live literature scanner & local cross-domain dataset cataloger.
 
 Extends ``src/research/scan.py`` (arXiv + OpenAlex) with:
 - Semantic Scholar Graph API (using ``SEMANTIC_SCHOLAR_API_KEY`` when set)
-- Crossref API (targeted methodological & educational statistics journals)
+- Crossref API (domain-aware quantitative methodology & domain statistics journals)
 - Concise arXiv multi-term queries (avoiding exact-phrase 0-hit failure modes)
 - Rich bibliographic metadata (authors, venue, DOI, arXiv ID, citation count)
   so every downstream NearestNeighbour and BibTeX entry is 100% grounded in
   live retrieved records (zero fabricated citations)
 - Local dataset discovery over ``data_registry/datasets/*.yaml`` and ``data/raw/``
+  across psychology, social science, biostatistics/trials, and education
   (strictly excluding sealed/heldout directories).
 
 Fully testable offline via injected ``Transport`` callables.
@@ -35,11 +36,75 @@ from src.research.scan import (
 )
 
 EXTENDED_METHODS_JOURNALS: tuple[str, ...] = METHODS_JOURNALS + (
-    "Journal of Educational Data Mining",
-    "AERA Open",
+    "Behavior Research Methods",
+    "Biometrical Journal",
+    "Statistics in Medicine",
     "Biometrics",
     "Journal of the American Statistical Association",
+    "Journal of Econometrics",
+    "Sociological Methods & Research",
+    "Journal of Educational Data Mining",
+    "AERA Open",
 )
+
+SUPPORTED_DOMAINS: tuple[str, ...] = (
+    "general",
+    "psychology",
+    "education",
+    "biostatistics",
+    "econometrics",
+    "social_science",
+)
+
+# Verified print/electronic ISSNs for flagship quantitative-methods journals by domain
+DOMAIN_METHODS_ISSNS: dict[str, tuple[str, ...]] = {
+    "general": (
+        "1082-989X",  # Psychological Methods
+        "0033-3123",  # Psychometrika
+        "1076-9986",  # JEBS
+        "0027-3171",  # Multivariate Behavioral Research
+        "1554-3528",  # Behavior Research Methods
+        "0323-3847",  # Biometrical Journal
+        "0277-6715",  # Statistics in Medicine
+        "0162-1459",  # JASA
+    ),
+    "psychology": (
+        "1082-989X",  # Psychological Methods
+        "1939-1463",  # Psychological Methods (online)
+        "0033-3123",  # Psychometrika
+        "0027-3171",  # Multivariate Behavioral Research
+        "1554-3528",  # Behavior Research Methods
+        "1070-5511",  # Structural Equation Modeling
+    ),
+    "education": (
+        "1076-9986",  # JEBS
+        "0033-3123",  # Psychometrika
+        "1082-989X",  # Psychological Methods
+        "0027-3171",  # Multivariate Behavioral Research
+        "2332-8584",  # AERA Open
+    ),
+    "biostatistics": (
+        "0323-3847",  # Biometrical Journal
+        "1521-4036",  # Biometrical Journal (online)
+        "0277-6715",  # Statistics in Medicine
+        "1097-0258",  # Statistics in Medicine (online)
+        "0006-341X",  # Biometrics
+        "1465-4644",  # Biostatistics
+    ),
+    "econometrics": (
+        "0304-4076",  # Journal of Econometrics
+        "0735-0015",  # Journal of Business & Economic Statistics
+        "0883-7252",  # Journal of Applied Econometrics
+        "0162-1459",  # JASA
+    ),
+    "social_science": (
+        "0049-1241",  # Sociological Methods & Research
+        "1082-989X",  # Psychological Methods
+        "1076-9986",  # JEBS
+        "0027-3171",  # Multivariate Behavioral Research
+        "0162-1459",  # JASA
+    ),
+}
 
 # Sealed paths that must NEVER be inspected or referenced by automated discovery
 _FORBIDDEN_PATH_TOKENS: tuple[str, ...] = (
@@ -154,12 +219,19 @@ def build_multi_source_plan(
     years: tuple[int, int] = (2020, 2026),
     per_query: int = 12,
     include_openalex: bool = False,
+    domain: str = "general",
+    filter_crossref_issns: bool = True,
 ) -> list[Query]:
     """Construct deterministic multi-source API queries from structured search phrases.
 
     ``queries_by_source`` accepts keys: ``arxiv`` (concise 2-4 word phrases),
     ``semantic_scholar``, ``crossref``, and optionally ``openalex``.
+    ``domain`` selects targeted quantitative-methods journal ISSN filters for Crossref.
     """
+    norm_domain = (domain or "general").strip().lower()
+    if norm_domain not in DOMAIN_METHODS_ISSNS:
+        norm_domain = "general"
+    domain_issns = DOMAIN_METHODS_ISSNS[norm_domain]
     plan: list[Query] = []
 
     for phrase in queries_by_source.get("semantic_scholar") or ():
@@ -204,18 +276,26 @@ def build_multi_source_plan(
             )
         )
 
-    for phrase in queries_by_source.get("crossref") or ():
+    for cr_idx, phrase in enumerate(queries_by_source.get("crossref") or ()):
         q = phrase.strip()
         if not q:
             continue
+        base_filter = f"from-pub-date:{years[0]}-01-01,type:journal-article"
+        if filter_crossref_issns and domain_issns and cr_idx == 0:
+            issn_clause = ",".join(f"issn:{issn}" for issn in domain_issns)
+            cr_filter = f"{base_filter},{issn_clause}"
+            purpose = f"Crossref {norm_domain} methods journals ISSN scan: {q}"
+        else:
+            cr_filter = base_filter
+            purpose = f"Crossref journal literature scan: {q}"
         plan.append(
             Query(
                 source="crossref",
-                purpose=f"Crossref journal literature scan: {q}",
+                purpose=purpose,
                 url="https://api.crossref.org/works",
                 params={
                     "query.bibliographic": q,
-                    "filter": f"from-pub-date:{years[0]}-01-01,type:journal-article",
+                    "filter": cr_filter,
                     "rows": min(per_query, 15),
                     "sort": "relevance",
                 },
@@ -431,7 +511,7 @@ def make_live_http_transport(
     *,
     timeout: float = 20.0,
     delay_sec: float = 1.05,
-    user_agent: str = "EDM-ARS-Phase2/1.0 (mailto:edmars-research@example.org)",
+    user_agent: str = "QMARS/8.0 (mailto:qmars-research@example.org)",
 ) -> Transport:
     """Create a polite live HTTP transport supporting Semantic Scholar API key & pacing."""
     s2_key = os.environ.get("SEMANTIC_SCHOLAR_API_KEY", "").strip()

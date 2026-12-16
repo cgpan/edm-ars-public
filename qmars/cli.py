@@ -1,0 +1,348 @@
+"""Unified CLI router for QMARS (`python -m qmars`).
+
+Subcommands:
+- Methodology primary track (default workflow):
+    python -m qmars discover --prompt "..." --work-dir ... [--venue ...] [--domain ...]
+    python -m qmars confirm  --work-dir ... --select 1 [--note "..."]
+    python -m qmars run      --work-dir ... [--stages freeze,execute,manuscript,audit] [--venue ...] [--certify-sonnet]
+    python -m qmars status   --work-dir ... [--json]
+- Empirical V7 12-state engine subcommand:
+    python -m qmars empirical [all src.main flags, e.g. --dry-run --research-spec ...]
+- Unseen dataset onboarding subcommand:
+    python -m qmars onboard   [all src.dataset_stage flags, e.g. --files ... --docs ...]
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Sequence
+
+from dotenv import load_dotenv
+
+from qmars import SYSTEM_FULL_NAME, SYSTEM_NAME, __version__
+from qmars.env import get_env, sync_legacy_env
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+load_dotenv(REPO_ROOT / ".env")
+
+from src.research.auto_gap_discovery import (  # noqa: E402
+    confirm_gap_candidates,
+    discover_methodological_gaps,
+)
+from src.research.live_scan import SUPPORTED_DOMAINS  # noqa: E402
+from src.research.llm_router import (  # noqa: E402
+    V8_DEFAULT_PROFILE_PATH,
+    Phase2BudgetTracker,
+    Phase2LLMRouter,
+)
+from src.research.phase2_orchestrator import (  # noqa: E402
+    CustomSimRunner,
+    load_session_state,
+    run_downstream_for_confirmed,
+)
+from src.research.scan import Transport  # noqa: E402
+
+
+def _build_router(
+    args: argparse.Namespace,
+    work_dir: Path,
+    injected_router: Phase2LLMRouter | None = None,
+) -> Phase2LLMRouter:
+    if injected_router is not None:
+        return injected_router
+    budget = Phase2BudgetTracker.load_or_create(
+        work_dir / "budget_ledger.json",
+        total_cap_usd=float(getattr(args, "total_cap", 5.00)),
+        anthropic_cap_usd=float(getattr(args, "anthropic_cap", 2.50)),
+        deepseek_cap_usd=float(getattr(args, "deepseek_cap", 2.50)),
+    )
+    return Phase2LLMRouter(
+        profile_path=Path(getattr(args, "profile", V8_DEFAULT_PROFILE_PATH)),
+        budget=budget,
+        deepseek_only=bool(getattr(args, "deepseek_only", False)),
+    )
+
+
+def _cmd_discover(
+    args: argparse.Namespace,
+    *,
+    router: Phase2LLMRouter | None = None,
+    transport: Transport | None = None,
+) -> int:
+    work_dir = Path(args.work_dir)
+    rt = _build_router(args, work_dir, router)
+    print(f"[{SYSTEM_NAME} Discover] Prompt: {args.prompt}")
+    print(
+        f"[{SYSTEM_NAME} Discover] Domain: {args.domain} | Venue: {args.venue or 'auto'} | "
+        f"Profile: {args.profile} | deepseek_only={args.deepseek_only}"
+    )
+    session = discover_methodological_gaps(
+        researcher_prompt=args.prompt,
+        work_dir=work_dir,
+        repo_root=REPO_ROOT,
+        router=rt,
+        transport=transport,
+        n_candidates=args.n_candidates,
+        years=(args.year_from, args.year_to),
+        per_query=args.per_query,
+        include_openalex=args.include_openalex,
+        domain=args.domain,
+        venue=args.venue,
+    )
+    print(
+        f"\n[Discovery Complete] Retrieved {session.n_papers_retrieved} unique papers | "
+        f"{len(session.local_datasets)} local datasets cataloged | "
+        f"spend=${session.budget_summary['total_spend_usd']:.4f} "
+        f"({session.budget_summary['by_provider_usd']})"
+    )
+    print("\nRanked Gap Candidates (ALL sign_off=PENDING -- awaiting your confirmation):")
+    for c in session.candidates:
+        print(
+            f"  [{c.candidate_id}] {c.short_title}\n"
+            f"      Type={c.gap_memo.gap_type} | Journal={c.target_journal} | "
+            f"Dataset={c.recommended_dataset} | Score={c.overall_score:.1f} "
+            f"(Nov={c.novelty_score:.1f}, Feas={c.feasibility_score:.1f}, Rig={c.rigor_score:.1f}) | "
+            f"Neighbours={len(c.gap_memo.nearest_neighbours)}"
+        )
+    print(f"\nReview full brief: {session.report_md_path}")
+    print(
+        f"Confirm with: python -m qmars confirm --work-dir {work_dir} --select 1 --note \"Approved\""
+    )
+    return 0
+
+
+def _cmd_confirm(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir)
+    res = confirm_gap_candidates(
+        work_dir=work_dir,
+        selected_ids=args.select,
+        sign_off_note=args.note,
+    )
+    print(f"[{SYSTEM_NAME} Confirmed] status={res['status']} | confirmed_ids={res['confirmed_candidate_ids']}")
+    for rec in res["approved"]:
+        print(
+            f"  - Candidate {rec['candidate_id']}: sign_off={rec['sign_off']} | "
+            f"gap_memo_sha256={rec['gap_memo_sha256'][:16]}... | dir={rec['candidate_dir']}"
+        )
+    print(f"\nNext: python -m qmars run --work-dir {work_dir}")
+    return 0
+
+
+def _cmd_run(
+    args: argparse.Namespace,
+    *,
+    router: Phase2LLMRouter | None = None,
+    custom_runner: CustomSimRunner | None = None,
+) -> int:
+    work_dir = Path(args.work_dir)
+    rt = _build_router(args, work_dir, router)
+    stages = [s.strip() for s in args.stages.split(",") if s.strip()]
+    res = run_downstream_for_confirmed(
+        work_dir=work_dir,
+        router=rt,
+        stages=stages,
+        candidate_ids=args.select or None,
+        custom_runner=custom_runner,
+        dry_run_reps=args.dry_run_reps,
+        compile_pdf=not args.no_pdf,
+        certify_sonnet=args.certify_sonnet,
+        venue=args.venue,
+    )
+    print(json.dumps(res, indent=2))
+    return 0
+
+
+def _cmd_status(args: argparse.Namespace) -> int:
+    work_dir = Path(args.work_dir)
+    state = load_session_state(work_dir)
+    budget_p = work_dir / "budget_ledger.json"
+    budget = json.loads(budget_p.read_text(encoding="utf-8")) if budget_p.is_file() else {}
+    if getattr(args, "json", False):
+        print(json.dumps({"work_dir": str(work_dir), "state": state, "budget": budget}, indent=2))
+        return 0
+    print(f"System     : {SYSTEM_NAME} ({__version__})")
+    print(f"Work Dir   : {work_dir}")
+    print(f"Status     : {state.get('status')}")
+    print(f"Domain     : {state.get('domain', 'general')}")
+    print(f"Venue      : {state.get('target_venue') or 'auto'}")
+    print(f"Prompt     : {state.get('researcher_prompt')}")
+    print(f"Confirmed  : {state.get('confirmed_candidate_ids')}")
+    print(
+        f"Total Cost : ${budget.get('total_spend_usd', 0.0):.4f} | "
+        f"By Provider: {budget.get('by_provider_usd', {})}"
+    )
+    for cid, st in sorted((state.get("candidate_stages") or {}).items()):
+        print(f"  Candidate {cid}: {st}")
+    return 0
+
+
+def _delegate_empirical(forwarded_argv: Sequence[str]) -> int:
+    """Delegate `python -m qmars empirical ...` directly to `src.main.main()`."""
+    from src import main as empirical_main
+
+    fwd = list(forwarded_argv)
+    cfg_env = get_env("QMARS_CONFIG")
+    if cfg_env and not any(a == "--config" or a.startswith("--config=") for a in fwd):
+        fwd = ["--config", cfg_env, *fwd]
+
+    old_argv = sys.argv
+    try:
+        sys.argv = ["python -m qmars empirical", *fwd]
+        return int(empirical_main.main())
+    finally:
+        sys.argv = old_argv
+
+
+def _delegate_onboard(forwarded_argv: Sequence[str]) -> int:
+    """Delegate `python -m qmars onboard ...` directly to `src.dataset_stage.main()`."""
+    from src import dataset_stage
+
+    fwd = list(forwarded_argv)
+    cfg_env = get_env("QMARS_CONFIG")
+    if (
+        cfg_env
+        and "--live" in fwd
+        and not any(a == "--config" or a.startswith("--config=") for a in fwd)
+    ):
+        fwd = ["--config", cfg_env, *fwd]
+    return int(dataset_stage.main(fwd))
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="python -m qmars",
+        description=f"{SYSTEM_NAME} ({__version__}) -- {SYSTEM_FULL_NAME}",
+    )
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"{SYSTEM_NAME} {__version__} ({SYSTEM_FULL_NAME})",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    # discover
+    p_disc = sub.add_parser(
+        "discover",
+        help="Phase A (methodology default): multi-source scan + local datasets -> ranked pending GapMemos",
+    )
+    p_disc.add_argument("--prompt", required=True, help="Free-text methodological research prompt")
+    p_disc.add_argument("--work-dir", required=True, help="Output directory for this discovery session")
+    p_disc.add_argument(
+        "--venue",
+        default=None,
+        help="Optional target venue profile (e.g. PSYCHOLOGICAL_METHODS, PSYCHOMETRIKA, JEBS, MBR, BRM, BIOMETRICAL_JOURNAL, STATISTICS_IN_MEDICINE)",
+    )
+    p_disc.add_argument(
+        "--domain",
+        default="general",
+        choices=list(SUPPORTED_DOMAINS),
+        help="Domain focus for Crossref methodological journal ISSNs & prompt framing (default: general)",
+    )
+    p_disc.add_argument("--n-candidates", type=int, default=3)
+    p_disc.add_argument("--year-from", type=int, default=2020)
+    p_disc.add_argument("--year-to", type=int, default=2026)
+    p_disc.add_argument("--per-query", type=int, default=12)
+    p_disc.add_argument("--include-openalex", action="store_true")
+    p_disc.add_argument("--profile", default=str(V8_DEFAULT_PROFILE_PATH))
+    p_disc.add_argument("--deepseek-only", action="store_true")
+    p_disc.add_argument("--total-cap", type=float, default=5.00)
+    p_disc.add_argument("--anthropic-cap", type=float, default=2.50)
+    p_disc.add_argument("--deepseek-cap", type=float, default=2.50)
+
+    # confirm
+    p_conf = sub.add_parser(
+        "confirm",
+        help="Mandatory human sign-off gate approving selected candidate gap(s)",
+    )
+    p_conf.add_argument("--work-dir", required=True)
+    p_conf.add_argument(
+        "--select",
+        type=int,
+        action="append",
+        required=True,
+        help="Candidate rank ID(s) to approve",
+    )
+    p_conf.add_argument(
+        "--note",
+        default="Approved by researcher via qmars confirm",
+        help="Human approval note recorded in provenance",
+    )
+
+    # run
+    p_run = sub.add_parser(
+        "run",
+        help="Phase B (methodology): run freeze/execute/manuscript/audit on human-confirmed gap(s)",
+    )
+    p_run.add_argument("--work-dir", required=True)
+    p_run.add_argument("--stages", default="freeze,execute,manuscript,audit")
+    p_run.add_argument("--select", type=int, action="append", help="Optional subset of confirmed candidate IDs")
+    p_run.add_argument("--venue", default=None, help="Optional target venue profile override")
+    p_run.add_argument("--dry-run-reps", type=int, default=None, help="Optional exploratory reduced replication count")
+    p_run.add_argument("--no-pdf", action="store_true")
+    p_run.add_argument(
+        "--certify-sonnet",
+        action="store_true",
+        help="Run optional final Claude Sonnet 5.5 native-PDF certification after DeepSeek CLEAN",
+    )
+    p_run.add_argument("--profile", default=str(V8_DEFAULT_PROFILE_PATH))
+    p_run.add_argument("--deepseek-only", action="store_true")
+    p_run.add_argument("--total-cap", type=float, default=5.00)
+    p_run.add_argument("--anthropic-cap", type=float, default=2.50)
+    p_run.add_argument("--deepseek-cap", type=float, default=2.50)
+
+    # status
+    p_st = sub.add_parser(
+        "status",
+        help="Inspect session state, confirmed gaps, SHA-256 digests, and USD spend",
+    )
+    p_st.add_argument("--work-dir", required=True)
+    p_st.add_argument("--json", action="store_true", help="Emit status as JSON")
+
+    # empirical (documented in --help; raw args intercepted before parse_args)
+    sub.add_parser(
+        "empirical",
+        help="Run V7 12-state empirical study pipeline (delegates all flags to src.main)",
+    )
+
+    # onboard (documented in --help; raw args intercepted before parse_args)
+    sub.add_parser(
+        "onboard",
+        help="Onboard unseen dataset + technical documentation (delegates all flags to src.dataset_stage)",
+    )
+
+    return parser
+
+
+def main(
+    argv: Sequence[str] | None = None,
+    *,
+    router: Phase2LLMRouter | None = None,
+    transport: Transport | None = None,
+    custom_runner: CustomSimRunner | None = None,
+) -> int:
+    """Primary QMARS CLI dispatcher."""
+    sync_legacy_env()
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+
+    if raw_argv and raw_argv[0] == "empirical":
+        return _delegate_empirical(raw_argv[1:])
+    if raw_argv and raw_argv[0] == "onboard":
+        return _delegate_onboard(raw_argv[1:])
+
+    parser = build_parser()
+    args = parser.parse_args(raw_argv)
+
+    if args.command == "discover":
+        return _cmd_discover(args, router=router, transport=transport)
+    if args.command == "confirm":
+        return _cmd_confirm(args)
+    if args.command == "run":
+        return _cmd_run(args, router=router, custom_runner=custom_runner)
+    if args.command == "status":
+        return _cmd_status(args)
+    raise ValueError(f"Unhandled subcommand: {args.command!r}")

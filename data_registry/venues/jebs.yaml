@@ -1,0 +1,35 @@
+# Venue profile: Journal of Educational and Behavioral Statistics (AERA / ASA / SAGE)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: JEBS
+full_name: "Journal of Educational and Behavioral Statistics"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: JEBS
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant_ADEMP
+  version: "2019"
+  note: APA 7 reporting combined with Morris et al. (2019) ADEMP and Boulesteix et al. (2013) neutral comparison standards for hierarchical, causal, and survey methods.
+structure:
+  - {section: Introduction and Motivating Problem, words: 1400}
+  - {section: Statistical Model Estimands and Assumptions, words: 1500}
+  - {section: Preregistered ADEMP Simulation Design, words: 1800}
+  - {section: Simulation Results, words: 1900}
+  - {section: Empirical Illustration on Complex Behavioral Data, words: 1300}
+  - {section: Discussion and Practical Guidance, words: 1100}
+length:
+  body_words_target: 9000
+  body_words_min: 6500
+  body_words_max: 12000
+  abstract_words_max: 200
+  source: "AERA/ASA JEBS author guidelines (APA style; abstract <= 200 words)"
+guidelines:
+  url: "https://journals.sagepub.com/description/JEB"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7"
+  review: "double-anonymized"
+  notes: >-
+    Co-sponsored by AERA and ASA. Focuses on statistical methodology motivated
+    by educational and behavioral science problems, including multilevel causal
+    inference, complex survey replication weights, psychometrics, and missing data.

@@ -39,6 +39,7 @@ import numpy as np
 
 from src.claim_ledger import compile_claim_ledger, format_claim_ledger_overview
 from src.numbers import inventory
+from src.venues import load_venue
 from src.research.gap_discovery import GapMemo
 from src.research.llm_router import Phase2LLMRouter, StageRoute
 from src.research.protocol import (
@@ -857,12 +858,15 @@ def draft_and_compile_candidate_manuscript(
     router: Phase2LLMRouter,
     compile_pdf: bool = True,
     max_workers: int = 3,
+    venue: str | None = None,
 ) -> dict[str, Any]:
     """Draft APA 7 manuscript with 100% locked \\val{} macros, cross-family MicroFalsifier & pdflatex."""
     cdir = Path(candidate_dir)
     frozen_rec = json.loads((cdir / "frozen_protocol.json").read_text(encoding="utf-8"))
     proto_sha = str(frozen_rec["protocol_sha256"])
     protocol_dict = frozen_rec["protocol"]
+    venue_key = venue or (protocol_dict.get("extra") or {}).get("target_venue") or None
+    venue_profile = load_venue(venue_key, REPO_ROOT / "data_registry" / "venues") if venue_key else None
     results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
     dr_obj = json.loads((cdir / "data_report.json").read_text(encoding="utf-8"))
     ledger = json.loads((cdir / "claim_ledger.json").read_text(encoding="utf-8"))
@@ -1116,6 +1120,7 @@ def draft_and_compile_candidate_manuscript(
         "paper_tex": str(tex_path),
         "pdf_compiled": pdf_compiled,
         "paper_pdf": str(pdf_path) if pdf_compiled else None,
+        "venue": venue_profile.name if venue_profile is not None else None,
         "micro_falsifier_errors": sum(r["n_errors"] for r in mf_reports),
         "unresolved_val_keys": unresolved_val_keys,
     }
@@ -1217,10 +1222,16 @@ def run_downstream_for_confirmed(
     dry_run_reps: int | None = None,
     compile_pdf: bool = True,
     certify_sonnet: bool = False,
+    venue: str | None = None,
 ) -> dict[str, Any]:
     """Execute downstream Phase 2 stages for every human-confirmed candidate."""
     out = Path(work_dir)
     state = load_session_state(out)
+    eff_venue = venue or state.get("target_venue") or None
+    if eff_venue:
+        vp = load_venue(eff_venue, REPO_ROOT / "data_registry" / "venues")
+        eff_venue = vp.name
+        state["target_venue"] = eff_venue
     confirmed = [int(x) for x in (state.get("confirmed_candidate_ids") or [])]
     if not confirmed:
         raise HumanSignOffRequiredError(
@@ -1281,6 +1292,7 @@ def run_downstream_for_confirmed(
                 candidate_dir=cdir,
                 router=router,
                 compile_pdf=compile_pdf,
+                venue=eff_venue,
             )
             c_stages["manuscript"] = bool(ms["pdf_compiled"])
             c_out["manuscript"] = ms

@@ -1,0 +1,36 @@
+# Venue profile: Multivariate Behavioral Research (SME / Taylor & Francis)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: MBR
+full_name: "Multivariate Behavioral Research"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: MBR
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant_Siepe2024_ADEMP
+  version: "2024"
+  note: APA 7 JARS-Quant and Siepe et al. (2024) / Morris et al. (2019) ADEMP standards for multivariate, longitudinal, and SEM methodology.
+structure:
+  - {section: Introduction, words: 1400}
+  - {section: Multivariate Model Formulation and Estimands, words: 1500}
+  - {section: Preregistered ADEMP Simulation Study, words: 1800}
+  - {section: Monte Carlo Results, words: 1900}
+  - {section: Empirical Application, words: 1200}
+  - {section: Discussion Recommendations and Limitations, words: 1200}
+length:
+  body_words_target: 9000
+  body_words_min: 6500
+  body_words_max: 12000
+  abstract_words_max: 250
+  source: "Society of Multivariate Experimental Psychology MBR author instructions"
+guidelines:
+  url: "https://www.tandfonline.com/journals/hmbr20"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7"
+  review: "double-anonymized"
+  notes: >-
+    Official journal of the Society of Multivariate Experimental Psychology.
+    Publishes substantive methodological advances in longitudinal panel models,
+    dynamic EMA, structural equation modeling, causal mediation, and neutral
+    simulation comparisons with APA 7 formatting.

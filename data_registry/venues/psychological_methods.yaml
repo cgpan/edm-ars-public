@@ -1,0 +1,37 @@
+# Venue profile: Psychological Methods (APA)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: PSYCHOLOGICAL_METHODS
+full_name: "Psychological Methods"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: PSYCHOLOGICAL_METHODS
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant_Siepe2024_ADEMP
+  version: "2024"
+  note: APA 7 JARS-Quant combined with Siepe et al. (2024) Psychological Methods simulation preregistration and reporting template and Morris et al. (2019) ADEMP MCSE reporting.
+structure:
+  - {section: Introduction, words: 1400}
+  - {section: Theoretical Framework and Estimands, words: 1300}
+  - {section: Preregistered ADEMP Simulation Design, words: 1900}
+  - {section: Monte Carlo Simulation Results, words: 2000}
+  - {section: Empirical Illustration, words: 1200}
+  - {section: Discussion and Practical Recommendations, words: 1200}
+length:
+  body_words_target: 9000
+  body_words_min: 7000
+  body_words_max: 12000
+  abstract_words_max: 250
+  source: "APA Psychological Methods author instructions (abstract <= 250 words; typical methodological articles 8,000-10,000 words)"
+guidelines:
+  url: "https://www.apa.org/pubs/journals/met"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7"
+  review: "masked optional"
+  notes: >-
+    Flagship APA quantitative methodology journal. Requires APA 7 formatting,
+    abstract up to 250 words, formal estimand definition, preregistered or
+    transparently documented simulation design (Siepe et al., 2024; Morris et al.,
+    2019), Monte Carlo standard errors, and an illustrative empirical application
+    with actionable practitioner guidance.

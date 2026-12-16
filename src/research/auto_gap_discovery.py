@@ -37,6 +37,7 @@ from src.research.gap_discovery import (
     render_memo,
 )
 from src.research.live_scan import (
+    SUPPORTED_DOMAINS,
     EnrichedRecord,
     LocalDatasetEntry,
     MultiSourceScanResult,
@@ -48,8 +49,37 @@ from src.research.live_scan import (
 from src.research.llm_router import Phase2LLMRouter
 from src.research.scan import Transport
 from src.research.v7_bridge import gap_memo_digest, gap_memo_from_dict
+from src.venues import load_venue
 
-SCHEMA_VERSION = "v7-phase2-auto-gap/1"
+SCHEMA_VERSION = "v8-qmars-auto-gap/1"
+
+DOMAIN_FRAMING: dict[str, str] = {
+    "general": (
+        "general quantitative methodology across psychology, biostatistics, behavioral statistics, "
+        "econometrics, and social science (targeting Psychological Methods, Psychometrika, JEBS, "
+        "Multivariate Behavioral Research, Behavior Research Methods, Biometrical Journal, and Statistics in Medicine)"
+    ),
+    "psychology": (
+        "quantitative psychology, psychometrics, and behavioral research methods "
+        "(targeting Psychological Methods, Psychometrika, Multivariate Behavioral Research, and Behavior Research Methods)"
+    ),
+    "education": (
+        "educational and behavioral statistics, large-scale psychometric assessment, and multilevel causal inference "
+        "(targeting Journal of Educational and Behavioral Statistics, Psychometrika, and Psychological Methods)"
+    ),
+    "biostatistics": (
+        "biostatistics, clinical/epidemiological trial & observational methodology, and neutral simulation benchmarks "
+        "(targeting Biometrical Journal, Statistics in Medicine, and Biometrics)"
+    ),
+    "econometrics": (
+        "econometrics, causal panel/survey methodology, and distribution-free inference "
+        "(targeting Journal of Econometrics, JBES, JASA, and JEBS)"
+    ),
+    "social_science": (
+        "quantitative social science, cross-national complex survey methodology, and longitudinal panel inference "
+        "(targeting Sociological Methods & Research, Psychological Methods, JEBS, and JASA)"
+    ),
+}
 
 _STOP_WORDS = frozenset(
     "a an the and or of for in on with to from by using via under over into about "
@@ -141,21 +171,27 @@ def _deterministic_fallback_queries(prompt: str) -> dict[str, list[str]]:
 def plan_queries_from_prompt(
     researcher_prompt: str,
     router: Phase2LLMRouter,
+    *,
+    domain: str = "general",
 ) -> dict[str, Any]:
     """Decompose a researcher's prompt into targeted multi-source literature queries."""
+    norm_domain = (domain or "general").strip().lower()
+    if norm_domain not in DOMAIN_FRAMING:
+        norm_domain = "general"
+    domain_desc = DOMAIN_FRAMING[norm_domain]
     sys_p = (
         "You are a quantitative methodology research librarian planning a multi-source "
         "academic literature scan (Semantic Scholar, arXiv stat.ME/stat.ML/stat.AP/econ.EM, "
-        "and Crossref methodological journals).\n"
+        f"and Crossref methodological journals) focused on {domain_desc}.\n"
         "Return ONLY valid JSON with keys:\n"
         '{"topic_summary": "...", '
         '"semantic_scholar": ["3-4 concise academic queries (4-7 words each)"], '
         '"arxiv": ["2-3 short 2-3 word technical keyword phrases (no quotes/boolean)"], '
         '"crossref": ["2-3 journal-oriented methodological queries"], '
-        '"desired_dataset_capabilities": ["e.g. multilevel, longitudinal, plausible_values, rct, survey_weights_brr"], '
+        '"desired_dataset_capabilities": ["e.g. multilevel, longitudinal, plausible_values, rct, survey_weights, ema, multi_country"], '
         '"preferred_gap_types": ["neutral_comparison", "setting_transfer", "assumption_relaxation"]}'
     )
-    usr_p = f"RESEARCHER PROMPT:\n{researcher_prompt.strip()}\n"
+    usr_p = f"DOMAIN: {norm_domain}\nRESEARCHER PROMPT:\n{researcher_prompt.strip()}\n"
     try:
         parsed, _res = router.call_json("query_planner", sys_p, usr_p)
         s2 = [str(x).strip() for x in (parsed.get("semantic_scholar") or []) if str(x).strip()][:4]
@@ -215,6 +251,10 @@ def _ground_candidate_from_llm(
     candidate_id: int,
     paper_index: Mapping[str, EnrichedRecord],
     default_papers: Sequence[EnrichedRecord],
+    *,
+    default_journal: str = "Psychological Methods",
+    domain: str = "general",
+    target_venue: str | None = None,
 ) -> GapCandidate:
     """Validate and ground a synthesized gap candidate strictly against retrieved papers."""
     gap_type = str(raw.get("gap_type") or "neutral_comparison").strip()
@@ -249,7 +289,7 @@ def _ground_candidate_from_llm(
         if not leaves_open:
             leaves_open = (
                 "Does not evaluate finite-sample frequentist operating characteristics or "
-                "neutral comparison under realistic educational data complexities."
+                "neutral comparison under realistic complex survey, multilevel, or longitudinal data regimes."
             )
         grounded_nns.append(
             NearestNeighbour(
@@ -304,7 +344,7 @@ def _ground_candidate_from_llm(
     short_title = str(raw.get("short_title") or f"Candidate Methodological Study {candidate_id}").strip()
     slug = _slugify(str(raw.get("slug") or short_title), fallback=f"candidate_{candidate_id}")
     target_journal = str(
-        raw.get("target_journal") or "Journal of Educational and Behavioral Statistics"
+        raw.get("target_journal") or default_journal
     ).strip()
     rec_ds = str(raw.get("recommended_dataset") or "hsls09_public").strip()
     est_cpu = int(raw.get("estimated_cpu_minutes") or 10)
@@ -360,6 +400,8 @@ def _ground_candidate_from_llm(
             "slug": slug,
             "short_title": short_title,
             "target_journal": target_journal,
+            "target_venue": target_venue or "",
+            "domain": domain,
             "recommended_dataset": rec_ds,
             "estimated_cpu_minutes": est_cpu,
             "proposed_arms": list(raw.get("proposed_arms") or []),
@@ -506,11 +548,14 @@ def render_candidates_report_md(
     scan_res: MultiSourceScanResult,
     candidates: Sequence[GapCandidate],
     budget_summary: Mapping[str, Any],
+    domain: str = "general",
+    target_venue: str | None = None,
 ) -> str:
     lines: list[str] = [
-        "# Phase 2 Automated Gap Discovery Report (Awaiting Human Confirmation)",
+        "# QMARS Automated Methodological Gap Discovery Report (Awaiting Human Confirmation)",
         "",
         f"- **Researcher Prompt:** {researcher_prompt}",
+        f"- **Domain:** `{domain}`" + (f" | **Target Venue Profile:** `{target_venue}`" if target_venue else ""),
         f"- **Retrieved Verified Papers:** {len(scan_res.records)} unique papers "
         f"({len(scan_res.queries)} queries, {scan_res.n_duplicates} duplicates merged, "
         f"{len(scan_res.failures)} source warnings)",
@@ -572,8 +617,8 @@ def render_candidates_report_md(
         "## Next Step: Confirm Gap(s) to Unlock Downstream Pipeline",
         "",
         "```bash",
-        f".venv/bin/python scripts/v7_phase2_orchestrate.py confirm --work-dir {work_dir} --select 1 --note \"Approved candidate 1\"",
-        f".venv/bin/python scripts/v7_phase2_orchestrate.py run --work-dir {work_dir}",
+        f".venv/bin/python -m qmars confirm --work-dir {work_dir} --select 1 --note \"Approved candidate 1\"",
+        f".venv/bin/python -m qmars run --work-dir {work_dir}",
         "```",
         "",
     ]
@@ -591,19 +636,35 @@ def discover_methodological_gaps(
     years: tuple[int, int] = (2020, 2026),
     per_query: int = 12,
     include_openalex: bool = False,
+    domain: str = "general",
+    venue: str | None = None,
 ) -> GapDiscoverySession:
     """Phase A: Prompt -> Multi-source live scan -> Dataset catalog -> Ranked pending GapMemos."""
     prompt = (researcher_prompt or "").strip()
     if not prompt:
         raise ValueError("researcher_prompt cannot be empty.")
 
+    norm_domain = (domain or "general").strip().lower()
+    if norm_domain not in SUPPORTED_DOMAINS:
+        raise ValueError(f"Unsupported domain {domain!r}. Must be one of {list(SUPPORTED_DOMAINS)}.")
+
+    venue_profile = None
+    venue_key: str | None = None
+    if venue:
+        venue_profile = load_venue(venue, Path(repo_root) / "data_registry" / "venues")
+        venue_key = venue_profile.name
+
     out = Path(work_dir)
     out.mkdir(parents=True, exist_ok=True)
 
     # 1. Plan structured multi-source queries
-    qplan_summary = plan_queries_from_prompt(prompt, router)
+    qplan_summary = plan_queries_from_prompt(prompt, router, domain=norm_domain)
     queries = build_multi_source_plan(
-        qplan_summary, years=years, per_query=per_query, include_openalex=include_openalex
+        qplan_summary,
+        years=years,
+        per_query=per_query,
+        include_openalex=include_openalex,
+        domain=norm_domain,
     )
 
     # 2. Collect live/injected literature records + local datasets
@@ -632,20 +693,30 @@ def discover_methodological_gaps(
     ds_digest = [d.to_dict() for d in local_datasets]
 
     # 4. Synthesize K distinct, publication-grade GapCandidates strictly grounded in P1..PN
+    domain_desc = DOMAIN_FRAMING[norm_domain]
+    venue_hint = (
+        f"Target journal venue: {venue_profile.full_name} (`{venue_profile.name}`)."
+        if venue_profile is not None
+        else "Select the best-fitting quantitative-methods journal (e.g., Psychological Methods, Psychometrika, JEBS, Multivariate Behavioral Research, Behavior Research Methods, Biometrical Journal, Statistics in Medicine)."
+    )
     sys_synth = (
         "You are a senior quantitative methodologist (editorial board of Psychological Methods, "
-        "JEBS, Psychometrika, JEDM) detecting concrete, unresolved methodological research gaps "
-        "from a live literature scan and local educational dataset catalog.\n\n"
+        "Psychometrika, JEBS, Multivariate Behavioral Research, Behavior Research Methods, Biometrical Journal, "
+        f"and Statistics in Medicine) detecting concrete, unresolved methodological research gaps in {domain_desc} "
+        "from a live literature scan and local cross-domain dataset catalog.\n\n"
         "STRICT RULES:\n"
         "1. Propose EXACTLY " + str(n_candidates) + " DISTINCT, publication-grade methodological study candidates "
-        "directly addressing the researcher's prompt (prefer 'neutral_comparison', 'setting_transfer', "
-        "or 'assumption_relaxation').\n"
+        "directly addressing the researcher's prompt across any valid gap family ('neutral_comparison', "
+        "'assumption_relaxation', 'setting_transfer', 'new_estimand', 'computational_improvement', or 'software_tutorial'). "
+        + venue_hint + "\n"
         "2. ZERO hallucinated citations: every nearest_neighbour MUST reference a real paper_id "
         "(e.g. 'P1', 'P4') from the RETRIEVED PAPERS list below (include 3-5 neighbours per candidate) "
         "and state specifically what that paper leaves open.\n"
         "3. NO strawman arms and NO forced universal winner: every candidate MUST include concrete "
         "kill_criteria and when_the_new_method_should_not_win (conditions where a simpler baseline wins).\n"
-        "4. Match each candidate to an actual dataset_id from the LOCAL DATASETS catalog.\n"
+        "4. Match each candidate to an actual dataset_id from the LOCAL DATASETS catalog (choosing non-education "
+        "panels such as ESS_Round_6_2012 or Leiden_COVID19_EMA when psychology/social-science/survey domain fit is strongest, "
+        "or RCT/longitudinal/assessment datasets such as Project_STAR, TIMSS_2023, PISA_2022, ECLS_K_1998_99, els_2002, hsls09_public).\n"
         "5. Return ONLY valid JSON:\n"
         '{"candidates": [{"short_title": "...", "slug": "snake_case_slug", "gap_type": "neutral_comparison", '
         '"target_journal": "...", "recommended_dataset": "dataset_id", "estimated_cpu_minutes": 8, '
@@ -658,7 +729,9 @@ def discover_methodological_gaps(
         '"when_the_new_method_should_not_win": ["..."]}]}'
     )
     usr_synth = (
-        f"RESEARCHER PROMPT:\n{prompt}\n\n"
+        f"DOMAIN: {norm_domain}\n"
+        + (f"TARGET VENUE: {venue_profile.full_name} ({venue_profile.name})\n" if venue_profile else "")
+        + f"RESEARCHER PROMPT:\n{prompt}\n\n"
         f"RETRIEVED VERIFIED PAPERS ({len(lit_digest)} papers):\n{json.dumps(lit_digest, indent=2)}\n\n"
         f"AVAILABLE LOCAL DATASETS ({len(ds_digest)} datasets):\n{json.dumps(ds_digest, indent=2)}\n"
     )
@@ -667,8 +740,17 @@ def discover_methodological_gaps(
     if not raw_cands:
         raise RuntimeError("Gap synthesizer returned zero candidates.")
 
+    default_j = venue_profile.full_name if venue_profile is not None else "Psychological Methods"
     grounded: list[GapCandidate] = [
-        _ground_candidate_from_llm(rc, idx, paper_index, top_papers)
+        _ground_candidate_from_llm(
+            rc,
+            idx,
+            paper_index,
+            top_papers,
+            default_journal=default_j,
+            domain=norm_domain,
+            target_venue=venue_key,
+        )
         for idx, rc in enumerate(raw_cands[:n_candidates], 1)
     ]
 
@@ -721,6 +803,8 @@ def discover_methodological_gaps(
         scan_res=scan_res,
         candidates=ranked_candidates,
         budget_summary=budget_sum,
+        domain=norm_domain,
+        target_venue=venue_key,
     )
     report_md_path = out / "gap_candidates.md"
     report_md_path.write_text(report_md, encoding="utf-8")
@@ -730,6 +814,8 @@ def discover_methodological_gaps(
         "status": "awaiting_human_confirmation",
         "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "researcher_prompt": prompt,
+        "domain": norm_domain,
+        "target_venue": venue_key,
         "n_candidates": len(ranked_candidates),
         "candidate_dirs": {
             str(c.candidate_id): str(cands_dir / f"candidate_{c.candidate_id:02d}_{c.slug}")

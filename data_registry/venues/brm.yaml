@@ -1,0 +1,35 @@
+# Venue profile: Behavior Research Methods (Psychonomic Society / Springer)
+# Quantitative methodology journal profile for QMARS v8.0.0.
+name: BRM
+full_name: "Behavior Research Methods"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: BRM
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant_ADEMP_Software
+  version: "2024"
+  note: APA 7 formatting with Morris et al. (2019) ADEMP simulation benchmarks, computational runtime evaluation, and open reproducible code provenance.
+structure:
+  - {section: Introduction, words: 1300}
+  - {section: Methodological Framework and Algorithmic Implementation, words: 1600}
+  - {section: Preregistered ADEMP Simulation and Computational Benchmark, words: 1800}
+  - {section: Simulation and Runtime Results, words: 1800}
+  - {section: Empirical Illustration and Software Workflow, words: 1300}
+  - {section: Discussion and Practitioner Guidelines, words: 1000}
+length:
+  body_words_target: 8800
+  body_words_min: 6000
+  body_words_max: 11500
+  abstract_words_max: 250
+  source: "Psychonomic Society Behavior Research Methods submission guidelines"
+guidelines:
+  url: "https://link.springer.com/journal/13428"
+  retrieved_at: "2026-12-16"
+  verified: true
+  reference_style: "APA 7"
+  review: "single-anonymized or open"
+  notes: >-
+    Psychonomic Society journal emphasizing statistical algorithms, computational
+    methods, uncertainty quantification, simulation benchmarks, reproducible
+    open-source implementations, and step-by-step empirical workflows.
