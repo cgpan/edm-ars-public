@@ -37,15 +37,29 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from src.claim_ledger import compile_claim_ledger, format_claim_ledger_overview
+from src.claim_ledger import (
+    compile_claim_ledger,
+    format_claim_ledger_overview,
+    format_section_prohibitions_reminder,
+)
+from src.display_subgraph import (
+    format_display_schemas_for_prompt,
+    load_display_schemas,
+)
+from src.latex_repair import escape_specials
 from src.numbers import inventory
 from src.research.empirical_illustration import run_empirical_illustration
+from src.research.methodology_display_first import (
+    run_methodology_display_first,
+    run_methodology_step_d3_and_release,
+    write_verified_literature_context,
+)
 from src.research.reference_packages import format_reference_packages_prompt_block
 from src.research.sanity_oracle import (
     evaluate_sanity_on_results,
     run_sanity_oracle_subprocess,
 )
-from src.venues import load_venue
+from src.venues import VenueProfile, load_venue, structure_block
 from src.research.gap_discovery import GapMemo
 from src.research.llm_router import Phase2LLMRouter, StageRoute
 from src.research.protocol import (
@@ -274,6 +288,7 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
     ]
     int_suffixes = (
         "replications_executed",
+        "target_replications",
         "replications",
         "n_dgps",
         "n_methods",
@@ -605,6 +620,8 @@ def execute_frozen_candidate(
     run_empirical: bool = True,
     empirical_data_path: str | Path | None = None,
     enforce_sanity: bool = True,
+    compile_display_preview: bool = True,
+    vision_audit: bool = True,
 ) -> dict[str, Any]:
     """Stage 2-4: Verify SHA-256 freeze -> Sanity Oracle + CPU Simulation -> Sandboxed Empirical Illustration -> Displays."""
     cdir = Path(candidate_dir)
@@ -874,7 +891,10 @@ def execute_frozen_candidate(
             if empirical_data_path is not None:
                 raise
 
-    # Persist standardized V7/V8 artifacts + numbers.tex + Claim Ledger
+    # Ensure target_replications is always recorded in results.json & numbers.tex for deviation cards
+    results_obj["target_replications"] = int(protocol.replications)
+
+    # Persist standardized V7/V8 artifacts + numbers.tex
     (cdir / "research_spec.json").write_text(json.dumps(spec_obj, indent=2) + "\n", encoding="utf-8")
     (cdir / "data_report.json").write_text(json.dumps(dr_obj, indent=2) + "\n", encoding="utf-8")
     (cdir / "results.json").write_text(json.dumps(results_obj, indent=2) + "\n", encoding="utf-8")
@@ -883,11 +903,23 @@ def execute_frozen_candidate(
     numbers_tex_str, rendered_map = _format_numbers_tex(entries)
     (cdir / "numbers.tex").write_text(numbers_tex_str, encoding="utf-8")
 
+    # Stage 5: Pre-Write Display-First standalone preview compile + multimodal vision audit
+    display_schemas = run_methodology_display_first(
+        cdir,
+        router=router,
+        compile_preview=compile_display_preview,
+        vision_audit=vision_audit,
+    )
+
     bib_keys = build_verified_references_bib(cdir)
+    write_verified_literature_context(cdir)
+
+    # Stage 6: Compile Deterministic Claim Ledger (including 5 mandatory CLM_METH_* cards)
     ledger = compile_claim_ledger(
         research_spec=spec_obj,
         data_report=dr_obj,
         results_object=results_obj,
+        display_schemas=display_schemas,
         entries=entries,
         output_dir=str(cdir),
     )
@@ -903,11 +935,14 @@ def execute_frozen_candidate(
     return {
         "protocol_sha256": proto_sha,
         "replications_executed": contract.replications_executed,
+        "target_replications": int(protocol.replications),
         "exploratory_deviation": contract.exploratory_deviation,
         "n_cells": len(contract.cells),
         "sanity_oracle_passed": bool(sanity_report_dict.get("passed", True)),
         "empirical_illustrated": empirical_summary is not None,
         "empirical_dataset_id": empirical_summary.get("dataset_id") if empirical_summary else None,
+        "display_preview_compiled": bool((display_schemas.get("summary") or {}).get("preview_compiled")),
+        "all_tables_fit": bool((display_schemas.get("summary") or {}).get("all_tables_fit", True)),
         "numbers_tex_keys": len(entries),
         "tables": [str(t) for t in tables],
         "figures": [str(f) for f in figures],
@@ -927,6 +962,68 @@ def _sanitize_val_keys(tex: str, valid_keys: set[str]) -> tuple[str, list[str]]:
     return tex, sorted(set(bad))
 
 
+def _resolve_venue_section_headings(profile: VenueProfile | None) -> dict[str, str]:
+    """Map a VenueProfile's section plan onto QMARS's 5 methodological body slots."""
+    defaults = {
+        "introduction": "Introduction",
+        "methods": "Preregistered ADEMP Simulation Design",
+        "results": "Monte Carlo Simulation Results",
+        "empirical": "Empirical Illustration",
+        "discussion": "Discussion, Practical Guidance, and Limitations",
+    }
+    if profile is None or not profile.structure:
+        return defaults
+    names = profile.section_names()
+    out = dict(defaults)
+    for n in names:
+        low = n.lower()
+        if "intro" in low:
+            out["introduction"] = n
+        elif any(k in low for k in ("ademp", "simulation design", "simulation study design", "simulation protocol")):
+            out["methods"] = n
+        elif "result" in low and "empirical" not in low:
+            out["results"] = n
+        elif any(k in low for k in ("empirical", "real-data", "application", "illustration")):
+            out["empirical"] = n
+        elif any(k in low for k in ("discussion", "concluding", "recommendation")):
+            out["discussion"] = n
+    return out
+
+
+def compile_candidate_latex_pdf(candidate_dir: Path) -> dict[str, Any]:
+    """Compile `paper.tex` -> `paper.pdf` via `pdflatex + bibtex` and check log cleanliness."""
+    pdf_path = candidate_dir / "paper.pdf"
+    log_path = candidate_dir / "paper.log"
+    pdflatex = shutil.which("pdflatex") or "/Library/TeX/texbin/pdflatex"
+    bibtex = shutil.which("bibtex") or "/Library/TeX/texbin/bibtex"
+    if not os.path.isfile(pdflatex):
+        return {"clean": False, "compiled": False, "why": "pdflatex_not_found"}
+
+    for cmd in (
+        [pdflatex, "-interaction=nonstopmode", "paper.tex"],
+        [bibtex, "paper"],
+        [pdflatex, "-interaction=nonstopmode", "paper.tex"],
+        [pdflatex, "-interaction=nonstopmode", "paper.tex"],
+    ):
+        subprocess.run(
+            cmd,
+            cwd=str(candidate_dir),
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=90,
+            check=False,
+        )
+    compiled = pdf_path.is_file() and pdf_path.stat().st_size > 5_000
+    log_txt = log_path.read_text(encoding="utf-8", errors="replace") if log_path.is_file() else ""
+    fatal_errors = re.findall(r"^!\s+.+$", log_txt, flags=re.MULTILINE)
+    return {
+        "clean": bool(compiled and not fatal_errors),
+        "compiled": compiled,
+        "n_fatal_errors": len(fatal_errors),
+    }
+
+
 def draft_and_compile_candidate_manuscript(
     *,
     candidate_dir: str | Path,
@@ -934,16 +1031,30 @@ def draft_and_compile_candidate_manuscript(
     compile_pdf: bool = True,
     max_workers: int = 3,
     venue: str | None = None,
+    enable_step_d3: bool = True,
+    d3_max_passes: int = 3,
+    run_citation_check: bool = True,
 ) -> dict[str, Any]:
-    """Draft APA 7 manuscript with 100% locked \\val{} macros, cross-family MicroFalsifier & pdflatex."""
+    """Draft venue-structured manuscript with locked \\val{} macros, MicroFalsifier, Step (d3) & release gate."""
     cdir = Path(candidate_dir)
     frozen_rec = json.loads((cdir / "frozen_protocol.json").read_text(encoding="utf-8"))
     proto_sha = str(frozen_rec["protocol_sha256"])
     protocol_dict = frozen_rec["protocol"]
-    venue_key = venue or (protocol_dict.get("extra") or {}).get("target_venue") or None
-    venue_profile = load_venue(venue_key, REPO_ROOT / "data_registry" / "venues") if venue_key else None
+    venue_key = venue or (protocol_dict.get("extra") or {}).get("target_venue") or "PSYCHOLOGICAL_METHODS"
+    try:
+        venue_profile = load_venue(venue_key, REPO_ROOT / "data_registry" / "venues")
+    except Exception:  # noqa: BLE001
+        venue_profile = None
+
     results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
     dr_obj = json.loads((cdir / "data_report.json").read_text(encoding="utf-8"))
+
+    display_schemas = load_display_schemas(str(cdir))
+    if display_schemas is None:
+        display_schemas = run_methodology_display_first(
+            cdir, router=router, compile_preview=compile_pdf, vision_audit=compile_pdf
+        )
+
     ledger = json.loads((cdir / "claim_ledger.json").read_text(encoding="utf-8"))
     bib_keys = re.findall(r"@\w+\{([^,]+),", (cdir / "references.bib").read_text(encoding="utf-8"))
 
@@ -957,24 +1068,33 @@ def draft_and_compile_candidate_manuscript(
     ]
     macro_table = "\n".join(macro_lines)
     ledger_overview = format_claim_ledger_overview(ledger, max_chars=24_000)
+    display_overview = format_display_schemas_for_prompt(display_schemas, max_chars=8_000)
+    venue_block = structure_block(venue_profile)
+    headings = _resolve_venue_section_headings(venue_profile)
+
     sha_brk = (
         proto_sha[:16] + r"\allowbreak " + proto_sha[16:32] + r"\allowbreak "
         + proto_sha[32:48] + r"\allowbreak " + proto_sha[48:]
     )
 
+    venue_label = venue_profile.full_name if venue_profile is not None else "Psychological Methods"
     sys_writer = (
-        "You are a senior quantitative methodologist writing a neutral-comparison methodological "
-        "journal manuscript following Morris et al. (2019) ADEMP, Boulesteix et al. (2013) strict "
+        f"You are a senior quantitative methodologist writing a methodological journal manuscript "
+        f"for {venue_label} following Morris et al. (2019) ADEMP, Boulesteix et al. (2013) strict "
         "neutrality, Siepe et al. (2024) preregistration reporting, and Pawel et al. (2024) QRP avoidance.\n"
         "STRICT RULES:\n"
-        "1. NEVER fabricate any numeric result. Cite EVERY simulation statistic using ONLY exact "
+        "1. NEVER fabricate any numeric result. Cite EVERY simulation and empirical statistic using ONLY exact "
         "\\val{key} macros from the Verified Macro Table below.\n"
         "2. Enforce strict 2xMCSE discipline: never declare a winner when pairwise differences are within 2xMCSE.\n"
         "3. Cite ONLY BibTeX keys from the allowed list via \\citep{key} or \\citet{key}.\n"
         "4. Print the full 64-character SHA-256 protocol digest verbatim using \\texttt{\\scriptsize " + sha_brk + "}. "
-        "If executed replications differ from the frozen replication target, explicitly state BOTH counts in plain prose "
-        "(never print raw code tokens like exploratory_deviation = TRUE).\n"
-        "5. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
+        "If executed replications differ from the frozen replication target (`\\val{results.target_replications}`), "
+        "explicitly state BOTH counts in plain English (never print raw code tokens like exploratory_deviation = TRUE, "
+        "simulation_cells, or results.json).\n"
+        "5. Obey every PROHIBITION in the Claim Cards and Frozen Display Schemas (never claim uncomputed metrics like "
+        "Spearman rank correlation, never state all Table 1 columns carry MCSEs, and never claim an Oracle arm was "
+        "excluded from Table 1 if Table 1 includes it).\n"
+        "6. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
     )
     has_emp_displays = (
         (cdir / "tables" / "emp_tab2_illustration.tex").is_file()
@@ -987,34 +1107,38 @@ def draft_and_compile_candidate_manuscript(
 
     shared_ctx = (
         f"TITLE: {protocol_dict['title']}\n"
+        f"TARGET JOURNAL VENUE: {venue_label}\n"
         f"FROZEN PROTOCOL SHA-256: \\texttt{{\\scriptsize {sha_brk}}}\n"
         f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
         f"DISPLAYS: {displays_line}\n\n"
+        + (f"{venue_block}\n\n" if venue_block else "")
+        + f"{display_overview}\n\n"
         f"{ledger_overview}\n\n"
         f"## VERIFIED MACRO TABLE\n{macro_table[:80000]}\n"
     )
 
+    abs_max = (venue_profile.abstract_words_max if venue_profile and venue_profile.abstract_words_max else 240)
     sections_spec = [
         (
             "abstract",
-            "Write a crisp 180-220 word Abstract stating the methodological gap, SHA-256 frozen ADEMP "
+            f"Write a crisp 160-{abs_max} word Abstract stating the methodological gap, SHA-256 frozen ADEMP "
             "design (R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
             "macros, real-data empirical illustration takeaway, and practical guidance. Output ONLY abstract text.",
         ),
         (
             "introduction",
-            "Write \\section{Introduction} (700-900 words): motivate the methodological gap, synthesize "
-            "the verified nearest neighbours from the allowed BibTeX list, and state neutral-comparison questions.",
+            f"Write \\section{{{headings['introduction']}}} (700-900 words): motivate the methodological gap, synthesize "
+            "the verified nearest neighbours from the allowed BibTeX list, formalize the target estimand, and state neutral-comparison questions.",
         ),
         (
             "methods",
-            "Write \\section{Preregistered ADEMP Simulation Design} (750-950 words): cover Aims, "
+            f"Write \\section{{{headings['methods']}}} (750-950 words): cover Aims, "
             "Data-Generating Mechanisms, Estimands, Methods under strict neutrality (\\citet{boulesteix2013neutral}), "
             "and Performance Measures with \\citet{morris2019ademp} MCSEs and frozen SHA-256 digest.",
         ),
         (
             "results",
-            "Write \\section{Monte Carlo Simulation Results} (900-1150 words): report performance across "
+            f"Write \\section{{{headings['results']}}} (900-1150 words): report performance across "
             "all preregistered scenarios referencing Table~\\ref{tab:sim_tab1_performance} and "
             "Figure~\\ref{fig:sim_fig1_performance} using ONLY verified \\val{} macros and strict 2xMCSE discipline.",
         ),
@@ -1023,7 +1147,7 @@ def draft_and_compile_candidate_manuscript(
         sections_spec.append(
             (
                 "empirical",
-                "Write \\section{Empirical Illustration} (550-750 words): report the real-data method "
+                f"Write \\section{{{headings['empirical']}}} (550-750 words): report the real-data method "
                 "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
                 "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
                 "macros, stating raw and analytic sample sizes, clustering/weight handling, and honest "
@@ -1033,7 +1157,7 @@ def draft_and_compile_candidate_manuscript(
     sections_spec.append(
         (
             "discussion",
-            "Write \\section{Discussion, Practical Guidance, and Limitations} (700-900 words): provide a "
+            f"Write \\section{{{headings['discussion']}}} (700-900 words): provide a "
             "neutral practitioner decision matrix (showing where each method shines and fails), connect to "
             "verified neighbours, and state limitations transparently.",
         )
@@ -1049,8 +1173,14 @@ def draft_and_compile_candidate_manuscript(
         if ck_tex.is_file() and ck_mf.is_file():
             return sec_id, ck_tex.read_text(encoding="utf-8"), json.loads(ck_mf.read_text(encoding="utf-8"))
 
-        res = router.call("manuscript_writer", sys_writer, shared_ctx + f"\n\nTASK — SECTION '{sec_id}':\n{instr}\n")
+        sec_guardrails = format_section_prohibitions_reminder(ledger, sec_id)
+        res = router.call(
+            "manuscript_writer",
+            sys_writer,
+            shared_ctx + (f"\n\n{sec_guardrails}" if sec_guardrails else "") + f"\n\nTASK — SECTION '{sec_id}':\n{instr}\n",
+        )
         tex = _strip_code_fences(res.text).strip()
+        tex, _ = escape_specials(tex)
         tex, bad = _sanitize_val_keys(tex, valid_keys)
         if bad:
             fix = router.call(
@@ -1141,41 +1271,59 @@ def draft_and_compile_candidate_manuscript(
             r"\end{figure}",
         ]
 
+    venue_esc = venue_label.replace("&", r"\&").replace("_", r"\_")
     paper_tex = "\n".join(
         [
             r"\documentclass[11pt]{article}",
             r"\usepackage[T1]{fontenc}",
             r"\usepackage[utf8]{inputenc}",
             r"\usepackage[margin=1in]{geometry}",
-            r"\usepackage{amsmath,amssymb}",
-            r"\usepackage{booktabs}",
+            r"\usepackage{amsmath,amssymb,amsthm}",
+            r"\usepackage{booktabs,threeparttable}",
             r"\usepackage{graphicx}",
             r"\usepackage{natbib}",
             r"\usepackage{hyperref}",
             r"\usepackage{setspace}",
-            r"\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}",
+            r"\DeclareUnicodeCharacter{2014}{\textemdash}",
+            r"\DeclareUnicodeCharacter{2013}{\textendash}",
+            r"\DeclareUnicodeCharacter{2018}{\textquoteleft}",
+            r"\DeclareUnicodeCharacter{2019}{\textquoteright}",
+            r"\DeclareUnicodeCharacter{201C}{\textquotedblleft}",
+            r"\DeclareUnicodeCharacter{201D}{\textquotedblright}",
+            r"\providecommand{\varname}[1]{\texttt{\detokenize{#1}}}",
+            r"\providecommand{\code}[1]{\texttt{\detokenize{#1}}}",
+            r"\providecommand{\Description}[2][]{#2}",
+            r"\hypersetup{hidelinks}",
             r"\input{numbers.tex}",
             f"\\title{{{title_esc}}}",
             r"\author{QMARS V8 Automated Quantitative Methodology Pipeline}",
-            r"\date{Frozen ADEMP Protocol Digest: \texttt{" + proto_sha[:16] + r"}}",
+            f"\\date{{Target Venue: {venue_esc} \\quad|\\quad Frozen ADEMP Digest: \\texttt{{{proto_sha[:16]}}}}}",
             r"\begin{document}",
             r"\maketitle",
             r"\begin{abstract}",
             sec_map["abstract"],
             r"\end{abstract}",
             r"\onehalfspacing",
+            "",
             sec_map["introduction"],
+            "",
             sec_map["methods"],
+            "",
             sec_map["results"],
+            "",
             r"\input{tables/sim_tab1_performance.tex}",
+            "",
             r"\begin{figure}[t]",
             r"\centering",
             r"\includegraphics[width=\textwidth]{figures/sim_fig1_performance.pdf}",
             r"\caption{Monte Carlo empirical coverage ($\pm 1.96\times\text{MCSE}$, Panel A) and RMSE ($\pm 1.96\times\text{MCSE}$, Panel B) over $R = \val{results.replications_executed}$ replications across preregistered scenarios from Table~\ref{tab:sim_tab1_performance}.}",
             r"\label{fig:sim_fig1_performance}",
             r"\end{figure}",
+            "",
             *emp_tex_blocks,
+            "",
             sec_map["discussion"],
+            "",
             r"\bibliographystyle{apalike}",
             r"\bibliography{references}",
             r"\end{document}",
@@ -1187,52 +1335,50 @@ def draft_and_compile_candidate_manuscript(
 
     pdf_compiled = False
     pdf_path = cdir / "paper.pdf"
-    pdflatex = shutil.which("pdflatex") or "/Library/TeX/texbin/pdflatex"
-    bibtex = shutil.which("bibtex") or "/Library/TeX/texbin/bibtex"
-    if compile_pdf and os.path.isfile(pdflatex):
-        for cmd in (
-            [pdflatex, "-interaction=nonstopmode", "paper.tex"],
-            [bibtex, "paper"],
-            [pdflatex, "-interaction=nonstopmode", "paper.tex"],
-            [pdflatex, "-interaction=nonstopmode", "paper.tex"],
-        ):
-            subprocess.run(
-                cmd,
-                cwd=str(cdir),
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=90,
-                check=False,
-            )
-        pdf_compiled = pdf_path.is_file() and pdf_path.stat().st_size > 5_000
+    d3_summary: dict[str, Any] = {}
+    release_status: dict[str, Any] = {}
 
-    if pdf_compiled:
-        (cdir / "run_status.json").write_text(
-            json.dumps(
-                {
-                    "released": True,
-                    "protocol_sha256": proto_sha,
-                    "replications_executed": results_obj.get("replications_executed"),
-                    "study_type": "simulation",
-                    "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                },
-                indent=2,
+    if compile_pdf:
+        comp_init = compile_candidate_latex_pdf(cdir)
+        pdf_compiled = bool(comp_init.get("compiled"))
+        if pdf_compiled and enable_step_d3:
+            ver_out = run_methodology_step_d3_and_release(
+                candidate_dir=cdir,
+                router=router,
+                compile_fn=lambda: compile_candidate_latex_pdf(cdir),
+                max_passes=d3_max_passes,
+                run_citation_check=run_citation_check,
             )
-            + "\n",
-            encoding="utf-8",
-        )
+            d3_summary = ver_out["d3_report"]
+            release_status = ver_out["release"]
+            pdf_compiled = pdf_path.is_file() and pdf_path.stat().st_size > 5_000
+        elif pdf_compiled:
+            release_status = {
+                "released": bool(comp_init.get("clean")),
+                "protocol_sha256": proto_sha,
+                "replications_executed": results_obj.get("replications_executed"),
+                "study_type": "methodology",
+                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            }
+            (cdir / "run_status.json").write_text(
+                json.dumps(release_status, indent=2) + "\n",
+                encoding="utf-8",
+            )
 
+    final_tex = tex_path.read_text(encoding="utf-8")
     unresolved_val_keys = sorted(
-        {m.group(1) for m in re.finditer(r"\\val\{([^{}]+)\}", paper_tex) if m.group(1) not in valid_keys}
+        {m.group(1) for m in re.finditer(r"\\val\{([^{}]+)\}", final_tex) if m.group(1) not in valid_keys}
     )
 
     return {
         "paper_tex": str(tex_path),
         "pdf_compiled": pdf_compiled,
         "paper_pdf": str(pdf_path) if pdf_compiled else None,
+        "released": bool(release_status.get("released")) if release_status else False,
         "venue": venue_profile.name if venue_profile is not None else None,
         "micro_falsifier_errors": sum(r["n_errors"] for r in mf_reports),
+        "step_d3_repairs": int(d3_summary.get("total_repairs_applied") or 0),
+        "step_d3_final_errors": d3_summary.get("final_errors_observed"),
         "unresolved_val_keys": unresolved_val_keys,
     }
 

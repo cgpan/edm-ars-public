@@ -3044,6 +3044,17 @@ def _compile_simulation_cards(
             explicit_prohibitions=cov_prohibs,
         )
     )
+    from src.research.methodology_claims import compile_methodology_claim_cards
+
+    cards.extend(
+        compile_methodology_claim_cards(
+            spec=spec,
+            dr=dr,
+            res=res,
+            val_index=val_index,
+            display_schemas=display_schemas,
+        )
+    )
     return cards
 
 
