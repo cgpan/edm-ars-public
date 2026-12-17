@@ -523,6 +523,16 @@ def compile_methodology_claim_cards(
         )
     )
 
+    from src.research.archetypes import build_archetype_claim_card
+
+    cards.append(
+        build_archetype_claim_card(
+            gap_type=str(res.get("gap_type") or spec.get("gap_type") or "neutral_comparison"),
+            spec=spec,
+            res=res,
+            val_index=val_index,
+        )
+    )
     return cards
 
 

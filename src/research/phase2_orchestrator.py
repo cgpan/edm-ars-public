@@ -55,6 +55,10 @@ from src.display_subgraph import (
 from src.findings_memory import admit_methodological_finding
 from src.latex_repair import escape_specials
 from src.numbers import inventory
+from src.research.archetypes import (
+    build_adaptive_methodology_displays,
+    format_archetype_prompt_block,
+)
 from src.research.empirical_illustration import build_empirical_displays, run_empirical_illustration
 from src.research.methodology_display_first import (
     run_methodology_display_first,
@@ -776,9 +780,11 @@ def freeze_confirmed_candidate(
         '"empirical_plan": "Concise plan for real-data illustration on the recommended local dataset (honest scope/weight/cluster disclosure, non-causal if predictive/associational)"}'
     )
     ref_pkg_block = format_reference_packages_prompt_block()
+    archetype_block = format_archetype_prompt_block(memo.gap_type, preregister=eff_prereg)
     usr_proto = (
         f"APPROVED GAP MEMO (SHA-256={memo_sha}):\n{json.dumps(memo.to_dict(), indent=2)}\n\n"
         f"TARGET COVERAGE MCSE: {target_mcse} at nominal coverage {nominal_coverage}.\n\n"
+        f"{archetype_block}\n\n"
         f"{ref_pkg_block}\n"
     )
     pjson, _ = router.call_json("protocol_drafter", sys_proto, usr_proto)
@@ -1275,6 +1281,17 @@ def execute_frozen_candidate(
     numbers_tex_str, rendered_map = _format_numbers_tex(entries)
     (cdir / "numbers.tex").write_text(numbers_tex_str, encoding="utf-8")
 
+    adaptive_disp = build_adaptive_methodology_displays(
+        results_obj,
+        cdir,
+        gap_type=protocol.gap_type,
+        preregister=prereg_flag,
+    )
+    if adaptive_disp["appendix_full_grid_table"]:
+        tables.append(Path(adaptive_disp["appendix_full_grid_table"]))
+    if adaptive_disp["archetype_figure_3"]:
+        figures.append(Path(adaptive_disp["archetype_figure_3"]))
+
     # Stage 5: Pre-Write Display-First standalone preview compile + multimodal vision audit
     display_schemas = run_methodology_display_first(
         cdir,
@@ -1700,6 +1717,7 @@ def draft_and_compile_candidate_manuscript(
         + f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
         f"DISPLAYS: {displays_line}\n\n"
         f"{section_contract_block}\n\n"
+        f"{format_archetype_prompt_block(str(protocol_dict.get('gap_type') or 'neutral_comparison'), preregister=eff_prereg)}\n\n"
         f"{spec_hdr}\n{ademp_ctx_json}\n\n"
         f"## EXECUTED ARMS & PER-CELL TRUE ESTIMANDS IN results.json\n{json.dumps(sim_cells_truth_summary, indent=2)}\n\n"
         + (f"{venue_block}\n\n" if venue_block else "")
