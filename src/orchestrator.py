@@ -5757,6 +5757,16 @@ class Orchestrator:
         except Exception as exc:  # noqa: BLE001 - paperwork must not abort a run
             self._log("Orchestrator", f"Could not write the review packet: {exc}")
 
+        try:
+            from qmars.provenance_dag import emit_provenance_bundle
+
+            if os.path.isfile(os.path.join(self.ctx.output_dir, "results.json")) or os.path.isfile(
+                os.path.join(self.ctx.output_dir, "paper.tex")
+            ):
+                emit_provenance_bundle(self.ctx.output_dir, track="empirical")
+        except Exception as exc:  # noqa: BLE001 - provenance bundle must not abort VERIFYING
+            self._log("Orchestrator", f"Could not write provenance bundle: {exc}")
+
         if invariant_error is not None:
             self.ctx.current_state = PipelineState.ABORTED
             self._save_checkpoint()

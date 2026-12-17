@@ -16,8 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence
 
 from dotenv import load_dotenv
 
@@ -30,24 +30,25 @@ if str(REPO_ROOT) not in sys.path:
 
 load_dotenv(REPO_ROOT / ".env")
 
-from src.research.auto_gap_discovery import (  # noqa: E402
+from qmars.kernel.llm import UnifiedLLMRouter
+from qmars.provenance_dag import verify_pipeline_bundle
+from src.research.auto_gap_discovery import (
     confirm_gap_candidates,
     discover_methodological_gaps,
 )
-from src.research.live_scan import SUPPORTED_DOMAINS  # noqa: E402
-from qmars.kernel.llm import UnifiedLLMRouter  # noqa: E402
-from src.research.llm_router import (  # noqa: E402
+from src.research.live_scan import SUPPORTED_DOMAINS
+from src.research.llm_router import (
     V8_DEFAULT_PROFILE_PATH,
     Phase2BudgetTracker,
     Phase2LLMRouter,
 )
-from src.research.phase2_orchestrator import (  # noqa: E402
+from src.research.phase2_orchestrator import (
     CustomSimRunner,
     load_session_state,
     run_downstream_for_confirmed,
     save_session_state,
 )
-from src.research.scan import Transport  # noqa: E402
+from src.research.scan import Transport
 
 
 def _build_router(
@@ -208,6 +209,26 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_verify_pipeline(args: argparse.Namespace) -> int:
+    run_dir = Path(args.run_dir)
+    rep = verify_pipeline_bundle(
+        run_dir,
+        emit_if_missing=bool(getattr(args, "emit_if_missing", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(rep, indent=2))
+    else:
+        verdict = "PASS" if rep["verified"] else "FAIL"
+        print(
+            f"[QMARS verify-pipeline] {verdict} | track={rep['track']} | "
+            f"artifacts={rep['n_artifacts_checked']} | macros={rep['n_macros_verified']} | "
+            f"trace_events={rep['n_trace_events_verified']}"
+        )
+        for err in rep.get("errors") or []:
+            print(f"  ERROR: {err}")
+    return 0 if rep["verified"] else 1
+
+
 def _delegate_empirical(forwarded_argv: Sequence[str]) -> int:
     """Delegate `python -m qmars empirical ...` directly to `src.main.main()`."""
     from src import main as empirical_main
@@ -365,6 +386,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--work-dir", required=True)
     p_st.add_argument("--json", action="store_true", help="Emit status as JSON")
 
+    # verify-pipeline
+    p_vp = sub.add_parser(
+        "verify-pipeline",
+        help="Offline ($0 API) cryptographic verifier for W3C PROV-O, RO-Crate, hash-chain & \\val{} macro lineage",
+    )
+    p_vp.add_argument("--run-dir", required=True, help="Candidate, empirical run, or Phase 2 session directory")
+    p_vp.add_argument(
+        "--emit-if-missing",
+        action="store_true",
+        help="Emit provenance bundle first if verifying a pre-V9 run directory",
+    )
+    p_vp.add_argument("--json", action="store_true", help="Emit verification report as JSON")
+
     # empirical (documented in --help; raw args intercepted before parse_args)
     sub.add_parser(
         "empirical",
@@ -407,4 +441,6 @@ def main(
         return _cmd_run(args, router=router, custom_runner=custom_runner)
     if args.command == "status":
         return _cmd_status(args)
+    if args.command == "verify-pipeline":
+        return _cmd_verify_pipeline(args)
     raise ValueError(f"Unhandled subcommand: {args.command!r}")

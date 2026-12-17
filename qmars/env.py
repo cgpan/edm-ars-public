@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import os
-from typing import Mapping, MutableMapping
+from collections.abc import Mapping, MutableMapping
 
 ENV_FALLBACK_MAP: dict[str, str] = {
     "QMARS_CACHE_DIR": "EDM_ARS_CACHE_DIR",

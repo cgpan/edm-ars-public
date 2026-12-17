@@ -13,9 +13,10 @@ import pytest
 
 from qmars.cli import main as qmars_main
 from src import figure_contract
-from src.claim_ledger import compile_claim_ledger
-from src.numbers import inventory
-from src.research.empirical_illustration import _humanize_arm_label, build_empirical_displays
+from src.research.empirical_illustration import (
+    _humanize_arm_label,
+    build_empirical_displays,
+)
 from src.research.gap_discovery import GapMemo, NearestNeighbour
 from src.research.llm_router import (
     V8_DEFAULT_PROFILE_PATH,
@@ -26,7 +27,6 @@ from src.research.llm_router import (
 from src.research.methodology_claims import compile_methodology_claim_cards
 from src.research.methodology_display_first import run_methodology_display_first
 from src.research.phase2_orchestrator import (
-    _format_numbers_tex,
     _humanize_display_label,
     _populate_named_contrasts_and_reconcile,
     _resolve_venue_section_headings,
@@ -384,7 +384,11 @@ def test_cross_section_sync_and_cli_hands_off_vs_default_gate(tmp_path: Path) ->
     assert "numeric ICS threshold" not in sec_map["introduction"]
 
     # 2. CLI default requires `confirm`, while `--hands-off` auto-confirms Candidate #1
-    from tests.test_v8_m1_qmars_cli_and_venues import _fake_transport, _fast_sim_runner, _mock_qmars_llm
+    from tests.test_v8_m1_qmars_cli_and_venues import (
+        _fake_transport,
+        _fast_sim_runner,
+        _mock_qmars_llm,
+    )
 
     w_default = tmp_path / "cli_default_gated"
     router = Phase2LLMRouter(

@@ -15,10 +15,10 @@ SYSTEM_NAME = "QMARS"
 SYSTEM_FULL_NAME = "Quantitative Methods Automated Research System"
 
 __all__ = [
-    "__version__",
-    "SYSTEM_NAME",
-    "SYSTEM_FULL_NAME",
     "ENV_FALLBACK_MAP",
+    "SYSTEM_FULL_NAME",
+    "SYSTEM_NAME",
+    "__version__",
     "get_env",
     "sync_legacy_env",
 ]

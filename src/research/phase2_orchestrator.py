@@ -42,6 +42,7 @@ from qmars.env import get_env
 from qmars.kernel.dag import DAGNode, ResearchDAG
 from qmars.kernel.sandbox_runner import UnifiedSandboxRunner
 from qmars.kernel.skill_bridge import compose_methodology_skills_for_stage
+from qmars.provenance_dag import PipelineTraceLedger, emit_provenance_bundle
 from src.claim_ledger import (
     compile_claim_ledger,
     format_claim_ledger_overview,
@@ -2118,6 +2119,7 @@ def draft_and_compile_candidate_manuscript(
     unresolved_val_keys = sorted(
         {m.group(1) for m in re.finditer(r"\\val\{([^{}]+)\}", final_tex) if m.group(1) not in valid_keys}
     )
+    prov_bundle = emit_provenance_bundle(cdir, track="methodology")
 
     return {
         "paper_tex": str(tex_path),
@@ -2129,6 +2131,7 @@ def draft_and_compile_candidate_manuscript(
         "step_d3_repairs": int(d3_summary.get("total_repairs_applied") or 0),
         "step_d3_final_errors": d3_summary.get("final_errors_observed"),
         "unresolved_val_keys": unresolved_val_keys,
+        "provenance_manifest": prov_bundle["provenance_manifest"],
     }
 
 
@@ -2349,6 +2352,7 @@ def audit_candidate_pdf(
             cdir,
         )
 
+    prov_bundle = emit_provenance_bundle(cdir, track="methodology")
     return {
         "deepseek_clean": bool(ds_report.get("clean")),
         "deepseek_errors": ds_report.get("n_errors"),
@@ -2360,6 +2364,7 @@ def audit_candidate_pdf(
         "methods_gate_failed_dimensions": list(gate_res.failed_dimensions) if gate_res is not None else [],
         "kg_admitted": kg_admitted,
         "kg_rejection_reasons": kg_reasons,
+        "provenance_manifest": prov_bundle["provenance_manifest"],
     }
 
 
@@ -2550,15 +2555,19 @@ def run_downstream_for_confirmed(
                 description="Run post-hoc PDF falsifier, 7-D Methods Review Gate, and Scientific KG admission",
             )
         )
+        trace_ledger = PipelineTraceLedger(cdir / "pipeline_trace.jsonl")
         dag_rep = dag.execute(
             cdir,
             selected_nodes=list(stages),
             resume=resume,
+            on_node_event=trace_ledger.append_node_event,
         )
+        prov_bundle = emit_provenance_bundle(cdir, track="methodology")
         for st_k, rec in dag_rep.records.items():
             if st_k not in c_out and rec.summary:
                 c_out[st_k] = dict(rec.summary)
         c_out["dag_checkpoint"] = dag_rep.checkpoint_path
+        c_out["provenance_manifest"] = prov_bundle["provenance_manifest"]
         results_by_cid[str(cid)] = c_out
 
     state["budget_summary"] = {
