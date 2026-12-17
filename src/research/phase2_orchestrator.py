@@ -668,25 +668,33 @@ def freeze_confirmed_candidate(
         "You are a senior quantitative methodologist drafting a preregistered ADEMP simulation "
         "protocol (Morris et al., 2019; Boulesteix et al., 2013; Siepe et al., 2024; Pawel et al., "
         "2024) BEFORE any simulation code is written or run.\n"
-        "COMPUTATIONAL REALISM: Design 4-6 crisp focal DGP cells (e.g., null_baseline + 3-5 targeted "
-        "stress scenarios; NEVER > 12 cells) and 3-5 genuinely competitive arms directly implementable "
-        "in fast vectorized Python/NumPy/SciPy/scikit-learn (use analytic, influence-function, or "
-        "cluster-robust sandwich SEs; NEVER specify MCMC/BART 2000-tree loops or nested 500-replicate "
-        "bootstraps inside Monte Carlo replications so full R=1,900 executes in <= 3 minutes on CPU!).\n"
+        "CROSSED FACTORIAL DESIGN & COMPUTATIONAL REALISM: Design a crossed multi-factor factorial grid of "
+        "12-24 DGP cells (e.g., 2 x 3 x 2 = 12 or 3 x 3 x 2 = 18 crossed cells spanning 2-4 factors such as "
+        "sample/cluster size x ICC/missingness/violation severity x functional/weight regime, always including a "
+        "zero-violation `null_baseline` validity cell; 8-12 focal cells appear in main-text Table 1 while the full "
+        "12-24 crossed factorial grid renders automatically in Appendix Table A1!). For `assumption_relaxation` "
+        "studies, span >= 4 monotone violation-severity levels (delta = 0, mild, moderate, severe). Specify 3-5 "
+        "genuinely competitive arms directly implementable in fast vectorized Python/NumPy/SciPy/scikit-learn "
+        "(use analytic, influence-function, or cluster-robust sandwich SEs; NEVER specify MCMC/BART 2000-tree loops "
+        "or nested 500-replicate bootstraps so full R=1,900 executes in <= 3 minutes on CPU!).\n"
         "CONCISENESS & JSON RULES: Keep each text field concise and exact (3-5 crisp sentences with "
         "concrete numeric parameters, plain ASCII math notation, NO LaTeX backslashes or unescaped "
-        "quotes inside JSON strings, total JSON < 1,200 words). Define ONE shared primary population "
+        "quotes inside JSON strings, total JSON < 1,600 words). Define ONE shared primary population "
         "estimand across all competing arms in each cell (so Bias, RMSE, and Coverage in Table 1 evaluate "
         "all arms against the exact same population truth), and keep the exact same Arm A / Arm B / Arm C "
         "ordering and identifiers across `estimands`, `methods`, and `arms`.\n"
         "Return ONLY valid JSON with keys:\n"
         '{"title": "...", "aims": "...", '
-        '"data_generating_mechanism": "Exact parameterized mathematical DGP equations, null baseline + 3-5 focal stress cells, sample sizes, and exact numeric parameters", '
+        '"data_generating_mechanism": "Exact parameterized mathematical DGP equations, crossed multi-factor factorial grid (12-24 cells), sample sizes, and exact numeric parameters", '
         '"estimands": "Exact mathematical definition of target estimand(s) and population truth calculation", '
         '"methods": "Detailed neutral description of 3-5 genuinely competitive fast-CPU arms + optional Oracle benchmark sharing identical budgets/inputs (ZERO strawmen)", '
         '"confounding_or_bias_scenarios": ["Explicit adversarial / stress scenarios where each method can fail"], '
-        '"arms": ["Arm_A_...", "Arm_B_...", "Arm_C_..."], '
-        '"dgp_cells": ["null_baseline", "stress_1", "stress_2", "stress_3"], '
+        '"arms": ["arm_a_...", "arm_b_...", "arm_c_..."], '
+        '"factorial_factors": {"factor_1": [val1, val2], "factor_2": [val1, val2, val3], "factor_3": [val1, val2]}, '
+        '"dgp_cells": ["null_baseline", "cell_1", "... (12-24 crossed cells)"], '
+        '"cell_targets": {"null_baseline": {"icc": 0.0, "missing_rate": 0.0, "violation_severity": 0.0}}, '
+        '"arm_display_labels": {"arm_a_...": {"short": "<=16 chars", "full": "Clean Publication Arm Name"}}, '
+        '"dgp_display_labels": {"null_baseline": {"short": "Null Baseline", "full": "Well-Specified Null Baseline"}}, '
         '"empirical_plan": "Concise plan for real-data illustration on the recommended local dataset (honest scope/weight/cluster disclosure, non-causal if predictive/associational)"}'
     )
     ref_pkg_block = format_reference_packages_prompt_block()
@@ -708,9 +716,40 @@ def freeze_confirmed_candidate(
         return out_ids
 
     def _build_proto(pj: Mapping[str, Any], extra_updates: Mapping[str, Any] | None = None) -> SimulationProtocol:
+        from src.research.protocol import expand_crossed_factorial_grid
+
+        raw_dgp_cells = _norm_snake(list(pj.get("dgp_cells") or []))
+        raw_factors = pj.get("factorial_factors")
+        exp_targets: dict[str, dict[str, Any]] = {}
+        exp_dgp_lbls: dict[str, dict[str, str]] = {}
+        if isinstance(raw_factors, Mapping) and raw_factors:
+            exp_cells, exp_targets, exp_dgp_lbls = expand_crossed_factorial_grid(dict(raw_factors))
+            if not raw_dgp_cells:
+                raw_dgp_cells = exp_cells
+
+        merged_targets = dict(exp_targets)
+        if isinstance(pj.get("cell_targets"), Mapping):
+            for ck, cv in pj["cell_targets"].items():
+                if isinstance(cv, Mapping):
+                    merged_targets[re.sub(r"[^a-z0-9_]+", "_", str(ck).lower()).strip("_")] = dict(cv)
+
+        merged_dgp_lbls = dict(exp_dgp_lbls)
+        if isinstance(pj.get("dgp_display_labels"), Mapping):
+            for ck, cv in pj["dgp_display_labels"].items():
+                merged_dgp_lbls[re.sub(r"[^a-z0-9_]+", "_", str(ck).lower()).strip("_")] = cv
+
+        arm_lbls: dict[str, Any] = {}
+        if isinstance(pj.get("arm_display_labels"), Mapping):
+            for ak, av in pj["arm_display_labels"].items():
+                arm_lbls[re.sub(r"[^a-z0-9_]+", "_", str(ak).lower()).strip("_")] = av
+
         extra = {
             "arms": _norm_snake(list(pj.get("arms") or memo.extra.get("proposed_arms") or [])),
-            "dgp_cells": _norm_snake(list(pj.get("dgp_cells") or [])),
+            "dgp_cells": raw_dgp_cells,
+            "factorial_factors": dict(raw_factors) if isinstance(raw_factors, Mapping) else {},
+            "cell_targets": merged_targets,
+            "arm_display_labels": arm_lbls,
+            "dgp_display_labels": merged_dgp_lbls,
             "empirical_plan": str(pj.get("empirical_plan") or memo.what_real_data_would_show),
             "recommended_dataset": str(memo.extra.get("recommended_dataset") or ""),
             "target_journal": str(memo.extra.get("target_journal") or ""),
@@ -959,10 +998,12 @@ def execute_frozen_candidate(
             "4. When `replications` is provided and differs from `protocol.replications`, set "
             "`exploratory_deviation=True` and `deviations=(f'Executed {R} vs frozen {protocol.replications}',)`; "
             "when equal, set `exploratory_deviation=False` and `deviations=()`.\n"
-            "5. Persist `results.json` (via `contract.to_v7_results_object()`), `research_spec.json` "
+            "5. Persist `results.json` (via `contract.to_v7_results_object()`, enriched with `results_obj['cell_diagnostics']` "
+            "recording realized per-cell DGP moments such as `realized_icc`, `realized_missing_rate`, `realized_cluster_size_cv`, "
+            "`violation_severity`, plus `arm_display_labels` and `dgp_display_labels` copied from `protocol.extra`), `research_spec.json` "
             "(via `contract.to_v7_research_spec(protocol)`), `data_report.json` (via `contract.to_v7_data_report()`), "
             "and `simulation_results.csv` inside `output_dir`.\n"
-            "6. Keep the script compact (< 320 lines of clean, readable Python). Implement the 4-6 focal `dgp_cells` "
+            "6. Keep the script compact (< 380 lines of clean, readable Python). Implement ALL crossed `dgp_cells` "
             "and ALL competing arms from `protocol.extra['arms']` with genuinely distinct, canonical estimators "
             "(ZERO strawmen, ZERO duplicate copy-paste arms, model SEs calibrated within 5x of empirical SE in "
             "the null baseline cell!). NEVER use `presets.get(cell, {})` silent fallback: look up `presets[cell.lower()]` "
@@ -2437,6 +2478,7 @@ def audit_candidate_pdf(
         kg_admitted, kg_reasons, _ = admit_methodological_finding(
             findings_memory_path,
             cdir,
+            require_confirmatory_replications=True,
         )
 
     prov_bundle = emit_provenance_bundle(cdir, track="methodology")

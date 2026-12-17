@@ -171,6 +171,7 @@ class CertifiedEstimatorRegistry:
         applicable_task_types: Sequence[str] = ("causal_soo",),
         study_id: str | None = None,
         min_baseline_coverage: float = 0.90,
+        require_confirmatory_replications: bool = False,
     ) -> CertifiedEstimatorRecord:
         """Fail-closed certification gate registering an estimator arm from a methodological study."""
         cdir = Path(candidate_dir)
@@ -190,6 +191,13 @@ class CertifiedEstimatorRegistry:
         if str(res_obj.get("protocol_sha256") or "") != proto_sha:
             raise ValueError("Certification refused: results.json protocol_sha256 does not match frozen_protocol.json.")
 
+        if require_confirmatory_replications or (cdir / "paper.pdf").is_file():
+            r_exec = int(res_obj.get("replications_executed") or 0)
+            if r_exec < int(proto.replications):
+                raise ValueError(
+                    f"Certification refused: underpowered exploratory run ({r_exec} < frozen confirmatory target {proto.replications} replications)."
+                )
+
         # Check SanityOracle
         sanity_p = cdir / "sanity_oracle_report.json"
         if sanity_p.is_file():
@@ -198,9 +206,10 @@ class CertifiedEstimatorRegistry:
                 raise ValueError("Certification refused: sanity_oracle_report.json did not pass.")
         else:
             s_eval = evaluate_sanity_on_results(res_obj)
-            err_viols = [v for v in s_eval if v.severity == "error"]
-            if err_viols:
-                raise ValueError(f"Certification refused: SanityOracle found {len(err_viols)} error violation(s).")
+            if not s_eval.passed:
+                raise ValueError(
+                    f"Certification refused: SanityOracle found {len(s_eval.violations)} error violation(s)."
+                )
 
         # Check baseline coverage adequacy for `arm_id`
         sim_cells = res_obj.get("simulation_cells") or {}

@@ -753,6 +753,7 @@ def run_methodology_step_d3_and_release(
     max_passes: int = 3,
     run_citation_check: bool = True,
     precomputed_findings: Sequence[Mapping[str, Any]] | None = None,
+    require_confirmatory_replications: bool = False,
 ) -> dict[str, Any]:
     """Execute Step `(d3)` PDF Falsifier Surgical Repair Loop + Citation Fidelity + Fail-Closed Release Gate."""
     cdir = Path(candidate_dir)
@@ -1032,6 +1033,7 @@ def run_methodology_step_d3_and_release(
     obs = _inspect_compiled_manuscript_signals(cdir, has_empirical_displays=has_emp)
     decision = decide_release(**obs)
     inv_violations = release_invariant_violations(decision.released, obs)
+    blocked_by = [s.code for s in decision.signals if s.blocking]
     if inv_violations:
         # Fail closed immediately if any invariant slipped
         released = False
@@ -1040,14 +1042,29 @@ def run_methodology_step_d3_and_release(
         released = bool(decision.released)
         reason = decision.reason
 
+    # V10 M3 Hard Confirmatory Replication Gate (`M3` R=250/1900 fix):
+    r_exec = int(results_obj.get("replications_executed") or 0)
+    r_targ = int(spec_obj.get("target_replications") or results_obj.get("target_replications") or 0)
+    if not r_targ and (cdir / "frozen_protocol.json").is_file():
+        try:
+            fp_raw = json.loads((cdir / "frozen_protocol.json").read_text(encoding="utf-8"))
+            r_targ = int((fp_raw.get("protocol") or fp_raw).get("replications") or 0)
+        except (OSError, ValueError, TypeError):
+            r_targ = 0
+    if r_targ > 0 and r_exec < r_targ and require_confirmatory_replications:
+        released = False
+        blocked_by.append("underpowered_exploratory_replications")
+        if reason in ("clean", "released", ""):
+            reason = f"underpowered_exploratory_replications: executed {r_exec} < frozen target {r_targ}"
+
     status_payload = {
         "schema_version": "v8-qmars-release/1",
         "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "study_type": "methodology",
         "released": released,
-        "status": decision.status,
+        "status": "blocked" if not released else decision.status,
         "reason": reason,
-        "blocked_by": [s.code for s in decision.signals if s.blocking],
+        "blocked_by": blocked_by,
         "protocol_sha256": results_obj.get("protocol_sha256"),
         "replications_executed": results_obj.get("replications_executed"),
         "target_replications": spec_obj.get("target_replications"),

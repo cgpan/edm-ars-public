@@ -13,15 +13,13 @@ drafting prose on defective numbers:
 from __future__ import annotations
 
 import json
-import os
 import re
 import shutil
-import subprocess
-import sys
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -123,7 +121,7 @@ class SanityOracleReport:
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": SCHEMA_VERSION,
-            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
             "passed": self.passed,
             "replications_sanity": self.replications_sanity,
             "baseline_dgp_id": self.baseline_dgp_id,
@@ -496,7 +494,7 @@ def evaluate_sanity_on_results(
                         )
 
     # Rule 4: Copy-paste duplicate arms check (all competing non-Oracle arms bit-identical)
-    non_oracle_methods = [m for m in base_arms.keys() if not is_oracle_arm(m)]
+    non_oracle_methods = [m for m in base_arms if not is_oracle_arm(m)]
     if len(non_oracle_methods) >= 2:
         if replicate_estimates_by_arm is not None:
             avail_rep = [
@@ -537,6 +535,7 @@ def evaluate_sanity_on_results(
                         abs(float(ref.get("bias", 0.0)) - float(oth.get("bias", 0.0))),
                         abs(float(ref.get("rmse", 0.0)) - float(oth.get("rmse", 0.0))),
                         abs(float(ref.get("empirical_se", 0.0)) - float(oth.get("empirical_se", 0.0))),
+                        abs(float(ref.get("model_se_mean") or 0.0) - float(oth.get("model_se_mean") or 0.0)),
                     )
                     if diff >= duplicate_tol:
                         all_same = False
@@ -588,6 +587,16 @@ def evaluate_sanity_on_results(
                         f"Arm '{method}' empirical SE increased at 2x sample size "
                         f"({se_s:.4f} -> {se_l:.4f}); verify QMARS_SAMPLE_SIZE_SCALE handling."
                     )
+
+    # Rule 5 (V10 M3): Pairwise non-Oracle arm degeneracy, bias-correction directionality,
+    # DGP target realization, and crossover grid non-collapse checks.
+    violations.extend(
+        evaluate_v10_execution_oracles(
+            results_small,
+            baseline_dgp_id=base_id,
+            duplicate_tol=max(duplicate_tol, 1e-10),
+        )
+    )
 
     return SanityOracleReport(
         passed=len(violations) == 0,
@@ -699,3 +708,337 @@ def run_sanity_oracle_subprocess(
     finally:
         shutil.rmtree(work_small, ignore_errors=True)
         shutil.rmtree(work_large, ignore_errors=True)
+
+
+_VARIANCE_ONLY_SUFFIX_RE = re.compile(
+    r"_(?:iid|ols_se|naivese|naive_se|twostep_se|robust_se|hc[0-4]|cr[0-3]|crve|jackknife|dagjk|jk|boot|bootstrap|wild|sandwich|satterthwaite|bm|kr|reml)$",
+    re.IGNORECASE,
+)
+_SE_COMPARATOR_TOKEN_RE = re.compile(
+    r"(?:naivese|naive_se|twostep|local_sam|hc[0-4]|cr[0-3]|crve|jackknife|dagjk|boot|sandwich|satterthwaite|_bm$|_kr$)",
+    re.IGNORECASE,
+)
+_BIAS_CORRECTED_ARM_RE = re.compile(
+    r"(?:croon|bias_corr|biascorr|debiased|nickell_corr|nickellcorr|bc_fsr)",
+    re.IGNORECASE,
+)
+_UNCORRECTED_COUNTERPART_RE = re.compile(
+    r"(?:naive|uncorrected|raw_fsr|fsr_naive|sum_score|person_mean|personmeancentered|within_ols)",
+    re.IGNORECASE,
+)
+
+
+def _point_estimator_stem(arm_name: str) -> str:
+    s = re.sub(r"^arm_[a-z0-9]+_", "", str(arm_name or "").strip().lower())
+    prev = None
+    while s != prev:
+        prev = s
+        s = _VARIANCE_ONLY_SUFFIX_RE.sub("", s)
+    return s
+
+
+def evaluate_v10_execution_oracles(
+    results_obj: Mapping[str, Any],
+    *,
+    protocol_extra: Mapping[str, Any] | None = None,
+    baseline_dgp_id: str | None = None,
+    duplicate_tol: float = 1e-10,
+    strict_replications: bool = False,
+) -> list[SanityViolation]:
+    """Deterministic V10 Milestone M3 execution oracles (`L4`, `L5`, `L7` hard guards).
+
+    Enforces:
+      1. `DGP_TARGET_NOT_REALIZED`: realized DGP moments (`icc`, `missing_rate`,
+         `cluster_size_cv`, `treatment_prevalence`, `overlap_rate`) match nominal targets.
+      2. `COLLAPSED_CROSSOVER_GRID`: `assumption_relaxation` studies realize >= 4 distinct
+         violation-severity points when a severity grid is specified.
+      3. `PAIRWISE_DUPLICATE_ARM_BUG` & `EMPIRICAL_ARM_CLONE_BUG`: no two distinct competing
+         non-Oracle point estimators alias to bit-identical estimates across stress cells or
+         real-data empirical illustrations (`B1` TIMSS 30.623 == 30.623 & `B3` MICE == CC guard).
+      4. `BIAS_CORRECTED_ARM_WORSE_THAN_NAIVE`: any named bias-corrected arm (`croon`,
+         `nickell_corrected`, `bias_corrected`) must reduce `|bias|` below its naive counterpart
+         in at least one bias-active regime (`B1` broken Croon formula guard).
+      5. `UNDERPOWERED_EXPLORATORY_REPLICATIONS`: when `strict_replications=True`,
+         `replications_executed >= target_replications` (`M3` R=250/1900 guard).
+    """
+    violations: list[SanityViolation] = []
+    sim_cells = results_obj.get("simulation_cells") or {}
+    p_extra = dict(protocol_extra or {})
+
+    # 1. Strict confirmatory replication count check (when requested)
+    if strict_replications:
+        r_exec = int(results_obj.get("replications_executed") or 0)
+        r_targ = int(results_obj.get("target_replications") or p_extra.get("target_replications") or 0)
+        if r_targ > 0 and r_exec < r_targ:
+            violations.append(
+                SanityViolation(
+                    code="UNDERPOWERED_EXPLORATORY_REPLICATIONS",
+                    dgp_id="<global>",
+                    method="<all>",
+                    message=f"Executed replications ({r_exec}) < frozen confirmatory target ({r_targ}).",
+                    remediation="Re-execute generated_sim.py at the full frozen confirmatory replication count R.",
+                )
+            )
+
+    # 2. DGP Target-Realization Gate
+    cell_targets = results_obj.get("cell_targets") or p_extra.get("cell_targets") or {}
+    cell_diags = results_obj.get("cell_diagnostics") or {}
+    if isinstance(cell_targets, Mapping) and isinstance(cell_diags, Mapping):
+        checked_metrics = ("icc", "missing_rate", "cluster_size_cv", "treatment_prevalence", "overlap_rate")
+        for dgp_id, targ_map in cell_targets.items():
+            diag_map = cell_diags.get(dgp_id)
+            if not isinstance(targ_map, Mapping) or not isinstance(diag_map, Mapping):
+                continue
+            for mkey in checked_metrics:
+                if mkey not in targ_map or targ_map[mkey] is None:
+                    continue
+                obs_raw = diag_map.get(f"realized_{mkey}", diag_map.get(mkey))
+                if obs_raw is None:
+                    continue
+                targ_v = float(targ_map[mkey])
+                obs_v = float(obs_raw)
+                tol = max(0.08, 0.35 * abs(targ_v))
+                if abs(obs_v - targ_v) > tol:
+                    violations.append(
+                        SanityViolation(
+                            code="DGP_TARGET_NOT_REALIZED",
+                            dgp_id=str(dgp_id),
+                            method="<dgp>",
+                            message=(
+                                f"Cell '{dgp_id}' nominal {mkey}={targ_v:.3f} but realized {obs_v:.3f} "
+                                f"(|diff|={abs(obs_v - targ_v):.3f} > tol={tol:.3f})."
+                            ),
+                            remediation=f"Calibrate the data-generating mechanism in '{dgp_id}' so realized {mkey} matches {targ_v:.3f}.",
+                        )
+                    )
+
+    # 3. Assumption-Relaxation >= 4 Distinct Severity Points Gate (`M2` collapsed crossover fix)
+    gap_type = str(results_obj.get("gap_type") or p_extra.get("gap_type") or "").strip().lower()
+    if gap_type == "assumption_relaxation" and isinstance(sim_cells, Mapping) and sim_cells:
+        severities: set[float] = set()
+        for dgp_id in sim_cells:
+            for src_map in (
+                cell_diags.get(dgp_id) if isinstance(cell_diags, Mapping) else None,
+                cell_targets.get(dgp_id) if isinstance(cell_targets, Mapping) else None,
+            ):
+                if isinstance(src_map, Mapping):
+                    for skey in ("violation_severity", "delta", "severity"):
+                        if skey in src_map and src_map[skey] is not None:
+                            severities.add(round(float(src_map[skey]), 5))
+        if severities and len(severities) < 4:
+            violations.append(
+                SanityViolation(
+                    code="COLLAPSED_CROSSOVER_GRID",
+                    dgp_id="<crossover_grid>",
+                    method="<dgp>",
+                    message=(
+                        f"assumption_relaxation grid realized only {len(severities)} distinct violation_severity "
+                        f"level(s) {sorted(severities)}; >= 4 distinct severity levels (including delta=0) required."
+                    ),
+                    remediation="Span at least 4 monotone violation-severity levels (delta = 0, mild, moderate, severe) to locate the 2xMCSE crossover.",
+                )
+            )
+
+    # 4. Pairwise Non-Oracle Arm Degeneracy in Stress Cells (`B3` MICE == CC guard)
+    if isinstance(sim_cells, Mapping) and sim_cells:
+        base_id = baseline_dgp_id or select_baseline_dgp_id(sim_cells)
+        stress_ids = [str(k) for k in sim_cells if str(k) != base_id]
+        check_ids = stress_ids or [base_id]
+        first_map = sim_cells.get(base_id) or next(iter(sim_cells.values()))
+        non_oracle = [str(m) for m in (first_map or {}) if not is_oracle_arm(str(m))]
+
+        for idx_a, arm_a in enumerate(non_oracle):
+            for arm_b in non_oracle[idx_a + 1 :]:
+                if _comparable_estimand_group(arm_a) != _comparable_estimand_group(arm_b):
+                    continue
+                same_point_stem = _point_estimator_stem(arm_a) == _point_estimator_stem(arm_b)
+                max_point_diff = 0.0
+                max_se_diff = 0.0
+                compared_cells = 0
+                for cid in check_ids:
+                    cmap = sim_cells.get(cid) or {}
+                    ra = cmap.get(arm_a)
+                    rb = cmap.get(arm_b)
+                    if not isinstance(ra, Mapping) or not isinstance(rb, Mapping):
+                        continue
+                    compared_cells += 1
+                    max_point_diff = max(
+                        max_point_diff,
+                        abs(float(ra.get("bias", 0.0)) - float(rb.get("bias", 0.0))),
+                        abs(float(ra.get("rmse", 0.0)) - float(rb.get("rmse", 0.0))),
+                    )
+                    max_se_diff = max(
+                        max_se_diff,
+                        abs(float(ra.get("model_se_mean") or 0.0) - float(rb.get("model_se_mean") or 0.0)),
+                    )
+                if compared_cells > 0:
+                    has_se_comp = same_point_stem or bool(
+                        _SE_COMPARATOR_TOKEN_RE.search(arm_a) or _SE_COMPARATOR_TOKEN_RE.search(arm_b)
+                    )
+                    is_clone = (
+                        (max_point_diff < duplicate_tol and max_se_diff < duplicate_tol)
+                        if has_se_comp
+                        else (max_point_diff < duplicate_tol and len(stress_ids) >= 1)
+                    )
+                    if is_clone:
+                        violations.append(
+                            SanityViolation(
+                                code="PAIRWISE_DUPLICATE_ARM_BUG",
+                                dgp_id=check_ids[0],
+                                method=f"{arm_a},{arm_b}",
+                                message=(
+                                    f"Distinct non-Oracle arms '{arm_a}' and '{arm_b}' produced identical "
+                                    f"point/RMSE metrics (max diff={max_point_diff:.2e}, SE diff={max_se_diff:.2e}) across {compared_cells} cell(s)."
+                                ),
+                                remediation=f"Implement distinct estimation mechanics for '{arm_a}' vs '{arm_b}' (do not alias one estimator to another).",
+                            )
+                        )
+
+        # 5. Bias-Corrected Arm Directionality Check (`B1` Croon formula bug guard)
+        r_exec_val = max(int(results_obj.get("replications_executed") or 25), 1)
+        bc_arms = [m for m in non_oracle if _BIAS_CORRECTED_ARM_RE.search(m)]
+        naive_arms = [m for m in non_oracle if _UNCORRECTED_COUNTERPART_RE.search(m) and m not in bc_arms]
+        for bc_m in bc_arms:
+            matched_naives = [n for n in naive_arms if _comparable_estimand_group(n) == _comparable_estimand_group(bc_m)]
+            for nv_m in matched_naives:
+                active_bias_cells = 0
+                any_improvement = False
+                worst_pair: tuple[str, float, float] | None = None
+                for cid, cmap in sim_cells.items():
+                    if not isinstance(cmap, Mapping):
+                        continue
+                    r_bc = cmap.get(bc_m)
+                    r_nv = cmap.get(nv_m)
+                    if not isinstance(r_bc, Mapping) or not isinstance(r_nv, Mapping):
+                        continue
+                    b_bc = abs(float(r_bc.get("bias", 0.0)))
+                    b_nv = abs(float(r_nv.get("bias", 0.0)))
+                    se_bc = float(r_bc.get("empirical_se", 0.01))
+                    bias_mcse = float(r_bc.get("bias_mcse") or (se_bc / np.sqrt(r_exec_val)))
+                    if b_nv >= 0.025:
+                        active_bias_cells += 1
+                        if b_bc < b_nv:
+                            any_improvement = True
+                        if b_bc > max(1.15 * b_nv, b_nv + 2.5 * bias_mcse):
+                            worst_pair = (str(cid), b_bc, b_nv)
+                if active_bias_cells >= 1 and not any_improvement and worst_pair is not None:
+                    w_cid, w_bbc, w_bnv = worst_pair
+                    violations.append(
+                        SanityViolation(
+                            code="BIAS_CORRECTED_ARM_WORSE_THAN_NAIVE",
+                            dgp_id=w_cid,
+                            method=bc_m,
+                            message=(
+                                f"Bias-corrected arm '{bc_m}' never reduced |bias| below naive counterpart '{nv_m}' "
+                                f"and had strictly larger |bias| ({w_bbc:.4f} vs {w_bnv:.4f}) in '{w_cid}'."
+                            ),
+                            remediation=f"Check sign, reliability matrix, or variance-covariance attenuation denominator in '{bc_m}'.",
+                        )
+                    )
+
+    # 6. Real-Data Empirical Illustration Pairwise Arm Clone Check (`B1` TIMSS 30.623 == 30.623 guard)
+    emp = results_obj.get("empirical_illustration")
+    if isinstance(emp, Mapping):
+        emp_arms = emp.get("arm_estimates") or emp.get("estimates") or {}
+        if isinstance(emp_arms, Mapping):
+            e_names = [str(k) for k, v in emp_arms.items() if isinstance(v, Mapping) and not is_oracle_arm(str(k))]
+            for idx_a, arm_a in enumerate(e_names):
+                for arm_b in e_names[idx_a + 1 :]:
+                    if _comparable_estimand_group(arm_a) != _comparable_estimand_group(arm_b):
+                        continue
+                    va = emp_arms[arm_a]
+                    vb = emp_arms[arm_b]
+                    est_a = va.get("estimate", va.get("point_estimate"))
+                    est_b = vb.get("estimate", vb.get("point_estimate"))
+                    se_a = va.get("se", va.get("std_error", 0.0))
+                    se_b = vb.get("se", vb.get("std_error", 0.0))
+                    if est_a is None or est_b is None:
+                        continue
+                    same_stem = _point_estimator_stem(arm_a) == _point_estimator_stem(arm_b)
+                    p_diff = abs(float(est_a) - float(est_b))
+                    s_diff = abs(float(se_a or 0.0) - float(se_b or 0.0))
+                    has_se_comp = same_stem or bool(
+                        _SE_COMPARATOR_TOKEN_RE.search(arm_a) or _SE_COMPARATOR_TOKEN_RE.search(arm_b)
+                    )
+                    if (has_se_comp and p_diff < duplicate_tol and s_diff < duplicate_tol) or (
+                        not has_se_comp and p_diff < duplicate_tol
+                    ):
+                        violations.append(
+                            SanityViolation(
+                                code="EMPIRICAL_ARM_CLONE_BUG",
+                                dgp_id=str(emp.get("dataset_id") or "empirical_illustration"),
+                                method=f"{arm_a},{arm_b}",
+                                message=(
+                                    f"Empirical illustration arms '{arm_a}' and '{arm_b}' produced identical "
+                                    f"real-data estimate ({float(est_a):.6f}) and SE ({float(se_a or 0.0):.6f})."
+                                ),
+                                remediation="Apply each competing estimator's distinct weighting/imputation/score logic on the empirical dataset.",
+                            )
+                        )
+
+    return violations
+
+
+def verify_table_figure_value_consistency(
+    run_dir: str | Path,
+    *,
+    max_magnitude_factor: float = 1e4,
+) -> list[SanityViolation]:
+    """Catch extreme Table-vs-Figure numerical desynchronizations (such as `E2`'s `10^13` singular-matrix plot leak)."""
+    rdir = Path(run_dir)
+    res_p = rdir / "results.json"
+    if not res_p.is_file():
+        return []
+    try:
+        res_obj = json.loads(res_p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+    ref_magnitudes: list[float] = []
+
+    def _collect_reasonable_scalars(node: Any, depth: int = 0) -> None:
+        if depth > 5:
+            return
+        if isinstance(node, Mapping):
+            for k, v in node.items():
+                kl = str(k).lower()
+                if any(tok in kl for tok in ("estimate", "att", "ate", "late", "bias", "rmse", "coef", "effect")):
+                    if isinstance(v, (int, float)) and np.isfinite(float(v)):
+                        ref_magnitudes.append(abs(float(v)))
+                elif isinstance(v, (Mapping, list)):
+                    _collect_reasonable_scalars(v, depth + 1)
+        elif isinstance(node, list):
+            for item in node[:30]:
+                _collect_reasonable_scalars(item, depth + 1)
+
+    _collect_reasonable_scalars(res_obj)
+    scale_cap = max(max(ref_magnitudes, default=10.0) * max_magnitude_factor, 1e6)
+
+    violations: list[SanityViolation] = []
+    fig_json_candidates = list(rdir.glob("fig_*.json")) + list((rdir / "figures").glob("*.json"))
+    for fp in sorted(fig_json_candidates):
+        try:
+            fobj = json.loads(fp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        blob_nums = [
+            abs(float(x))
+            for x in re.findall(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", json.dumps(fobj))
+            if np.isfinite(float(x))
+        ]
+        exploding = [v for v in blob_nums if v > scale_cap]
+        if exploding:
+            violations.append(
+                SanityViolation(
+                    code="DISPLAY_METADATA_TABLE_DESYNC",
+                    dgp_id=fp.name,
+                    method="<figure_metadata>",
+                    message=(
+                        f"Figure metadata '{fp.name}' contains exploding numerical magnitude {max(exploding):.3e} "
+                        f"(exceeding table reference scale cap {scale_cap:.3e})."
+                    ),
+                    remediation="Regularize singular design matrices and assert plotted series match tabular estimates before rendering figures.",
+                )
+            )
+    return violations
+

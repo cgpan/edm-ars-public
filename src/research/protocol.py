@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable
+from typing import Any
 
 from src.research.gap_discovery import GAP_TYPES, coverage_replications
 
@@ -232,8 +233,10 @@ def render_protocol(protocol: SimulationProtocol) -> str:
         "## Frozen digest",
         protocol.digest(),
         "",
-        "Any result reported under this protocol must record this digest. A "
-        "protocol edited after the first run has a different one.",
+        (
+            "Any result reported under this protocol must record this digest. A "
+            "protocol edited after the first run has a different one."
+        ),
     ]
     return "\n".join(lines) + "\n"
 
@@ -275,3 +278,93 @@ def protocol_from_dict(
         deviations_policy=str(data.get("deviations_policy") or ""),
         extra=dict(data.get("extra") or {}),
     )
+
+
+def expand_crossed_factorial_grid(
+    factorial_factors: dict[str, Iterable[Any]],
+    *,
+    include_null_baseline: bool = True,
+    max_cells: int = 36,
+) -> tuple[list[str], dict[str, dict[str, Any]], dict[str, dict[str, str]]]:
+    """Expand a multi-factor dictionary into crossed DGP cell IDs, per-cell parameter targets, and short/full labels.
+
+    Resolves V10 Limitation `L4` (replacing 4-6 one-factor-at-a-time scenarios with
+    12-36 crossed factorial cells while keeping deterministic snake_case IDs and
+    publication-ready display labels).
+    """
+    import itertools
+    import re
+
+    clean_factors: list[tuple[str, list[Any]]] = []
+    for k, vals in factorial_factors.items():
+        fk = re.sub(r"[^a-z0-9_]+", "_", str(k).strip().lower()).strip("_")
+        vlist = list(vals)
+        if fk and vlist:
+            clean_factors.append((fk, vlist))
+    if not clean_factors:
+        return (["null_baseline"] if include_null_baseline else []), {}, {}
+
+    factor_names = [fk for fk, _ in clean_factors]
+    level_lists = [vlist for _, vlist in clean_factors]
+
+    cell_ids: list[str] = []
+    cell_targets: dict[str, dict[str, Any]] = {}
+    dgp_display_labels: dict[str, dict[str, str]] = {}
+
+    if include_null_baseline:
+        base_params = {fk: vlist[0] for fk, vlist in clean_factors}
+        cell_ids.append("null_baseline")
+        cell_targets["null_baseline"] = base_params
+        dgp_display_labels["null_baseline"] = {
+            "short": "Null Baseline",
+            "full": "Well-Specified Null Baseline ("
+            + ", ".join(f"{fk.upper()}={v}" for fk, v in base_params.items())
+            + ")",
+        }
+
+    for combo in itertools.product(*level_lists):
+        if len(cell_ids) >= max_cells:
+            break
+        params = dict(zip(factor_names, combo, strict=True))
+        if include_null_baseline and params == cell_targets.get("null_baseline"):
+            continue
+        parts: list[str] = []
+        short_parts: list[str] = []
+        full_parts: list[str] = []
+        for fk, val in params.items():
+            v_str = str(val).replace(".", "p").replace("-", "m").lower()
+            v_clean = re.sub(r"[^a-z0-9]+", "", v_str)
+            short_fk = fk.split("_")[0][:4]
+            parts.append(f"{short_fk}_{v_clean}")
+            short_parts.append(f"{short_fk.upper()}={val}")
+            full_parts.append(f"{fk.replace('_', ' ').title()}={val}")
+        cid = "cell_" + "_".join(parts)
+        cell_ids.append(cid)
+        cell_targets[cid] = params
+        dgp_display_labels[cid] = {
+            "short": ", ".join(short_parts)[:22],
+            "full": "; ".join(full_parts),
+        }
+
+    return cell_ids, cell_targets, dgp_display_labels
+
+
+def resolve_display_label(
+    raw_id: str,
+    label_map: dict[str, Any] | None = None,
+    *,
+    mode: str = "full",
+    max_short_len: int = 18,
+) -> str:
+    """Resolve an arm or DGP snake_case ID to its explicit `short` or `full` publication label."""
+    if isinstance(label_map, dict) and raw_id in label_map:
+        entry = label_map[raw_id]
+        if isinstance(entry, dict):
+            chosen = str(entry.get(mode) or entry.get("full") or entry.get("short") or "").strip()
+            if chosen:
+                return chosen[:max_short_len] if mode == "short" else chosen
+        elif isinstance(entry, str) and entry.strip():
+            s = entry.strip()
+            return s[:max_short_len] if mode == "short" else s
+    return ""
+

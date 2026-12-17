@@ -1069,6 +1069,7 @@ class FindingsMemory:
         *,
         study_id: str | None = None,
         falsifier_errors_override: int | None = None,
+        require_confirmatory_replications: bool = False,
     ) -> tuple[bool, list[str], FindingsMemory]:
         """Fail-closed Scientific KG v2 admission for QMARS methodological studies.
 
@@ -1083,6 +1084,7 @@ class FindingsMemory:
             candidate_dir,
             study_id=study_id,
             falsifier_errors_override=falsifier_errors_override,
+            require_confirmatory_replications=require_confirmatory_replications,
         )
 
 
@@ -1092,6 +1094,7 @@ def admit_methodological_finding(
     *,
     study_id: str | None = None,
     falsifier_errors_override: int | None = None,
+    require_confirmatory_replications: bool = False,
 ) -> tuple[bool, list[str], FindingsMemory]:
     """Fail-closed Scientific KG v2 admission for QMARS methodological studies."""
     from src.research.protocol import protocol_from_dict, verify_frozen
@@ -1128,6 +1131,13 @@ def admit_methodological_finding(
             reasons.append(
                 f"results.json protocol_sha256 ({res_sha[:12]}) != frozen_protocol ({proto_sha[:12]})."
             )
+        if proto is not None and (require_confirmatory_replications or (cdir / "paper.pdf").is_file()):
+            r_exec = int(results_obj.get("replications_executed") or 0)
+            r_targ = int(proto.replications)
+            if r_exec < r_targ:
+                reasons.append(
+                    f"Underpowered exploratory run: executed replications ({r_exec}) < frozen confirmatory target ({r_targ})."
+                )
 
     # Check falsifier_errors == 0
     if falsifier_errors_override is not None:
