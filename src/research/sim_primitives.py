@@ -135,6 +135,73 @@ def compute_cell_metrics_with_mcse(
     )
 
 
+def compute_conformal_cell_metrics_with_mcse(
+    replicate_coverages: Sequence[float] | np.ndarray,
+    replicate_widths: Sequence[float] | np.ndarray,
+    *,
+    target_coverage: float = 0.95,
+    dgp_id: str = "cell",
+    dgp_label: str = "",
+    method: str = "method",
+    total_replications: int | None = None,
+) -> SimulationCellResult:
+    """Compute Morris et al. (2019) cell metrics for prediction-interval / conformal studies.
+
+    In conformal / predictive-interval studies, each replication r yields an empirical
+    test-set predictive coverage rate ``c_r in [0, 1]`` and mean interval width ``w_r > 0``:
+    - ``coverage`` = mean(c_r), ``coverage_mcse`` = std(c_r, ddof=1) / sqrt(R_conv)
+    - ``bias`` = mean(c_r - target_coverage), ``rmse`` = sqrt(mean((c_r - target_coverage)^2))
+    - ``model_se_mean`` = mean(w_r) (mean prediction-interval width).
+    """
+    cov_arr = np.asarray(replicate_coverages, dtype=float).ravel()
+    wid_arr = np.asarray(replicate_widths, dtype=float).ravel()
+    if cov_arr.shape != wid_arr.shape:
+        raise ValueError(
+            f"replicate_coverages shape {cov_arr.shape} != replicate_widths shape {wid_arr.shape}"
+        )
+    total_r = int(total_replications if total_replications is not None else len(cov_arr))
+    valid = np.isfinite(cov_arr) & np.isfinite(wid_arr) & (wid_arr >= 0.0)
+    c_c = cov_arr[valid]
+    w_c = wid_arr[valid]
+    r_conv = int(len(c_c))
+    if r_conv < 1:
+        raise SimulationContractError(f"{dgp_id}/{method}: zero valid conformal replications")
+
+    target = float(target_coverage)
+    errors = c_c - target
+    bias = float(np.mean(errors))
+    emp_se = math.sqrt(max(float(np.var(c_c, ddof=1)) if r_conv > 1 else 0.0, 0.0))
+    emp_se_mcse = emp_se / math.sqrt(2.0 * max(r_conv - 1, 1))
+    sq_err = errors ** 2
+    rmse = math.sqrt(max(float(np.mean(sq_err)), 0.0))
+    rmse_mcse = _fast_jackknife_rmse_mcse(sq_err) if r_conv >= 3 else 0.0
+    cov_mean = float(np.mean(c_c))
+    binom_mcse = math.sqrt(max(cov_mean * (1.0 - cov_mean), 0.0) / float(r_conv))
+    bias_mcse = binom_mcse
+    cov_mcse = binom_mcse
+    width_mean = float(np.mean(w_c))
+
+    return SimulationCellResult(
+        dgp_id=str(dgp_id),
+        dgp_label=str(dgp_label or dgp_id),
+        method=str(method),
+        replications=r_conv,
+        true_estimand=target,
+        bias=bias,
+        bias_mcse=bias_mcse,
+        rmse=rmse,
+        rmse_mcse=rmse_mcse,
+        empirical_se=emp_se,
+        empirical_se_mcse=emp_se_mcse,
+        model_se_mean=width_mean,
+        coverage=cov_mean,
+        coverage_mcse=cov_mcse,
+        nominal_coverage=target,
+        convergence_rate=float(r_conv) / float(total_r),
+        non_converged_count=max(0, total_r - r_conv),
+    )
+
+
 def compute_pairwise_contrasts(
     estimates_by_method: Mapping[str, Sequence[float] | np.ndarray],
     true_estimand: float,
@@ -335,7 +402,7 @@ def cluster_robust_ols_se(
     """CR1 Liang-Zeger finite-cluster sandwich standard errors for OLS `(G/(G-1) * (N-1)/(N-k))`."""
     X_arr = np.asarray(X, dtype=float)
     e_arr = np.asarray(residuals, dtype=float).ravel()
-    cl_arr = np.asarray(cluster_id)
+    cl_arr = np.asarray([str(x) for x in cluster_id], dtype=str)
     n_obs, k_params = X_arr.shape
     _, inv_idx = np.unique(cl_arr, return_inverse=True)
     n_clusters = int(inv_idx.max()) + 1 if n_obs > 0 else 0

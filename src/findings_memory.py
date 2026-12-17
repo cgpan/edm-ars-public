@@ -1054,12 +1054,26 @@ def admit_methodological_finding(
             reasons.append(f"falsifier_errors={falsifier_errors_override} (must be 0).")
     else:
         checked_any_falsifier = False
+        pdf_p = cdir / "paper.pdf"
+        sonnet_txt_p = cdir / "v7_posthoc_falsifier_sonnet_text.json"
+        has_sonnet_txt_fb = sonnet_txt_p.is_file()
         for fname in (
             "v7_posthoc_falsifier_anthropic.json",
+            "v7_posthoc_falsifier_sonnet_text.json",
             "v7_posthoc_falsifier_deepseek.json",
             "v7_posthoc_falsifier.json",
         ):
-            rep = _read_json_safe(cdir / fname)
+            fpath = cdir / fname
+            if (
+                fname == "v7_posthoc_falsifier_deepseek.json"
+                and has_sonnet_txt_fb
+                and fpath.is_file()
+                and pdf_p.is_file()
+                and fpath.stat().st_mtime < pdf_p.stat().st_mtime - 5.0
+            ):
+                # Superseded pre-repair DeepSeek report when DeepSeek balance exhausted and Sonnet text-mode fallback ran
+                continue
+            rep = _read_json_safe(fpath)
             if isinstance(rep, Mapping):
                 checked_any_falsifier = True
                 n_err = int(rep.get("n_errors") if rep.get("n_errors") is not None else -1)

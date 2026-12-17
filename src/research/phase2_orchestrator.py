@@ -19,6 +19,7 @@ Enforces the strict two-phase human-in-the-loop contract:
 from __future__ import annotations
 
 import ast
+import html
 import json
 import os
 import re
@@ -50,7 +51,7 @@ from src.display_subgraph import (
 from src.findings_memory import admit_methodological_finding
 from src.latex_repair import escape_specials
 from src.numbers import inventory
-from src.research.empirical_illustration import run_empirical_illustration
+from src.research.empirical_illustration import build_empirical_displays, run_empirical_illustration
 from src.research.methodology_display_first import (
     run_methodology_display_first,
     run_methodology_step_d3_and_release,
@@ -234,6 +235,14 @@ def build_verified_references_bib(candidate_dir: Path) -> list[str]:
     used_keys: set[str] = {"morris2019ademp", "boulesteix2013neutral", "siepe2024prereg", "pawel2024qrp"}
     blocks = list(canonical_entries)
 
+    def _esc_bib(val: Any) -> str:
+        s = html.unescape(str(val or "")).replace("{", "").replace("}", "")
+        s = re.sub(r"(?<!\\)&", r"\\&", s)
+        s = re.sub(r"(?<!\\)%", r"\\%", s)
+        s = re.sub(r"(?<!\\)#", r"\\#", s)
+        s = re.sub(r"(?<!\\)_", r"\\_", s)
+        return s.strip()
+
     meta_p = candidate_dir / "verified_neighbours_metadata.json"
     if meta_p.is_file():
         meta_list = json.loads(meta_p.read_text(encoding="utf-8"))
@@ -245,10 +254,10 @@ def build_verified_references_bib(candidate_dir: Path) -> list[str]:
                 key = f"{key}{idx}"
             used_keys.add(key)
             authors = rec.get("authors") or ["Anonymous"]
-            auth_str = " and ".join(str(a).replace("{", "").replace("}", "") for a in authors[:6])
-            title = str(rec.get("title") or "Untitled").replace("{", "").replace("}", "")
+            auth_str = " and ".join(_esc_bib(a) for a in authors[:6])
+            title = _esc_bib(rec.get("title") or "Untitled")
             year = str(rec.get("year") or "2024")
-            venue = str(rec.get("venue") or "").replace("{", "").replace("}", "")
+            venue = _esc_bib(rec.get("venue") or "")
             doi = str(rec.get("doi") or "").strip()
             aid = str(rec.get("arxiv_id") or "").strip()
             if venue and "arxiv" not in venue.lower():
@@ -304,6 +313,8 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
         "n_obs",
         "analytic_n",
         "raw_n",
+        "empirical_analytic_n",
+        "empirical_raw_n",
         "n_clusters",
         "n_covariates",
         "paired_replications",
@@ -319,7 +330,12 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
             disp = f"{int(round(float(raw))):,}"
         elif isinstance(raw, (float, np.floating)):
             fv = float(raw)
-            disp = "--" if not np.isfinite(fv) else f"{fv:.3f}"
+            if not np.isfinite(fv):
+                disp = "--"
+            elif 0.0 < abs(fv) < 0.0005:
+                disp = f"{fv:.4f}"
+            else:
+                disp = f"{fv:.3f}"
             if disp.startswith("-"):
                 disp = r"\ensuremath{-}" + disp[1:]
         else:
@@ -330,7 +346,32 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
 
 
 _DISPLAY_ACRONYMS = frozenset(
-    {"cr", "cr1", "cr2", "cr3", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "mar", "mnar", "mcar", "ics", "iid", "scp", "hcp", "se", "rct", "ema"}
+    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "fpc", "se", "rct", "ema", "cc", "mice"}
+)
+
+_COMPOUND_TOKEN_MAP: tuple[tuple[str, str], ...] = (
+    ("personmeancentered", "Person-Mean-Centered"),
+    ("nickellcorrected", "Nickell-Corrected"),
+    ("pooleduncentered", "Pooled Uncentered"),
+    ("structurednonresponse", "Structured Nonresponse"),
+    ("clusterweighted", "Cluster-Weighted"),
+    ("crossfitted", "Cross-Fitted"),
+    ("shortt", "Short-T"),
+    ("longt", "Long-T"),
+    ("highmiss", "High-Missingness"),
+    ("lowmiss", "Low-Missingness"),
+    ("lowtrait", "Low-Trait"),
+    ("hightrait", "High-Trait"),
+    ("pseudotrue", "(Pseudo-True)"),
+    ("known_mu", "(Known Person Mean)"),
+    ("tau_0^2", "Intercept Variance"),
+    ("tau 0^2", "Intercept Variance"),
+    ("tau0", "(Intercept Variance)"),
+    ("tau2=", "Trait Var.="),
+    ("miss=mcar", "MCAR"),
+    ("miss=mar", "MAR"),
+    ("miss=mnar", "MNAR"),
+    ("miss=structured", "Structured Missingness"),
 )
 
 
@@ -338,6 +379,13 @@ def _humanize_display_label(raw: str) -> str:
     txt = str(raw or "").strip()
     if not txt:
         return ""
+    for src_tok, dst_tok in _COMPOUND_TOKEN_MAP:
+        txt = re.sub(re.escape(src_tok), dst_tok, txt, flags=re.IGNORECASE)
+    if ":" in txt and ("T=" in txt or "Trait Var." in txt):
+        head, tail = txt.split(":", 1)
+        head_clean = _humanize_display_label(head.strip())
+        tail_clean = re.sub(r"\s+", " ", tail.strip())
+        return f"{head_clean} ({tail_clean})".replace("%", r"\%").replace("&", r"\&")
     if " " in txt and "_" not in txt:
         return txt.replace("_", " ").replace("%", r"\%").replace("&", r"\&")
     parts = [p for p in re.split(r"[_\s]+", txt) if p]
@@ -407,6 +455,15 @@ def _populate_named_contrasts_and_reconcile(results_obj: dict[str, Any]) -> None
         }
     if named:
         results_obj["named_contrasts"] = named
+    if any(
+        kw in f"{results_obj.get('title', '')} {results_obj.get('estimand', '')}".lower()
+        for kw in ("conformal", "prediction interval", "prediction set", "predictive coverage")
+    ):
+        for _dgp_k, arm_map in (results_obj.get("simulation_cells") or {}).items():
+            if isinstance(arm_map, Mapping):
+                for _arm_k, cell_rec in arm_map.items():
+                    if isinstance(cell_rec, dict) and "model_se_mean" in cell_rec:
+                        cell_rec["mean_interval_width"] = cell_rec["model_se_mean"]
 
 
 def _build_generic_displays(
@@ -432,16 +489,42 @@ def _build_generic_displays(
             methods_order.append(c.method)
         cell_map[(c.dgp_id, c.method)] = c
 
+    distinct_noms = sorted({round(float(c.nominal_coverage), 4) for c in contract.cells})
     cov_pct = int(round(contract.nominal_coverage * 100))
+    multi_nom = len(distinct_noms) > 1
+    nom_cap_txt = (
+        "Scenario-Specific Nominal " + "/".join(f"{int(round(v * 100))}\\%" for v in distinct_noms) + " Coverage"
+        if multi_nom
+        else f"Nominal {cov_pct}\\% Coverage"
+    )
+    cov_col_hdr = r"Emp.\ Cov.\ (MCSE)" if multi_nom else f"{cov_pct}\\% Cov.\\ (MCSE)"
+    is_conformal_disp = any(
+        kw in f"{contract.title} {contract.estimand}".lower()
+        for kw in ("conformal", "prediction interval", "prediction set", "predictive coverage")
+    )
+    mod_col_hdr = "Mean Width" if is_conformal_disp else r"Mod.\ SE"
+    bias_col_hdr = r"Cov.\ Dev.\ (MCSE)" if is_conformal_disp else "Bias (MCSE)"
+    rmse_col_hdr = r"Cov.\ RMSE (MCSE)" if is_conformal_disp else "RMSE (MCSE)"
+    empse_col_hdr = r"Rep.\ SD (MCSE)" if is_conformal_disp else r"Emp.\ SE (MCSE)"
+    mod_note_txt = (
+        r"Cov.\ Dev.\ (empirical minus nominal coverage), Cov.\ RMSE (root mean squared replicate coverage deviation), "
+        r"Rep.\ SD (between-replicate coverage SD), and Emp.\ Cov.\ carry Morris et al.\ (2019) MCSEs in parentheses; "
+        r"Mean Width (average prediction-interval width) and Conv.\ (proportion of numerically converged replications) are summary diagnostics."
+        if is_conformal_disp
+        else (
+            r"Bias, RMSE, empirical SE, and coverage are reported with Morris et al.\ (2019) MCSEs in parentheses; "
+            r"Model SE mean and Conv.\ (proportion of numerically converged replications) are summary diagnostics."
+        )
+    )
     t1: list[str] = [
         r"\begin{table}[t]",
         r"\centering",
-        f"\\caption{{Monte Carlo Performance Across Preregistered Scenarios ($R = \\val{{results.replications_executed}}$ Replications; Nominal {cov_pct}\\% Coverage)}}",
+        f"\\caption{{Monte Carlo Performance Across Preregistered Scenarios ($R = \\val{{results.replications_executed}}$ Replications; {nom_cap_txt})}}",
         r"\label{tab:sim_tab1_performance}",
         r"\resizebox{\textwidth}{!}{%",
         r"\begin{tabular}{llrrrrrr}",
         r"\toprule",
-        f"Scenario & Estimator & Bias (MCSE) & RMSE (MCSE) & Emp.\\ SE (MCSE) & Mod.\\ SE & {cov_pct}\\% Cov.\\ (MCSE) & Conv. \\\\",
+        f"Scenario & Estimator & {bias_col_hdr} & {rmse_col_hdr} & {empse_col_hdr} & {mod_col_hdr} & {cov_col_hdr} & Conv. \\\\",
         r"\midrule",
     ]
     for di, dgp_id in enumerate(dgp_order):
@@ -451,8 +534,22 @@ def _build_generic_displays(
                 continue
             safe_m = re.sub(r"[^A-Za-z0-9_]", "_", meth)
             p = f"results.simulation_cells.{safe_d}.{safe_m}"
-            lbl = _humanize_display_label(dgp_labels[dgp_id]) if mi == 0 else ""
-            m_esc = _humanize_display_label(meth)
+            lbl = (
+                _humanize_display_label(dgp_labels[dgp_id])
+                .replace("#", r"\#")
+                .replace("$", r"\$")
+                .replace("^", r"\textasciicircum{}")
+                .replace("~", r"\textasciitilde{}")
+                if mi == 0
+                else ""
+            )
+            m_esc = (
+                _humanize_display_label(meth)
+                .replace("#", r"\#")
+                .replace("$", r"\$")
+                .replace("^", r"\textasciicircum{}")
+                .replace("~", r"\textasciitilde{}")
+            )
             t1.append(
                 f"{lbl} & {m_esc} & "
                 f"\\val{{{p}.bias}} (\\val{{{p}.bias_mcse}}) & "
@@ -469,8 +566,8 @@ def _build_generic_displays(
         r"\end{tabular}%",
         r"}",
         r"\begin{flushleft}\scriptsize \textit{Note.} Frozen ADEMP protocol digest \texttt{" + contract.protocol_sha256[:16] + r"}. "
-        r"Bias, RMSE, empirical SE, and coverage are reported with Morris et al.\ (2019) MCSEs in parentheses; "
-        r"Model SE mean and Conv.\ (proportion of numerically converged replications) are summary diagnostics.\end{flushleft}",
+        + mod_note_txt
+        + r"\end{flushleft}",
         r"\end{table}",
     ]
     t1_path = tables_dir / "sim_tab1_performance.tex"
@@ -504,22 +601,35 @@ def _build_generic_displays(
         ax1.errorbar(xs, covs, yerr=cerrs, fmt=mk, color=col, label=_humanize_display_label(meth).replace(r"\%", "%").replace(r"\&", "&"), markersize=5.2, capsize=2.2)
         ax2.errorbar(xs, rmses, yerr=rerrs, fmt=mk, color=col, label=_humanize_display_label(meth).replace(r"\%", "%").replace(r"\&", "&"), markersize=5.2, capsize=2.2)
 
-    ax1.axhline(contract.nominal_coverage, color="#111111", linestyle="--", linewidth=1.0, label=f"Nominal {contract.nominal_coverage:.2f}")
-    ax1.axhspan(contract.nominal_coverage - 0.01, contract.nominal_coverage + 0.01, color="#888888", alpha=0.14)
+    if multi_nom:
+        dgp_noms = [
+            next((float(cell_map[(d, m)].nominal_coverage) for m in methods_order if (d, m) in cell_map), contract.nominal_coverage)
+            for d in plot_dgps
+        ]
+        ax1.plot(x, dgp_noms, "k--", linewidth=1.0, marker="_", markersize=14, label="Scenario Nominal Target")
+    else:
+        ax1.axhline(contract.nominal_coverage, color="#111111", linestyle="--", linewidth=1.0, label=f"Nominal {contract.nominal_coverage:.2f}")
+        ax1.axhspan(contract.nominal_coverage - 0.01, contract.nominal_coverage + 0.01, color="#888888", alpha=0.14)
     short_xlbls = [
-        textwrap.fill(_humanize_display_label(dgp_labels[d]).replace(r"\%", "%").replace(r"\&", "&"), width=16) for d in plot_dgps
+        textwrap.fill(
+            _humanize_display_label(dgp_labels[d]).split(" (")[0].replace(r"\%", "%").replace(r"\&", "&"),
+            width=18,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        for d in plot_dgps
     ]
     ax1.set_xticks(x)
     ax1.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
-    ax1.set_ylabel(f"Empirical {cov_pct}% Coverage (±1.96 MCSE)")
+    ax1.set_ylabel("Empirical Coverage (±1.96 MCSE)" if multi_nom else f"Empirical {cov_pct}% Coverage (±1.96 MCSE)")
     ax1.set_ylim(-0.04, 1.04)
     ax1.set_title("A. Nominal Coverage Across Scenarios", fontweight="bold")
 
     ax2.set_xticks(x)
     ax2.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
-    ax2.set_ylabel("Root Mean Squared Error (±1.96 MCSE)")
+    ax2.set_ylabel("Coverage RMSE (±1.96 MCSE)" if is_conformal_disp else "Root Mean Squared Error (±1.96 MCSE)")
     ax2.set_ylim(0.0, None)
-    ax2.set_title("B. Estimation RMSE Across Scenarios", fontweight="bold")
+    ax2.set_title("B. Coverage RMSE Across Scenarios" if is_conformal_disp else "B. Estimation RMSE Across Scenarios", fontweight="bold")
 
     handles, labels = ax1.get_legend_handles_labels()
     fig.legend(handles, labels, loc="lower center", ncol=min(len(labels), 5), frameon=False, bbox_to_anchor=(0.5, -0.09), fontsize=8.2)
@@ -708,9 +818,13 @@ def freeze_confirmed_candidate(
 # ---------------------------------------------------------------------------
 def _strip_code_fences(raw: str) -> str:
     txt = (raw or "").strip()
-    if txt.startswith("```"):
-        txt = re.sub(r"^```(?:python|py)?\s*", "", txt)
-        txt = re.sub(r"\s*```$", "", txt)
+    if "```" in txt:
+        blocks = re.findall(r"```(?:[A-Za-z0-9_+-]+)?\s*\n(.*?)```", txt, flags=re.DOTALL)
+        if blocks:
+            txt = max(blocks, key=len)
+        else:
+            txt = re.sub(r"^.*?```(?:[A-Za-z0-9_+-]+)?\s*\n", "", txt, count=1, flags=re.DOTALL)
+            txt = re.sub(r"\s*```.*$", "", txt, flags=re.DOTALL)
     return txt.strip() + "\n"
 
 
@@ -719,7 +833,7 @@ def execute_frozen_candidate(
     candidate_dir: str | Path,
     router: Phase2LLMRouter,
     custom_runner: CustomSimRunner | None = None,
-    max_codegen_retries: int = 3,
+    max_codegen_retries: int = 5,
     dry_run_reps: int | None = None,
     smoke_reps: int = 20,
     sanity_reps: int = 25,
@@ -765,7 +879,8 @@ def execute_frozen_candidate(
             "STRICT REQUIREMENTS:\n"
             "1. Use ONLY standard library + numpy, scipy, pandas, sklearn, statsmodels, plus QMARS's tested "
             "primitives `from src.research.sim_primitives import compute_cell_metrics_with_mcse, "
-            "compute_pairwise_contrasts, calibrate_logistic_intercept, cluster_robust_ols_se` "
+            "compute_conformal_cell_metrics_with_mcse, compute_pairwise_contrasts, calibrate_logistic_intercept, "
+            "cluster_robust_ols_se` "
             "(and optional `src.research.reference_packages` if R helpers are used; NO network imports, "
             "NO subprocess, NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
             "2. MUST import `protocol_from_dict, verify_frozen` from `src.research.protocol` and "
@@ -782,17 +897,68 @@ def execute_frozen_candidate(
             "   Multiply every DGP sample size (or number of clusters) by `size_scale` (rounded to int) "
             "so pre-run N_small vs 2*N_small sanity verification tests asymptotic consistency!\n"
             "   EXACT `src.research.sim_primitives` signatures & return types (FOLLOW VERBATIM):\n"
-            "     - `cell_res: SimulationCellResult = compute_cell_metrics_with_mcse(estimates, model_ses, "
-            "true_estimand, dgp_id=..., dgp_label=..., method=..., nominal_coverage=0.95)` "
-            "(RETURNS a `SimulationCellResult` directly — append `cell_res` directly to `cells` and use "
-            "`cell_res.to_dict()` for CSV rows; DO NOT wrap `cell_res` in another `SimulationCellResult(...)`!).\n"
+            "     - For point/interval parameter-estimation studies: `cell_res: SimulationCellResult = "
+            "compute_cell_metrics_with_mcse(estimates, model_ses, true_estimand, dgp_id=..., dgp_label=..., "
+            "method=..., nominal_coverage=0.95)` (RETURNS `SimulationCellResult` directly — DO NOT re-wrap!).\n"
+            "     - For conformal / prediction-interval studies (where each replication produces test-set empirical "
+            "predictive coverage `c_r in [0,1]` and mean interval width `w_r > 0`): USE `cell_res: SimulationCellResult = "
+            "compute_conformal_cell_metrics_with_mcse(rep_coverages, rep_widths, target_coverage=nom_cov, dgp_id=..., "
+            "dgp_label=..., method=...)` where `nom_cov` is ONE uniform nominal coverage level across all cells "
+            "(matching `1 - alpha` used to construct the conformal quantiles AND passed as `nominal_coverage=nom_cov` to "
+            "`SimulationResultsContract` — NEVER build 90% intervals while scoring against `target_coverage=0.95`!) "
+            "and Oracle uses the TRUE conditional mean `mu_true` + TRUE total marginal/conditional SD `sqrt(tau^2 + sigma^2)`.\n"
             "     - `contrasts_dict: dict = compute_pairwise_contrasts(estimates_by_method, true_estimand, "
             "model_ses_by_method=..., nominal_coverage=0.95, dgp_id=...)` (store per cell under `results_obj['paired_contrasts'][dgp_id]`).\n"
             "     - `se_vec: np.ndarray = cluster_robust_ols_se(X, residuals, cluster_id)` "
-            "(takes ONLY 3 args `(X, residuals, cluster_id)` and returns a 1-D vector of SEs for all columns of `X`, e.g. `float(se_vec[-1])`).\n"
+            "(takes ONLY 3 args `(X, residuals, cluster_id)` and returns a 1-D vector of SEs for all columns of `X`, e.g. `float(se_vec[-1])`). "
+            "CRITICAL FOR WEIGHTED LEAST SQUARES (WLS): `cluster_robust_ols_se` uses bread `(X'X)^{-1}`, so for WLS with weights `w` "
+            "you MUST pass `Xw = X * np.sqrt(w)[:, None]` and `rw = resid * np.sqrt(w)` into `cluster_robust_ols_se(Xw, rw, cluster_id)` "
+            "(passing unweighted `X` with `w * resid` corrupts the bread and inflates SE by 2x-4x!).\n"
             "     - `alpha: float = calibrate_logistic_intercept(linear_predictor, target_rate)`.\n"
+            "   MATHEMATICAL & VARIANCE FIDELITY RULES (enforced by R=30 Pre-Run Sanity Oracle):\n"
+            "     - In the baseline validity cell (`null_baseline` / `mcar`), every non-naive competing arm MUST achieve "
+            "nominal coverage (`>= 0.85`), near-zero bias (`|bias| <= 1.5 * empirical_se`), and `model_se_mean` within `1.35x` "
+            "of `empirical_se`! Check: (a) ALL arms estimate the EXACT same population parameter `true_estimand` (e.g. marginal "
+            "mean `E[Y]` vs group-0 intercept `E[Y|G=0]` — never confuse regression intercept with marginal mean!), and use "
+            "EXACTLY ONE `dgp_id = cell.lower()` per entry in `dgp_cells` (never split `dgp_id` into `_mu`/`_gap` suffixes); "
+            "(b) Multiple imputation (`MICE`) Rubin's rules total variance MUST include within-imputation variance `bar_U + (1 + 1/M)*B` "
+            "(never between-imputation `B` alone!); (c) Delete-a-group jackknife with `G` groups (`G <= 30`) across `H` strata of `m_h` PSUs "
+            "MUST assign PSUs across strata using a global running counter `(global_psu_idx % G)` (NEVER reset `k=0..m_h-1` inside each stratum, "
+            "which leaves `G - m_h` groups empty when `m_h < G`!) AND multiply jackknife SE by "
+            "`scipy.stats.t.ppf(1 - (1 - nominal_coverage)/2, df=G - 1) / 1.959964` so normal `1.96 * SE` intervals reflect `t_{G-1}` degrees of freedom; "
+            "(d) Psychometric Croon / plausible-value latent regression `zeta = beta * eta + u`: when BOTH `eta` and `zeta` "
+            "are latent variables measured by ordinal probit indicators `Y* = sqrt(rho)*latent + sqrt(1-rho)*eps` against `N(0,1)` "
+            "thresholds, scale identification requires `Var(eta) = 1` AND `Var(zeta) = 1` in the DGP (`zeta = beta*eta + sqrt(1 - beta**2)*(v + w)` "
+            "where `Var(v + w) = 1`). In Stage-1 ordinal CFA, map observed categories `Y[:,k] in 1..C` to empirical normal-ogive scores "
+            "`m_c = (phi(alp_{c-1}) - phi(alp_c)) / p_c` with attenuation `a1_k = sum_c p_c * m_c**2`, invert the 3-term Mehler-Hermite "
+            "covariance `a1_k*a1_l*r + a2_k*a2_l*r^2 + a3_k*a3_l*r^3 = cov_M[k,l]` via 5 vectorized Newton steps to estimate polychoric "
+            "`R_poly`, form ULS regression factor scores `f_hat = (M - M.mean(0)) @ solve(cov_M + 1e-6*I, a1*lam)` (`r2 = clip((a1*lam) @ w, 0.05, 0.999)`) "
+            "standardized to unit SD `fe, fz`, and use ALL exact arm names from `protocol.extra['arms']`: uncorrected FSR regresses `fz ~ 1 + fe`; "
+            "Croon divides by BOTH construct reliabilities `atten = sqrt(r2e * r2z)` (`b_croon = b_fsr / atten`, propagating reliability variance via "
+            "`se_croon = sqrt((se_fsr / atten)**2 + (b_croon**2 / (2*G))*((1 - r2e)**2 + (1 - r2z)**2)) * t_scale`); and Rubin-proper bivariate "
+            "Plausible Values (`M >= 5`) draw `b_m ~ N(b_croon, se_croon)` per imputation `m`, form `Sig_lat = [[1, b_m], [b_m, 1]]` and "
+            "`C_mat = [[sqrt(r2e), b_m*sqrt(r2z)], [b_m*sqrt(r2e), sqrt(r2z)]]`, draw `(eta_m, zeta_m)` from conditional Gaussian posterior "
+            "`mu = [fe, fz] @ (C_mat @ inv(Sig_obs)).T` with `Sig_post = Sig_lat - Gain @ C_mat.T`, fit cluster-robust OLS `zeta_m ~ 1 + eta_m`, "
+            "and pool via Rubin's rules `sqrt(mean(u_m) + (1 + 1/M)*var(q_m, ddof=1)) * t_scale`, ALWAYS including the `oracle` arm in `cells`; "
+            "(e) For cluster-level AIPW comparing individual-weighted `iATE` vs equal-cluster-weighted `cATE`: once per-cluster AIPW treatment-effect "
+            "score `psi_cl[j] = (mu1_j - mu0_j) + A_j*(ybar_j - mu1_j)/e_j - (1 - A_j)*(ybar_j - mu0_j)/(1 - e_j)` is computed on the outcome scale, "
+            "equal-cluster `cATE` is simply `cate = np.mean(psi_cl)` with `se_cate = (np.std(psi_cl, ddof=1) / np.sqrt(J)) * t_scale` "
+            "(NEVER divide `psi_cl[j]` by cluster size `S[j]` when computing `cATE`!), and individual-weighted `iATE` is "
+            "`iate = np.sum(S * psi_cl) / np.sum(S)` with `infl_j = (S / np.mean(S)) * (psi_cl - iate)` and `se_iate = (np.std(infl_j, ddof=1) / np.sqrt(J)) * t_scale`. "
+            "For random-intercept LMM / Empirical-Bayes cluster shrinkage (`EB-LMM`), estimate between/within variance components `(tau2_hat, sigma2_hat)` "
+            "in closed form via one-way ANOVA on cluster means (NEVER call `statsmodels.MixedLM.from_formula` inside replication loops!) "
+            "and fit precision-weighted GLS `w_j = 1.0 / np.maximum(tau2_hat + sigma2_hat / S_j, 1e-6)` on cluster-level design `[1, A, Sc, A*Sc]` "
+            "with cluster sandwich SEs (times `t_scale` using `df = max(J - 1, 2)`, NEVER `folds - 1`!); when `iate = b_A + b_AS * Sbar_w` and "
+            "`cate = b_A + b_AS * Sbar_c`, propagate interaction variance via `sqrt(se_A**2 + Sbar**2 * se_AS**2)`; and in cross-fitted AIPW, "
+            "ALWAYS guard every fold fit against rare single-arm folds (`if (train & (A == a_val)).sum() >= 2: ... else: ybar[train].mean()`, "
+            "`if np.unique(A[train]).size >= 2: ... else: 0.5`, and `pe = np.clip(pe, 0.05, 0.95)`).\n"
             "   NEVER wrap estimator calls in a broad `except Exception: est, se = np.nan, np.nan` that hides "
             "`TypeError`/`ValueError`/`KeyError`; only catch `np.linalg.LinAlgError`!\n"
+            "   CPU SPEED REQUIREMENT: Vectorize across observations/items so R=20 finishes in <4s and full R (>=1,600) "
+            "finishes in <120s on local CPU. NEVER call `scipy.stats.multivariate_normal.cdf` inside nested `minimize_scalar` "
+            "item-pair loops, NEVER run inner bootstrap loops inside replications, and NEVER construct per-cluster pandas "
+            "DataFrames inside the replication loop; for ordinal polychoric/IRT/CFA simulations use closed-form normal-quantile / "
+            "Pearson-attenuation / vectorized Gauss-Hermite NumPy operations.\n"
             "   For cluster-weighted individual-average estimators `sum_j sum_i psi_{ji} / sum_j N_j`, the cluster "
             "influence score is `infl_j = (psi_c_j - est * N_j) / np.mean(N_j)` with `SE = np.std(infl_j, ddof=1) / np.sqrt(J)` "
             "(NEVER divide by `N_tot` AND `sqrt(J)`, which understates SE by `J`!).\n"
@@ -853,25 +1019,37 @@ def execute_frozen_candidate(
             smoke_dir.mkdir(parents=True, exist_ok=True)
             env = dict(os.environ)
             env["PYTHONPATH"] = str(REPO_ROOT)
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(sim_script),
-                    "--frozen-protocol",
-                    str(frozen_path),
-                    "--output-dir",
-                    str(smoke_dir),
-                    "--replications",
-                    str(smoke_reps),
-                ],
-                cwd=str(REPO_ROOT),
-                env=env,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=180,
-                check=False,
-            )
+            try:
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(sim_script),
+                        "--frozen-protocol",
+                        str(frozen_path),
+                        "--output-dir",
+                        str(smoke_dir),
+                        "--replications",
+                        str(smoke_reps),
+                    ],
+                    cwd=str(REPO_ROOT),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=45,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                shutil.rmtree(smoke_dir, ignore_errors=True)
+                last_err = (
+                    f"Smoke test TIMED OUT after 45s at R={smoke_reps}! Your script is >50x too slow for "
+                    f"R={target_reps}. Vectorize per-replicate operations in NumPy and eliminate slow nested "
+                    "Python/scipy scalar optimization loops (e.g., DO NOT call scipy.stats.multivariate_normal.cdf "
+                    "inside minimize_scalar over item pairs, inner bootstrap loops, or per-cluster DataFrames) "
+                    f"so R={smoke_reps} finishes in <4 seconds."
+                )
+                print(f"[sim_codegen] attempt {attempt} failed: {last_err[:300]}", flush=True)
+                continue
             smoke_res_p = smoke_dir / "results.json"
             if proc.returncode == 0 and smoke_res_p.is_file():
                 try:
@@ -894,10 +1072,36 @@ def execute_frozen_candidate(
                         if sanity_rep.passed or not enforce_sanity:
                             print(
                                 f"[sim_codegen] attempt {attempt}: Sanity Oracle PASSED "
-                                f"(baseline={sanity_rep.baseline_dgp_id})!",
+                                f"(baseline={sanity_rep.baseline_dgp_id})! Running full R={target_reps}...",
                                 flush=True,
                             )
-                            break
+                            full_proc = subprocess.run(
+                                [
+                                    sys.executable,
+                                    str(sim_script),
+                                    "--frozen-protocol",
+                                    str(frozen_path),
+                                    "--output-dir",
+                                    str(cdir),
+                                    "--replications",
+                                    str(target_reps),
+                                ],
+                                cwd=str(REPO_ROOT),
+                                env=env,
+                                capture_output=True,
+                                text=True,
+                                errors="replace",
+                                timeout=900,
+                                check=False,
+                            )
+                            if full_proc.returncode == 0:
+                                break
+                            last_err = (
+                                f"Full simulation execution at R={target_reps} failed (rc={full_proc.returncode}) "
+                                f"on a rare finite-sample edge case:\n{full_proc.stderr[-1500:]}"
+                            )
+                            print(f"[sim_codegen] attempt {attempt}: {last_err[:350]}", flush=True)
+                            continue
                         last_err = sanity_rep.failure_summary()
                         print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
                         continue
@@ -912,32 +1116,6 @@ def execute_frozen_candidate(
                 f"Autonomous simulation code generation failed after {max_codegen_retries} attempts: {last_err}"
             )
 
-        # Full execution at target_reps (local CPU, $0 API spend)
-        env = dict(os.environ)
-        env["PYTHONPATH"] = str(REPO_ROOT)
-        full_proc = subprocess.run(
-            [
-                sys.executable,
-                str(sim_script),
-                "--frozen-protocol",
-                str(frozen_path),
-                "--output-dir",
-                str(cdir),
-                "--replications",
-                str(target_reps),
-            ],
-            cwd=str(REPO_ROOT),
-            env=env,
-            capture_output=True,
-            text=True,
-            errors="replace",
-            timeout=900,
-            check=False,
-        )
-        if full_proc.returncode != 0:
-            raise RuntimeError(
-                f"Full simulation execution failed (rc={full_proc.returncode}): {full_proc.stderr[-1500:]}"
-            )
         results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
         spec_obj = json.loads((cdir / "research_spec.json").read_text(encoding="utf-8"))
         dr_obj = json.loads((cdir / "data_report.json").read_text(encoding="utf-8"))
@@ -964,7 +1142,7 @@ def execute_frozen_candidate(
                         model_se_mean=float(m["model_se_mean"]),
                         coverage=float(m["coverage"]),
                         coverage_mcse=float(m["coverage_mcse"]),
-                        nominal_coverage=nom_cov,
+                        nominal_coverage=float(m.get("nominal_coverage", nom_cov)),
                         convergence_rate=float(m.get("convergence_rate", 1.0)),
                         non_converged_count=int(m.get("non_converged_count", 0)),
                     )
@@ -1044,6 +1222,9 @@ def execute_frozen_candidate(
         entries=entries,
         output_dir=str(cdir),
     )
+
+    # Clear any stale drafted sections from earlier codegen runs so manuscript reflects fresh results.json
+    shutil.rmtree(cdir / "draft_sections", ignore_errors=True)
 
     # Verify zero missing \val{} keys across ALL generated LaTeX tables (Table 1 & Table 2)
     valid_set = set(rendered_map.keys())
@@ -1176,26 +1357,54 @@ def draft_and_compile_candidate_manuscript(
         ntex_init, _ = _format_numbers_tex(entries_init)
         (cdir / "numbers.tex").write_text(ntex_init, encoding="utf-8")
 
+    if isinstance(results_obj.get("empirical_illustration"), Mapping) and (results_obj["empirical_illustration"].get("arms")):
+        build_empirical_displays(results_obj["empirical_illustration"], proto_sha, cdir)
+
     display_schemas = load_display_schemas(str(cdir))
     if display_schemas is None:
         display_schemas = run_methodology_display_first(
             cdir, router=router, compile_preview=compile_pdf, vision_audit=compile_pdf
         )
 
+    # Refresh references.bib so HTML entities (&amp;) and BibTeX special chars (&, %, #, _) are always escaped
+    if (cdir / "verified_neighbours_metadata.json").is_file() or not (cdir / "references.bib").is_file():
+        bib_keys = build_verified_references_bib(cdir)
+    else:
+        raw_bib = html.unescape((cdir / "references.bib").read_text(encoding="utf-8"))
+        raw_bib = re.sub(r"(?<!\\)&", r"\\&", raw_bib)
+        (cdir / "references.bib").write_text(raw_bib, encoding="utf-8")
+        bib_keys = re.findall(r"@\w+\{([^,]+),", raw_bib)
     ledger = json.loads((cdir / "claim_ledger.json").read_text(encoding="utf-8"))
-    bib_keys = re.findall(r"@\w+\{([^,]+),", (cdir / "references.bib").read_text(encoding="utf-8"))
 
     entries = inventory(results_obj, dr_obj, max_macros=7000)
     _, rendered_map = _format_numbers_tex(entries)
     valid_keys = set(rendered_map.keys())
     # Hide opaque positional numeric-index macros (e.g. pairwise_comparisons.102.*) from writer prompt
     # so the writer ONLY cites 100% self-describing named scenario/arm macros!
-    macro_lines = [
-        f"\\val{{{e.key}}} = {rendered_map[e.key]}"
-        for e in entries
-        if not any(bad in e.key for bad in ("non_converged_count", "nominal_coverage"))
-        and not re.search(r"\.\d+(?:\.|$)", e.key)
-    ]
+    has_named_contrasts = any(e.key.startswith("results.named_contrasts.") for e in entries)
+
+    def _macro_priority(key: str) -> tuple[int, str]:
+        if key.startswith("data_report.") or key in ("results.replications_executed", "results.target_replications"):
+            return (0, key)
+        if key.startswith("results.simulation_cells."):
+            return (1, key)
+        if key.startswith("results.empirical_illustration."):
+            return (2, key)
+        if key.startswith("results.named_contrasts."):
+            return (3, key)
+        return (4, key)
+
+    filtered_entries = sorted(
+        (
+            e
+            for e in entries
+            if not any(bad in e.key for bad in ("non_converged_count", "nominal_coverage"))
+            and not re.search(r"\.\d+(?:\.|$)", e.key)
+            and not (has_named_contrasts and e.key.startswith("results.paired_contrasts."))
+        ),
+        key=lambda e: _macro_priority(e.key),
+    )
+    macro_lines = [f"\\val{{{e.key}}} = {rendered_map[e.key]}" for e in filtered_entries]
     macro_table = "\n".join(macro_lines)
     ledger_overview = format_claim_ledger_overview(ledger, max_chars=24_000)
     display_overview = format_display_schemas_for_prompt(display_schemas, max_chars=8_000)
@@ -1219,7 +1428,9 @@ def draft_and_compile_candidate_manuscript(
         "(`results.simulation_cells.<scenario>.<arm>.<metric>`, `results.named_contrasts.<scenario>.<armA>_vs_<armB>.<metric>.*`, "
         "and `results.empirical_illustration.*`).\n"
         "2. Enforce strict 2xMCSE discipline: compare `abs_diff` against `threshold_2mcse` from `results.named_contrasts` "
-        "and never declare a winner when `abs_diff <= threshold_2mcse`.\n"
+        "and never declare a winner when `abs_diff <= threshold_2mcse`. NEVER use unnegated universal-superiority "
+        "phrases ('uniformly superior', 'uniformly dominates', 'uniformly outperforms', 'outperforms across all scenarios', "
+        "'universally beats'); frame all comparisons as regime-conditional with explicit tie/non-win boundaries.\n"
         "3. Use clean reader-facing scenario and estimator names in running prose (e.g., 'the Outcome-ICS Stress Scenario' "
         "and 'Arm A (CR Linear Individual)'), NEVER raw snake_case pipeline identifiers like `stress_outcome_ics` or `arm_a_cr_linear_individual`.\n"
         "4. Cite ONLY BibTeX keys from the allowed list via \\citep{key} or \\citet{key}.\n"
@@ -1228,8 +1439,17 @@ def draft_and_compile_candidate_manuscript(
         "(`\\val{results.target_replications}`), explicitly state BOTH counts using those two `\\val{}` macros in plain English "
         "(never print raw code tokens like exploratory_deviation = TRUE, simulation_cells, or results.json).\n"
         "6. Obey every PROHIBITION in the Claim Cards and Frozen Display Schemas (never claim uncomputed metrics like "
-        "Spearman rank correlation, never state all Table 1 columns carry MCSEs, and never claim an Oracle arm was "
-        "excluded from Table 1 if Table 1 includes it).\n"
+        "Spearman rank correlation, never state all Table 1 columns carry MCSEs, never claim an Oracle arm was "
+        "excluded from Table 1 if Table 1 includes it, NEVER claim 'all arms share the same point estimator' when an "
+        "unweighted baseline arm is evaluated alongside weighted arms, NEVER present unexecuted DGP factor levels or "
+        "sensitivity grids as executed unless present in EXECUTED ARMS & PER-CELL TRUE ESTIMANDS IN results.json, "
+        "in multi-wave DGPs distinguish a direct equation slope from the reduced-form total population estimand in results.json, "
+        "and in variance-estimation comparisons note that when non-informative DGP cells use constant inclusion probabilities "
+        "(gamma = 0, constant design weights), weighted WLS and unweighted OLS point estimators coincide algebraically in those "
+        "cells and diverge only in informative-sampling cells where unequal weights introduce Kish weight-variance inflation, "
+        "that any small finite-sample ratio-weight bias is shared across arms using the same weighted point estimator, explain "
+        "conservative random-group jackknife SEs vs stratified linearization, and explain clustered/replicate vs unclustered "
+        "individual-HC3 design-effect SE ratios in real-data survey illustrations).\n"
         "7. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
     )
     has_emp_displays = (
@@ -1262,7 +1482,7 @@ def draft_and_compile_candidate_manuscript(
         + (f"{venue_block}\n\n" if venue_block else "")
         + f"{display_overview}\n\n"
         f"{ledger_overview}\n\n"
-        f"## VERIFIED MACRO TABLE\n{macro_table[:80000]}\n"
+        f"## VERIFIED MACRO TABLE\n{macro_table[:135000]}\n"
     )
 
     abs_max = (venue_profile.abstract_words_max if venue_profile and venue_profile.abstract_words_max else 240)
@@ -1275,18 +1495,18 @@ def draft_and_compile_candidate_manuscript(
         ),
         (
             "introduction",
-            f"Write \\section{{{headings['introduction']}}} (700-900 words): motivate the methodological gap, synthesize "
+            f"Write \\section{{{headings['introduction']}}}\\label{{sec:intro}} (700-900 words): motivate the methodological gap, synthesize "
             "the verified nearest neighbours from the allowed BibTeX list, formalize the target estimand, and state neutral-comparison questions.",
         ),
         (
             "methods",
-            f"Write \\section{{{headings['methods']}}} (750-950 words): cover Aims, "
+            f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (750-950 words): cover Aims, "
             "Data-Generating Mechanisms, Estimands, Methods under strict neutrality (\\citet{boulesteix2013neutral}), "
             "and Performance Measures with \\citet{morris2019ademp} MCSEs and frozen SHA-256 digest.",
         ),
         (
             "results",
-            f"Write \\section{{{headings['results']}}} (900-1150 words): report performance across "
+            f"Write \\section{{{headings['results']}}}\\label{{sec:results}} (900-1150 words): report performance across "
             "all preregistered scenarios referencing Table~\\ref{tab:sim_tab1_performance} and "
             "Figure~\\ref{fig:sim_fig1_performance} using ONLY verified \\val{} macros and strict 2xMCSE discipline.",
         ),
@@ -1295,7 +1515,7 @@ def draft_and_compile_candidate_manuscript(
         sections_spec.append(
             (
                 "empirical",
-                f"Write \\section{{{headings['empirical']}}} (550-750 words): report the real-data method "
+                f"Write \\section{{{headings['empirical']}}}\\label{{sec:empirical}} (550-750 words): report the real-data method "
                 "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
                 "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
                 "macros, stating raw and analytic sample sizes, clustering/weight handling, and honest "
@@ -1305,7 +1525,7 @@ def draft_and_compile_candidate_manuscript(
     sections_spec.append(
         (
             "discussion",
-            f"Write \\section{{{headings['discussion']}}} (700-900 words): provide a "
+            f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (700-900 words): provide a "
             "neutral practitioner decision matrix (showing where each method shines and fails), connect to "
             "verified neighbours, and state limitations transparently.",
         )
@@ -1319,7 +1539,9 @@ def draft_and_compile_candidate_manuscript(
         ck_tex = ckpt_dir / f"{sec_id}.tex"
         ck_mf = ckpt_dir / f"{sec_id}_mf.json"
         if ck_tex.is_file() and ck_mf.is_file():
-            return sec_id, ck_tex.read_text(encoding="utf-8"), json.loads(ck_mf.read_text(encoding="utf-8"))
+            cached_t, _ = escape_specials(ck_tex.read_text(encoding="utf-8"))
+            cached_t = re.sub(r"(?<!\\)(\d)%", r"\1\\%", cached_t)
+            return sec_id, cached_t, json.loads(ck_mf.read_text(encoding="utf-8"))
 
         sec_guardrails = format_section_prohibitions_reminder(ledger, sec_id)
         res = router.call(
@@ -1329,6 +1551,7 @@ def draft_and_compile_candidate_manuscript(
         )
         tex = _strip_code_fences(res.text).strip()
         tex, _ = escape_specials(tex)
+        tex = re.sub(r"(?<!\\)(\d)%", r"\1\\%", tex)
         tex, bad = _sanitize_val_keys(tex, valid_keys)
         if bad:
             fix = router.call(
@@ -1368,10 +1591,19 @@ def draft_and_compile_candidate_manuscript(
             )
             rep_res = router.call(
                 "manuscript_writer",
-                "Fix ONLY the factual errors listed below in this LaTeX section. Preserve all valid \\val{} macros.",
+                (
+                    "Fix ONLY the factual errors listed below in this LaTeX section. Preserve all valid \\val{} macros. "
+                    "CRITICAL: Output ONLY the revised LaTeX section text itself — NEVER include 'Factual errors identified', "
+                    "'Corrected section:', bullet commentary, or editorial notes."
+                ),
                 f"{shared_ctx}\n\nERRORS:\n{err_txt}\n\nORIGINAL:\n{tex}\n",
             )
-            cand, bad_rep = _sanitize_val_keys(_strip_code_fences(rep_res.text).strip(), valid_keys)
+            cand = _strip_code_fences(rep_res.text).strip()
+            if sec_id != "abstract" and "\\section" in cand:
+                cand = cand[cand.find("\\section") :].strip()
+            cand = re.sub(r"\*\*([^*]+)\*\*", r"\\textbf{\1}", cand)
+            cand, _ = escape_specials(cand)
+            cand, bad_rep = _sanitize_val_keys(cand, valid_keys)
             if cand and not bad_rep and len(cand) >= 0.5 * len(tex):
                 tex = cand
                 repaired = True
@@ -1400,6 +1632,32 @@ def draft_and_compile_candidate_manuscript(
         json.dumps({"sections": mf_reports}, indent=2) + "\n", encoding="utf-8"
     )
 
+    # Guarantee canonical \label{sec:...} on each top-level section so cross-references always resolve to real numbers
+    canonical_sec_labels = {
+        "introduction": "sec:intro",
+        "methods": "sec:methods",
+        "results": "sec:results",
+        "empirical": "sec:empirical",
+        "discussion": "sec:discussion",
+    }
+    for s_id in list(sec_map.keys()):
+        if s_id != "abstract" and "\\section" in sec_map[s_id]:
+            sec_map[s_id] = sec_map[s_id][sec_map[s_id].find("\\section") :].strip()
+        sec_map[s_id] = re.sub(r"\*\*([^*]+)\*\*", r"\\textbf{\1}", sec_map[s_id])
+        sec_map[s_id], _ = escape_specials(sec_map[s_id])
+        if s_id in ("results", "empirical"):
+            sec_map[s_id] = re.sub(r"^[ \t]*\\input\{tables/(?:sim_tab1_performance|emp_tab2_illustration)\.tex\}[ \t]*\n?", "", sec_map[s_id], flags=re.MULTILINE)
+            sec_map[s_id] = re.sub(r"\\begin\{figure\}\[[^\]]*\].*?\\end\{figure\}\s*", "", sec_map[s_id], flags=re.DOTALL)
+
+    for s_id, c_lbl in canonical_sec_labels.items():
+        if s_id in sec_map and f"\\label{{{c_lbl}}}" not in sec_map[s_id]:
+            sec_map[s_id] = re.sub(
+                r"(\\section\*?\{[^{}]*\})",
+                rf"\1\\label{{{c_lbl}}}",
+                sec_map[s_id],
+                count=1,
+            )
+
     title_esc = (
         str(protocol_dict["title"])
         .replace("_", r"\_")
@@ -1410,14 +1668,24 @@ def draft_and_compile_candidate_manuscript(
     if has_emp_displays and "empirical" in sec_map:
         emp_tex_blocks = [
             sec_map["empirical"],
+            "",
             r"\input{tables/emp_tab2_illustration.tex}",
+            "",
             r"\begin{figure}[t]",
             r"\centering",
             r"\includegraphics[width=\textwidth]{figures/emp_fig2_illustration.pdf}",
             r"\caption{Real-data empirical illustration point estimates with 95\% confidence intervals (Panel A) and standard-error sensitivity across estimators (Panel B) corresponding to Table~\ref{tab:emp_tab2_illustration} ($n_{\text{analytic}} = \val{results.empirical_illustration.analytic_n}$).}",
             r"\label{fig:emp_fig2_illustration}",
             r"\end{figure}",
+            "",
+            r"Table~\ref{tab:emp_tab2_illustration} and Figure~\ref{fig:emp_fig2_illustration} summarize the empirical estimates and standard-error sensitivity across the evaluated estimators.",
         ]
+
+    if "abstract" in sec_map:
+        abs_clean = sec_map["abstract"].strip()
+        abs_clean = re.sub(r"^\\begin\{abstract\}\s*", "", abs_clean)
+        abs_clean = re.sub(r"\s*\\end\{abstract\}$", "", abs_clean)
+        sec_map["abstract"] = abs_clean.strip()
 
     venue_esc = venue_label.replace("&", r"\&").replace("_", r"\_")
     paper_tex = "\n".join(
@@ -1468,6 +1736,8 @@ def draft_and_compile_candidate_manuscript(
             r"\label{fig:sim_fig1_performance}",
             r"\end{figure}",
             "",
+            r"Table~\ref{tab:sim_tab1_performance} and Figure~\ref{fig:sim_fig1_performance} summarize the Monte Carlo performance metrics across all preregistered scenarios.",
+            "",
             *emp_tex_blocks,
             "",
             sec_map["discussion"],
@@ -1478,6 +1748,96 @@ def draft_and_compile_candidate_manuscript(
             "",
         ]
     )
+    # Deterministic cross-reference hygiene: map common section-label aliases and resolve any undefined \ref{...}
+    defined_labels = set(re.findall(r"\\label\{([^{}]+)\}", paper_tex))
+    for tp_check in (cdir / "tables").glob("*.tex") if (cdir / "tables").is_dir() else ():
+        defined_labels.update(re.findall(r"\\label\{([^{}]+)\}", tp_check.read_text(encoding="utf-8")))
+    alias_map = {
+        "sec:introduction": "sec:intro",
+        "sec:simulation": "sec:methods",
+        "sec:ademp": "sec:methods",
+        "sec:design": "sec:methods",
+        "sec:sim_results": "sec:results",
+        "sec:simulation_results": "sec:results",
+        "sec:illustration": "sec:empirical",
+        "sec:application": "sec:empirical",
+        "sec:real_data": "sec:empirical",
+        "sec:conclusion": "sec:discussion",
+        "sec:recommendations": "sec:discussion",
+        "sec:limitations": "sec:discussion",
+    }
+
+    def _fix_ref(m: re.Match[str]) -> str:
+        prefix, cmd, target = m.group(1) or "", m.group(2), m.group(3).strip()
+        if target in defined_labels:
+            return m.group(0)
+        low_t = target.lower()
+        mapped = alias_map.get(low_t)
+        if not mapped and low_t.startswith("sec:"):
+            if any(k in low_t for k in ("intro", "motivat", "background")):
+                mapped = "sec:intro"
+            elif any(k in low_t for k in ("method", "ademp", "design", "sim", "proto", "est")):
+                mapped = "sec:methods"
+            elif any(k in low_t for k in ("result", "perf", "finding", "monte")):
+                mapped = "sec:results"
+            elif any(k in low_t for k in ("emp", "illust", "app", "real", "data")):
+                mapped = "sec:empirical"
+            elif any(k in low_t for k in ("disc", "concl", "rec", "lim", "guid", "prac")):
+                mapped = "sec:discussion"
+        if mapped and mapped in defined_labels:
+            return f"{prefix}\\{cmd}{{{mapped}}}"
+        return "the relevant section"
+
+    paper_tex = re.sub(r"((?:Section|Sec\.)~?\s*)?\\(ref|eqref)\{([^{}]+)\}", _fix_ref, paper_tex)
+
+    # Strip raw snake_case scenario/arm identifiers and raw parenthetical dataset column codes from reader prose
+    protected_spans: list[str] = []
+
+    def _stash_span(ms: re.Match[str]) -> str:
+        protected_spans.append(ms.group(0))
+        return f"@@PROT_{len(protected_spans) - 1}@@"
+
+    masked_tex = re.sub(
+        r"\\(?:val|defineval|label|ref|eqref|input|includegraphics|bibliography|bibliographystyle|cite[a-z]*\*?)\{[^{}]*\}|\\texttt\{\\scriptsize[^{}]*\}",
+        _stash_span,
+        paper_tex,
+    )
+    emp_meta = results_obj.get("empirical_illustration") if isinstance(results_obj.get("empirical_illustration"), Mapping) else {}
+    for col_field in ("outcome_variable", "focal_contrast_variable", "cluster_column", "weight_column"):
+        raw_col = str((emp_meta or {}).get(col_field) or "").strip()
+        if len(raw_col) >= 3 and re.match(r"^[A-Za-z0-9_]+$", raw_col):
+            col_pat = re.escape(raw_col).replace("_", r"(?:_|\\\_)")
+            masked_tex = re.sub(
+                rf"\s*\(\s*(?:\\texttt\{{|\\varname\{{|\\code\{{)?{col_pat}\}}?\s*\)",
+                "",
+                masked_tex,
+            )
+    for raw_dgp in list((results_obj.get("simulation_cells") or {}).keys()):
+        if "_" in str(raw_dgp) and len(str(raw_dgp)) >= 5:
+            hum_dgp = _humanize_display_label(str(raw_dgp))
+            dgp_pat = re.escape(str(raw_dgp)).replace("_", r"(?:_|\\\_)")
+            masked_tex = re.sub(
+                rf"\(\s*(?:\\texttt\{{|\\code\{{)?{dgp_pat}\}}?\s*,\s*",
+                "(",
+                masked_tex,
+            )
+            masked_tex = re.sub(
+                rf"\s*\(\s*(?:\\texttt\{{|\\code\{{)?{dgp_pat}\}}?\s*\)",
+                "",
+                masked_tex,
+            )
+            masked_tex = re.sub(
+                rf"(?:\\texttt\{{|\\code\{{){dgp_pat}\}}|(?<![A-Za-z0-9_]){dgp_pat}(?![A-Za-z0-9_])",
+                hum_dgp,
+                masked_tex,
+            )
+    for idx_sp, orig_sp in enumerate(protected_spans):
+        masked_tex = masked_tex.replace(f"@@PROT_{idx_sp}@@", orig_sp)
+    # Unescape accidental \_ inside display/inline math blocks ($$...$$, \[...\], $...$) and unwrap pure signed decimal literals
+    paper_tex = re.sub(r"\$\$(.+?)\$\$", lambda m: "$$" + m.group(1).replace(r"\_", "_") + "$$", masked_tex, flags=re.DOTALL)
+    paper_tex = re.sub(r"\\\[(.+?)\\\]", lambda m: r"\[" + m.group(1).replace(r"\_", "_") + r"\]", paper_tex, flags=re.DOTALL)
+    paper_tex = re.sub(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)", lambda m: "$" + m.group(1).replace(r"\_", "_") + "$", paper_tex)
+    paper_tex = re.sub(r"\$([+-−]?\d+(?:\.\d+)?)\$", r"\1", paper_tex)
     tex_path = cdir / "paper.tex"
     tex_path.write_text(paper_tex, encoding="utf-8")
 
@@ -1552,8 +1912,17 @@ def audit_candidate_pdf(
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO_ROOT)
 
-    ds_proc = subprocess.run(
-        [
+    def _is_currently_released() -> bool:
+        rs_p = cdir / "run_status.json"
+        if not rs_p.is_file():
+            return False
+        try:
+            return bool(json.loads(rs_p.read_text(encoding="utf-8")).get("released"))
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _run_ds_falsifier() -> dict[str, Any]:
+        cmd_ds = [
             sys.executable,
             str(falsifier_script),
             "--run-dir",
@@ -1562,36 +1931,11 @@ def audit_candidate_pdf(
             "deepseek",
             "--model",
             "deepseek-flash",
-        ],
-        cwd=str(REPO_ROOT),
-        env=env,
-        capture_output=True,
-        text=True,
-        errors="replace",
-        timeout=360,
-        check=False,
-    )
-    ds_json_p = cdir / "v7_posthoc_falsifier_deepseek.json"
-    ds_report = json.loads(ds_json_p.read_text(encoding="utf-8")) if ds_json_p.is_file() else {
-        "clean": False,
-        "n_errors": -1,
-        "stderr": ds_proc.stderr[-600:],
-    }
-
-    sonnet_report: dict[str, Any] | None = None
-    if certify_sonnet and ds_report.get("clean"):
-        router.budget.check_before_call("anthropic", "final_sonnet_cert")
-        an_proc = subprocess.run(
-            [
-                sys.executable,
-                str(falsifier_script),
-                "--run-dir",
-                str(cdir),
-                "--provider",
-                "anthropic",
-                "--model",
-                "claude-sonnet-5-5",
-            ],
+        ]
+        if not _is_currently_released():
+            cmd_ds.append("--diagnostic")
+        ds_proc = subprocess.run(
+            cmd_ds,
             cwd=str(REPO_ROOT),
             env=env,
             capture_output=True,
@@ -1600,12 +1944,153 @@ def audit_candidate_pdf(
             timeout=360,
             check=False,
         )
-        an_json_p = cdir / "v7_posthoc_falsifier_anthropic.json"
-        sonnet_report = json.loads(an_json_p.read_text(encoding="utf-8")) if an_json_p.is_file() else {
+        ds_json_p = cdir / "v7_posthoc_falsifier_deepseek.json"
+        if ds_proc.returncode == 0 and ds_json_p.is_file():
+            return json.loads(ds_json_p.read_text(encoding="utf-8"))
+        # Automatic transparent fallback to Claude Sonnet 5.5 extracted-PDF-text mode when DeepSeek returns HTTP 402
+        if ("402" in ds_proc.stderr or "Insufficient Balance" in ds_proc.stderr) and os.environ.get("ANTHROPIC_API_KEY"):
+            cmd_st = [
+                sys.executable,
+                str(falsifier_script),
+                "--run-dir",
+                str(cdir),
+                "--provider",
+                "anthropic",
+                "--model",
+                "claude-sonnet-5-5",
+                "--text-mode",
+                "--output-name",
+                "v7_posthoc_falsifier_sonnet_text.json",
+            ]
+            if not _is_currently_released():
+                cmd_st.append("--diagnostic")
+            st_proc = subprocess.run(
+                cmd_st,
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=360,
+                check=False,
+            )
+            st_json_p = cdir / "v7_posthoc_falsifier_sonnet_text.json"
+            if st_proc.returncode == 0 and st_json_p.is_file():
+                return json.loads(st_json_p.read_text(encoding="utf-8"))
+        return {
             "clean": False,
             "n_errors": -1,
-            "stderr": an_proc.stderr[-600:],
+            "falsifier_failure": f"deepseek_exit_{ds_proc.returncode}",
+            "stderr": ds_proc.stderr[-600:],
         }
+
+    ds_report = _run_ds_falsifier()
+    # Up to 2 bounded post-hoc surgical repair passes targeting exact quotes flagged by DeepSeek falsifier
+    for _post_d3_iter in range(2):
+        if (
+            not ds_report.get("clean")
+            and isinstance(ds_report.get("n_errors"), int)
+            and int(ds_report["n_errors"]) > 0
+            and (cdir / "paper.tex").is_file()
+        ):
+            run_methodology_step_d3_and_release(
+                candidate_dir=cdir,
+                router=router,
+                compile_fn=lambda: compile_candidate_latex_pdf(cdir),
+                max_passes=1,
+                run_citation_check=False,
+                precomputed_findings=list(ds_report.get("findings") or []),
+            )
+            ds_report = _run_ds_falsifier()
+        else:
+            break
+
+    sonnet_report: dict[str, Any] | None = None
+    if certify_sonnet:
+        def _run_an_falsifier() -> dict[str, Any]:
+            router.budget.check_before_call("anthropic", "final_sonnet_cert")
+            cmd_an = [
+                sys.executable,
+                str(falsifier_script),
+                "--run-dir",
+                str(cdir),
+                "--provider",
+                "anthropic",
+                "--model",
+                "claude-sonnet-5-5",
+            ]
+            if not _is_currently_released():
+                cmd_an.append("--diagnostic")
+            an_proc = subprocess.run(
+                cmd_an,
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=360,
+                check=False,
+            )
+            # v7_falsifier_check.py writes v7_posthoc_falsifier.json for --provider anthropic; sync both paths
+            an_raw_p = cdir / "v7_posthoc_falsifier.json"
+            an_json_p = cdir / "v7_posthoc_falsifier_anthropic.json"
+            if an_raw_p.is_file():
+                shutil.copyfile(an_raw_p, an_json_p)
+            target_an_p = an_json_p if an_json_p.is_file() else an_raw_p
+            return json.loads(target_an_p.read_text(encoding="utf-8")) if target_an_p.is_file() else {
+                "clean": False,
+                "n_errors": -1,
+                "stderr": an_proc.stderr[-600:],
+            }
+
+        existing_an_p = cdir / "v7_posthoc_falsifier_anthropic.json"
+        pdf_p = cdir / "paper.pdf"
+        if (
+            existing_an_p.is_file()
+            and pdf_p.is_file()
+            and existing_an_p.stat().st_mtime >= pdf_p.stat().st_mtime
+        ):
+            sonnet_report = json.loads(existing_an_p.read_text(encoding="utf-8"))
+        else:
+            sonnet_report = _run_an_falsifier()
+        # Bounded up-to-2-pass DeepSeek surgical repair + full dual-family re-verification if Sonnet flagged 1..6 prose errors
+        for _post_an_iter in range(2):
+            if (
+                not sonnet_report.get("clean")
+                and isinstance(sonnet_report.get("n_errors"), int)
+                and 0 < int(sonnet_report["n_errors"]) <= 6
+                and (cdir / "paper.tex").is_file()
+            ):
+                d3_post = run_methodology_step_d3_and_release(
+                    candidate_dir=cdir,
+                    router=router,
+                    compile_fn=lambda: compile_candidate_latex_pdf(cdir),
+                    max_passes=1,
+                    run_citation_check=False,
+                    precomputed_findings=list(sonnet_report.get("findings") or []),
+                )
+                if int((d3_post.get("d3_report") or {}).get("total_repairs_applied") or 0) > 0:
+                    ds_report = _run_ds_falsifier()
+                    for _ds_recheck in range(1):
+                        if (
+                            not ds_report.get("clean")
+                            and isinstance(ds_report.get("n_errors"), int)
+                            and int(ds_report["n_errors"]) > 0
+                        ):
+                            run_methodology_step_d3_and_release(
+                                candidate_dir=cdir,
+                                router=router,
+                                compile_fn=lambda: compile_candidate_latex_pdf(cdir),
+                                max_passes=1,
+                                run_citation_check=False,
+                                precomputed_findings=list(ds_report.get("findings") or []),
+                            )
+                            ds_report = _run_ds_falsifier()
+                    sonnet_report = _run_an_falsifier()
+                else:
+                    break
+            else:
+                break
 
     gate_res: MethodsReviewResult | None = None
     if run_methods_gate:

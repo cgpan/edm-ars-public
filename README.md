@@ -1,15 +1,14 @@
-# EDM-ARS: Educational Data Mining Automated Research System
+# QMARS: Quantitative Methods Automated Research System
 
-EDM-ARS is a multi-agent pipeline that takes a public educational dataset and a research question and produces a compiled LaTeX manuscript: literature retrieved and verified across Semantic Scholar, arXiv, Crossref, and OpenAlex, an analytic sample prepared in a sandbox, estimates from a certified statistical engine, code-built tables and figures, an internal methodological critique, and a machine-checked verification record.
+QMARS (evolved from **EDM-ARS `v7.0.0`**) is a dual-track multi-agent research system for **quantitative methodology** and **empirical data science**. In its primary methodological track (`python -m qmars`), it discovers open methodological gaps across live academic APIs (arXiv, Crossref, OpenAlex, Semantic Scholar), pauses for human confirmation, freezes a SHA-256-preregistered ADEMP Monte Carlo protocol, passes an `R = 25` Anti-Strawman Sanity Oracle, executes full `R = 1,900` Monte Carlo replications and a real-data empirical illustration on local CPU, compiles code-built tables/figures and typed `\val{}` macros under 5 mandatory Methodology Claim Cards, and certifies the compiled PDF through independent post-hoc falsifiers and a calibrated 7-dimension Methods Paper Review Gate. Its empirical secondary-data pipeline (`python -m qmars empirical`) and unseen-dataset onboarding (`python -m qmars onboard`) remain first-class supported workflows.
 
-Six LLM agents handle framing, data preparation, analysis planning, critique, outlining, and prose drafting. A deterministic state machine controls execution order, and deterministic post-draft checks hold the finished manuscript against the run's recorded artifacts before release.
-
-> **Version 7 (`v7.0.0`).** Multi-provider per-stage routing (`Claude 5.5` / `DeepSeek Flash` / `Gemini 2.5`) with prompt caching, Display-First figure/table preview & vision audits, deterministic Claim Cards, Stage 1 Methodological Red-Teamer, Adaptive Investigator, Parallel Critic, Best-of-3 Outline Tournament, post-compile PDF falsifier + surgical repair (`Step d3`), Dataset Memory & Scientific KG v2, and a completed Phase 2 ADEMP simulation study (**double cross-family `CLEAN` + calibrated LSAR `6.000`** ≥ AERA Open P25 `5.925`). Five empirical study types plus methodological simulation studies, ten certified estimators, automated unseen-dataset onboarding, 78 composable `SKILL.md` units, and **154** dedicated V7 automated tests. An off-peak all-`deepseek-flash` run (including vision audits and 2-pass Step `d3`) costs about **$0.19** per paper; full-stack Claude 5.5 + Step `d3` achieves `6/6` (100%) release at median **$1.70** per paper (see [Cost](#cost) and [`V7_REPORT.md`](V7_REPORT.md)).
+> **Version 8 (`v8.0.0` — QMARS).** Promotes preregistered ADEMP methodological simulation + real-data empirical-illustration studies to the default `qmars` CLI (`discover | confirm | run | status | empirical | onboard`) with transparent `QMARS_*` -> `EDM_ARS_*` / `LSAR_HOME` fallback, 7 quantitative-methods venue profiles (*Psychological Methods*, *Psychometrika*, *JEBS*, *MBR*, *BRM*, *Biometrical Journal*, *Statistics in Medicine*), certified simulation primitives + `R = 25` Anti-Strawman Sanity Oracle, 5 mandatory `CLM_METH_*` Claim Cards, a `claude-sonnet-5-5`-calibrated 7-D Methods Paper Review Gate (`4/4` positive anchors passed, `4/4` flawed negative anchors rejected, `+2.015` separation margin), and `81` composable `SKILL.md` units (`205` dedicated V7 + V8 offline tests). Across the M5 6-domain methodological benchmark (`B1..B6`, 6 subfields x 6 methods journals x 6 real datasets including non-education transfer on `ESS_Round_6_2012` and `Leiden_COVID19_EMA`), QMARS achieved **`6/6` (100%) release**, **`6/6` (100%) extracted-text falsifier `0E CLEAN`**, **`5/6` (83.3%) `claude-sonnet-5-5` native-PDF `0E CLEAN`** (median `0.0` errors), **`6/6` (100%) 7-D Methods Gate PASS** (median **`6.400`**), and **`5/6` fail-closed Scientific KG v2 admissions** (see [`V8_REPORT.md`](V8_REPORT.md), [`docs/V8_QMARS_PLAN.md`](docs/V8_QMARS_PLAN.md), and [`V7_REPORT.md`](V7_REPORT.md)).
 
 ---
 
 ## Contents
 
+- [What changed in Version 8 (QMARS)](#what-changed-in-version-8-qmars)
 - [What changed in Version 7](#what-changed-in-version-7)
 - [What changed in Version 6](#what-changed-in-version-6)
 - [What it can study](#what-it-can-study)
@@ -21,11 +20,23 @@ Six LLM agents handle framing, data preparation, analysis planning, critique, ou
 - [Running the pipeline](#running-the-pipeline)
 - [The review gate (optional)](#the-review-gate-optional)
 - [Cost](#cost)
-- [Phase 2 methodological track](#phase-2-methodological-track)
+- [Quantitative-methods track (primary)](#quantitative-methods-track-primary)
 - [Repository layout](#repository-layout)
 - [Tests](#tests)
 - [Known limitations](#known-limitations)
 - [Credits and citation](#credits-and-citation)
+
+---
+
+## What changed in Version 8 (QMARS)
+
+See [`V8_REPORT.md`](V8_REPORT.md) for the complete M0-M5 architecture summary, `claude-sonnet-5-5` 8-anchor rubric calibration table, M5 6-domain benchmark provenance and per-dimension medians, and cost breakdown.
+
+- **Unified `qmars` CLI, transparent environment fallback, and dual routing profiles (`qmars/`, `scripts/qmars.py`, `runs/v8_qmars_*.yaml`).** Methodological research is the default entry point (`python -m qmars discover | confirm | run | status` with a mandatory human confirmation gate before paid execution), while V7's empirical pipeline (`python -m qmars empirical ...`) and unseen-dataset onboarding (`python -m qmars onboard ...`) remain first-class subcommands. `qmars/env.py` resolves `QMARS_FINDINGS_MEMORY`, `QMARS_CACHE_DIR`, `QMARS_DATASET_MEMORY`, and `QMARS_REVIEWER_HOME` with automatic fallback to `EDM_ARS_*` and `LSAR_HOME`. Routine stages route through `deepseek-flash` + `claude-haiku-5-5` (`runs/v8_qmars_deepseek_haiku.yaml`, `~$1.51/study` including final Sonnet certification on `B1`) or an Anthropic-only continuity profile (`runs/v8_qmars_claude_sonnet.yaml`).
+- **Seven quantitative-methods venue profiles and 81 `SKILL.md` knowledge units (`data_registry/venues/`, `skills/methodology/`).** Adds pure-ASCII venue contracts for `PSYCHOLOGICAL_METHODS`, `PSYCHOMETRIKA`, `JEBS`, `MBR`, `BRM`, `BIOMETRICAL_JOURNAL`, and `STATISTICS_IN_MEDICINE`, alongside dedicated methodology skills enforcing Morris et al. (2019) ADEMP simulation sizing, Boulesteix neutral benchmarking, and `2 x MCSE` statistical-tie discipline.
+- **Certified simulation runtime, `R = 25` Anti-Strawman Sanity Oracle, and automated real-data empirical illustrations (`src/research/sim_primitives.py`, `reference_packages.py`, `sanity_oracle.py`, `empirical_illustration.py`).** Provides audited Monte Carlo/MCSE/CRVE/jackknife/conformal primitives, blocks strawman competitors or broken baseline SE formulas during a fast `R = 25` pre-flight check before `R = 1,900` full execution on local CPU (`$0` API spend), and pairs every simulation study with a real-data empirical illustration without observational ground-truth overclaiming.
+- **Methodology Epistemic Compiler, Display-First vision audit, and Step `(d3)` surgical PDF repair (`src/research/methodology_claims.py`, `methodology_display_first.py`).** Compiles 5 mandatory `CLM_METH_*` Claim Cards (`ESTIMAND_AND_DGP`, `COMPETING_ARMS_PARITY`, `WINNING_AND_LOSING_REGIMES`, `MCSE_AND_TIES`, `EMPIRICAL_ILLUSTRATION_BOUNDARY`), audits rendered tables/figures before prose drafting, repairs post-compile PDF contradictions under `rewrite_contract` token/number/citation locks, and emits fail-closed `run_status.json` decisions (`src/release.py`).
+- **Calibrated 7-D Methods Paper Review Gate, Scientific KG v2 methodological memory, and 6-domain certification (`src/research/methods_review_gate.py`, `src/findings_memory.py`, `scripts/v8_qmars_benchmark_runner.py`).** Calibrated on 8 positive/negative anchors (`4/4` positive anchors `7.086-7.686` vs. `4/4` flawed negative anchors `4.286-5.071`), certified end-to-end across 6 quantitative-methods subfields (`B1..B6`: `6/6` released, `6/6` extracted-text `0E CLEAN`, `5/6` `claude-sonnet-5-5` native-PDF `0E CLEAN`, `6/6` 7-D Methods Gate PASS with median `6.400`), and proven on non-education domain transfer (`ESS_Round_6_2012` in *Statistics in Medicine* and `Leiden_COVID19_EMA` in *Multivariate Behavioral Research*), admitting `5/6` verified studies into fail-closed Scientific KG v2.
 
 ---
 
@@ -101,7 +112,7 @@ The orchestrator is a twelve-state machine (`INITIALIZED` -> `FORMULATING` -> `E
 
 **Verification.** `VERIFYING` checks the compiled manuscript against `results.json`, `data_report.json`, `fact_sheet.json`, and `numbers.tex`, writing `invariants.json`, `obligations.json`, `finalize.json`, and `run_status.json` beside the paper. Fail-closed release facts (`src/release.py`) block release on missing PDFs, unrecovered LaTeX errors, failed primary analyses, truncated outputs, unresolved references, unverified citations outside the bibliography, display-caption or table overflows, code identifiers in prose, or unreproducible release facts. An optional vision judge (`src/agents/verifier.py`, `verification.judge_enabled`) is off by default.
 
-**Skills.** Methodology rules, dataset conventions, task workflows, figure audits, and writing rules live in 78 `SKILL.md` files under `skills/`. `SkillRegistry` matches applicable skills by stage, task type, and dataset, and injects them through `{{SKILLS}}` placeholders.
+**Skills.** Methodology rules, dataset conventions, task workflows, figure audits, and writing rules live in 81 `SKILL.md` files under `skills/`. `SkillRegistry` matches applicable skills by stage, task type, and dataset, and injects them through `{{SKILLS}}` placeholders.
 
 ---
 
@@ -165,10 +176,10 @@ The cross-cohort DiD panel (`did_els_hsls_panel`) is built from HSLS:09 and ELS:
 
 ### Onboarding an unseen dataset (SPSS or CSV)
 
-To run EDM-ARS on a new dataset without writing a registry or specification by hand, point `src.dataset_stage` at the raw data file(s) and documentation:
+To onboard a new dataset without writing a registry or specification by hand, point `python -m qmars onboard` (or `python -m src.dataset_stage`) at the raw data file(s) and documentation:
 
 ```bash
-python -m src.dataset_stage \
+python -m qmars onboard \
   --files data/raw/timss2023/bsgusam8.sav \
   --docs data/raw/timss2023/TIMSS_2023_User_Guide.pdf \
   --name gen_timss2023_g8_usa_mathconf \
@@ -198,25 +209,56 @@ Configure the active provider and per-agent model IDs in `config.yaml` under `ll
 
 ## Running the pipeline
 
-```bash
-# Validate configuration and exit before any API call
-python -m src.main --dataset hsls09_public --dry-run
+### Primary methodological track (`python -m qmars`)
 
-# Run a prediction study on HSLS:09
-python -m src.main --dataset hsls09_public \
+```bash
+# 1. Discover open methodological gaps across live literature APIs & Scientific KG v2
+python -m qmars discover \
+  --prompt "Neutral ADEMP comparison of split, Mondrian, and hierarchical conformal prediction under cluster imbalance" \
+  --domain psychology \
+  --venue BRM \
+  --work-dir output/my_methods_study
+
+# 2. Human confirmation gate (required before any simulation or manuscript spend)
+python -m qmars confirm \
+  --work-dir output/my_methods_study \
+  --select 1 \
+  --note "Approved estimand, neutral competitors, and ADEMP factorial cells"
+
+# 3. Freeze SHA-256 protocol, pass R=25 Sanity Oracle, run R=1,900 MC + empirical illustration, draft & audit PDF
+python -m qmars run \
+  --work-dir output/my_methods_study \
+  --venue BRM \
+  --profile runs/v8_qmars_deepseek_haiku.yaml \
+  --certify-sonnet
+
+# 4. Inspect session status, protocol SHA-256, falsifier audits, 7-D Methods Gate, and USD ledger
+python -m qmars status --work-dir output/my_methods_study
+```
+
+If `DEEPSEEK_API_KEY` has no remaining balance, pass `--profile runs/v8_qmars_claude_sonnet.yaml` to run 100% on Anthropic Claude 5.5 (`claude-sonnet-5-5` + `claude-haiku-5-5`).
+
+### Empirical secondary-data track (`python -m qmars empirical` / `python -m src.main`)
+
+```bash
+# Validate empirical configuration and exit before any API call
+python -m qmars empirical --dataset hsls09_public --dry-run
+
+# Run an empirical prediction study on HSLS:09
+python -m qmars empirical --dataset hsls09_public \
   --prompt "Predict postsecondary enrolment from ninth-grade mathematics attitudes"
 
-# Run a locked specification (reads the dataset declared in the spec)
+# Run a locked specification (legacy python -m src.main remains 100% compatible)
 python -m src.main --research-spec runs/fixtures/spec_x1mtheff_x4college.json \
   --output-dir output/my_causal_run
 
-# Run a specification generated by src.dataset_stage
-python -m src.main \
+# Run a specification generated by qmars onboard / src.dataset_stage
+python -m qmars empirical \
   --research-spec output/my_onboarded_stage/research_spec.json \
   --output-dir output/my_onboarded_paper
 
-# Resume an interrupted run from its last checkpoint
-python -m src.main --dataset hsls09_public \
+# Resume an interrupted empirical run from its last checkpoint
+python -m qmars empirical --dataset hsls09_public \
   --output-dir output/my_run --resume
 ```
 
@@ -230,56 +272,60 @@ Each completed run writes `paper.tex`, `references.bib`, `numbers.tex`, `paper.p
 
 ## The review gate (optional)
 
-Compiled manuscripts can be evaluated by **LSAR**, a separate automated reviewer repository that reads the PDF and scores eight dimensions against empirical venue thresholds (passing at or above the 25th percentile of published papers at the target venue).
+Methodological manuscripts are scored natively by QMARS's calibrated **7-D Methods Paper Review Gate** (`src/research/methods_review_gate.py`, requiring `overall_median >= 6.20` and all 7 dimensions `>= 4.50` across 3 blind reviews; calibrated on 8 anchors via `scripts/v8_calibrate_methods_gate.py`).
+
+Empirical manuscripts can additionally be evaluated by **LSAR**, a separate automated reviewer repository that reads the PDF and scores eight dimensions against empirical venue thresholds:
 
 ```bash
-export LSAR_HOME=/path/to/LSAR
+export QMARS_REVIEWER_HOME=/path/to/LSAR   # falls back automatically to LSAR_HOME
 ```
 
-Set `review_gate.enabled: true` in `config.yaml` to activate the gate during runs, or leave `review_gate.enabled: false` to run the deterministic verification battery alone.
+Set `review_gate.enabled: true` in `config.yaml` to activate the empirical LSAR gate during runs, or leave `review_gate.enabled: false` to run the deterministic verification battery alone.
 
 ---
 
 ## Cost
 
-`config.yaml` records off-peak and peak token prices (`pricing.per_million_tokens` and `pricing.peak`, keyed by UTC weekday windows) and per-run guard limits (`pipeline.cost_budget_usd: 1.5`, `pipeline.max_llm_calls: 400`).
+`config.yaml` and `runs/v8_qmars_*.yaml` record token prices and fail-closed per-run USD spending caps. All Monte Carlo simulations (`R = 1,900` replications/cell) and real-data empirical illustrations execute on local CPU (`$0` API spend).
 
-Across off-peak V7 evaluation batches (`deepseek-flash`: `0.15 / 0.003 / 0.60` USD per million uncached-input / cached-input / output tokens; `claude-sonnet-5-5`: `2.00 / 0.10 / 10.00`):
+Across measured V8 and V7 evaluation batches (`deepseek-flash`: `0.15 / 0.015 / 0.60` USD per million uncached-input / cached-input / output tokens; `claude-haiku-5-5`: `0.10 / 0.01 / 0.50`; `claude-sonnet-5-5`: `2.00 / 0.10 / 10.00`):
 
 | Profile / Quantity | Measured mean (range) |
 |---|---|
-| V7 All-`deepseek-flash` base pipeline (no Step `d3`, 6 cells) | **~$0.12 / paper** (`$0.09-$0.16`) |
-| V7 All-`deepseek-flash` + 2-pass Step `d3` PDF falsifier repair (`runs/v7_deepseek_default.yaml`) | **~$0.19 / paper** (`$0.16-$0.23`, `6/6` released) |
+| **V8 QMARS Hybrid Methodological Study + Sonnet Certification** (`runs/v8_qmars_deepseek_haiku.yaml`, `B1`) | **`$1.51 / study`** (incl. `R = 1,900` sim, real-data illustration, 2 post-hoc falsifiers & 3-review Sonnet 7-D Gate) |
+| **V8 QMARS Anthropic Claude 5.5 Continuity Profile** (`runs/v8_qmars_claude_sonnet.yaml`, `B2..B6` incl. iterative hardening) | **`~$3.02 mean / study`** (`$2.45-$4.22`, `$0` DeepSeek required; `$18.14` total across all 6 M5 cells) |
+| **V8 M4 8-Anchor 7-D Methods Rubric Calibration** (`claude-sonnet-5-5`, 24 blind reviews) | **`$1.84 total`** (`4/4` positive passed, `4/4` negative rejected) |
+| V7 All-`deepseek-flash` empirical pipeline + 2-pass Step `d3` (`runs/v7_deepseek_default.yaml`) | **~$0.19 / paper** (`$0.16-$0.23`, `6/6` released) |
 | V7 Claude M2 (`claude-sonnet-5-5` + `claude-haiku-5-5`, 5 cells) | **~$1.20 / paper** (`$1.02-$1.32`, `4/5` falsifier-clean) |
 | V7 Claude M4.5 Full-Stack + Step `d3` (`runs/v7_claude_default.yaml`, 6 cells) | **~$1.70 median / paper** (`$1.46-$1.89` across 5 cells, `6/6` released) |
-| V6 off-peak DeepSeek 45-cell batch median (max) | ~$0.16-$0.17 (max `$0.25`, 343 calls) |
 | Prompt-cache hit share | >70% Writer, ~45-55% Critic |
 
 Every model call writes raw prompt, cached-prompt, and completion token counts with a UTC timestamp to `token_usage.jsonl`. `src/cost.py` computes `run_cost.json` at the rate active at each call's timestamp; an unconfigured model reports `null` and halts `RunGuard` (`src/run_guard.py`) cleanly without recording `$0`. Check `config.yaml` against your provider's current price table before quoting dollar figures.
 
 ---
 
-## Phase 2 methodological track
+## Quantitative-methods track (primary)
 
-Beside the empirical-paper pipeline, `src/research/` provides offline deterministic scaffolding for methodological simulation studies (see `docs/PHASE2_GAP_DISCOVERY.md`):
+`qmars/` and `src/research/` implement the end-to-end methodological simulation and real-data empirical-illustration pipeline (see [`V8_REPORT.md`](V8_REPORT.md), [`docs/V8_QMARS_PLAN.md`](docs/V8_QMARS_PLAN.md), and [`docs/PHASE2_GAP_DISCOVERY.md`](docs/PHASE2_GAP_DISCOVERY.md)):
 
-- `src/research/scan.py`: queries arXiv (`stat.ME`, `stat.ML`, `stat.AP`, `econ.EM`), Crossref/OpenAlex methodology venues (*Psychometrika*, *JEBS*, *Psychological Methods*, *MBR*, *SEM*, *Journal of Causal Inference*), and Semantic Scholar citation graphs to draft candidate gap tables.
-- `src/research/gap_discovery.py`: validates `GapMemo` records, requiring estimands, assumptions, nearest-neighbour `leaves_open` entries, failure conditions, success criteria, kill criteria, and human sign-off (`sign_off == "approved"`) before `may_proceed` becomes true.
-- `src/research/protocol.py` and `scripts/freeze_protocol.py`: derive ADEMP Monte Carlo replication counts from target MCSE (`R = ceil(p(1 - p) / MCSE^2)`, e.g., 1,900 replications for 95% coverage at MCSE 0.005) and freeze canonical `.frozen.json` protocols by SHA-256 before any simulation runs.
-- `src/research/v7_bridge.py` and `src/research/sim_multilevel_fair_cate.py`: bridge frozen ADEMP simulation outputs into `numbers.tex`, APA tables/figures, `claim_ledger.json`, and `v7_falsifier_check.py`. Study 1 (*Multilevel Fair CATE Estimators Under Cluster Confounding and Informative Cluster Size*, archived under `runs/phase2_study1_multilevel_fair_cate/` and executed via `scripts/v7_phase2_run_study1.py`) ran 1,900 replications across 150 factorial cells × 5 arms plus an unweighted NCES ELS:2002 empirical illustration (`n = 7,151` in `J = 640` schools), passed **double cross-family falsifier audits** (`0E / 1W` Claude Sonnet 5.5 + `0E / 0W` DeepSeek Flash), and cleared **calibrated 3-review All-Sonnet LSAR (`6.000` ≥ AERA Open P25 `5.925`)**.
+- `src/research/live_scan.py`, `scan.py`, and `gap_discovery.py`: query arXiv (`stat.ME`, `stat.ML`, `stat.AP`, `econ.EM`), Crossref/OpenAlex methodology venues (*Psychometrika*, *JEBS*, *Psychological Methods*, *MBR*, *BRM*, *Biometrical Journal*, *Statistics in Medicine*), Semantic Scholar citation graphs, and prior verified nodes in Scientific KG v2 (`FindingsMemory`) to synthesize candidate `GapMemo` records gated by human sign-off (`python -m qmars confirm`).
+- `src/research/protocol.py`, `sim_primitives.py`, `reference_packages.py`, and `sanity_oracle.py`: derive ADEMP Monte Carlo replication counts from target MCSE (`R = ceil(p(1 - p) / MCSE^2) = 1,900` for 95% coverage at MCSE `0.005`), freeze canonical `.json` protocols by SHA-256, verify canonical statistical formulas and package parity, and enforce an `R = 25` Anti-Strawman Sanity Oracle before full local-CPU simulation runs.
+- `src/research/empirical_illustration.py`, `methodology_claims.py`, `methodology_display_first.py`, and `methods_review_gate.py`: execute real-data empirical illustrations, compile 5 mandatory `CLM_METH_*` Claim Cards, run pre-write Display-First vision audits + post-compile Step `(d3)` surgical PDF repair, verify `0E` post-hoc falsifiers, and gate against the calibrated 7-D Methods Paper Rubric (`>= 6.20` overall, `>= 4.50` per dimension) before atomic admission to Scientific KG v2.
+- **Certified methodological studies:** In addition to V7 Phase 2 Studies 1-4 (archived under `runs/phase2_study*`), QMARS `v8.0.0` certified 6 automated studies end-to-end across 6 subfields and 6 methods journals (`scripts/v8_qmars_benchmark_runner.py`: `B1` *Psychometrika* / `TIMSS_2023`, `B2` *JEBS* / `Project_STAR`, `B3` *Psychological Methods* / `hsls09_public`, `B4` *BRM* / `els_2002`, `B5` *Statistics in Medicine* / `ESS_Round_6_2012`, and `B6` *MBR* / `Leiden_COVID19_EMA` — `6/6` released, `6/6` 7-D Methods Gate PASS, `6/6` extracted-text `0E CLEAN`, `5/6` Sonnet native-PDF `0E CLEAN`).
 
 ---
 
 ## Repository layout
 
 ```
+qmars/                      unified QMARS v8.0.0 CLI (discover, confirm, run, status, empirical, onboard) & QMARS_* env fallback
 src/                        pipeline and verification source
   agents/                   ProblemFormulator, RedTeamer, DataEngineer, Analyst, Investigator, ParallelCritic, OutlineAgent, Writer, MicroFalsifier, Verifier
   skills/                   runtime SKILL.md matching and prompt composition
   figures/                  display checks and release-fact producers
   ideation/                 advisory idea screening and tournament ranking
-  research/                 Phase 2 gap discovery, frozen ADEMP protocols, and multilevel fair CATE simulation engine
-  orchestrator.py           twelve-state pipeline state machine
+  research/                 QMARS live gap discovery, SHA-256 ADEMP protocols, sim_primitives, Sanity Oracle, empirical_illustration, Claim Cards, Display-First/Step d3, 7-D Methods Gate
+  orchestrator.py           twelve-state empirical pipeline state machine
   analysis_engine.py        deterministic causal and psychometric execution engine
   analysis_helpers.py       certified statistical estimators and bootstrap helpers
   certified_probes.py       bounded adaptive robustness probes for Investigator
@@ -287,7 +333,7 @@ src/                        pipeline and verification source
   display_subgraph.py       Display-First table/figure preview compile & vision audit
   pdf_falsifier_repair.py   Step (d3) post-compile PDF falsifier + locked surgical repair
   dataset_memory.py         cross-run dataset profile cache
-  findings_memory.py        fail-closed atomic Scientific Knowledge Graph v2
+  findings_memory.py        fail-closed atomic Scientific Knowledge Graph v2 (empirical + methodological nodes)
   dataset_stage.py          automated unseen-dataset and documentation onboarding
   spss_extraction.py        SPSS (.sav/.zsav) metadata and missing-code extraction
   numbers.py                typed \val{} macro generation (numbers.tex)
@@ -299,14 +345,14 @@ src/                        pipeline and verification source
   cost.py & run_guard.py    UTC peak/off-peak token pricing and per-run budget guard
   release.py                fail-closed release decision
 agent_prompts/              YAML system prompts for each agent stage
-skills/                     78 SKILL.md knowledge units across dataset, methodology, task-type, figures, writing
-data_registry/              curated dataset schemas, task templates, venue profiles
+skills/                     81 SKILL.md knowledge units across dataset, methodology, task-type, figures, writing
+data_registry/              curated dataset schemas, task templates, and 7+ pure-ASCII venue profiles
 templates/                  ACM sigconf and APA 7 journal LaTeX templates
 r_helpers/                  certified R scripts for IRT, CFA, omega, DIF, invariance, CDM
-runs/                       V7 provider profiles (v7_*.yaml), benchmark fixtures, Phase 2 frozen protocol
-scripts/                    onboarding, public-path audit, V7 falsifier/LSAR/gate runners, Phase 2 runners
-docs/                       capability summary, venue guidelines, Phase 2 protocol guide
-tests/                      offline unit and regression tests (154 dedicated V7 tests)
+runs/                       V8 QMARS profiles (v8_qmars_*.yaml), V7 profiles (v7_*.yaml), benchmark fixtures, Phase 2 frozen protocols
+scripts/                    qmars.py entrypoint, V8 rubric calibrator & 6-domain benchmark runner, public-path audit, V7 falsifier/LSAR runners
+docs/                       V8 QMARS master plan, capability summary, venue guidelines, Phase 2 protocol guide
+tests/                      offline unit and regression tests (205 dedicated V7 + V8 tests)
 ```
 
 `SPEC.md` defines the inter-agent schemas and architecture contracts. `CLAUDE.md` documents the repository's engineering and coding rules.
@@ -316,16 +362,17 @@ tests/                      offline unit and regression tests (154 dedicated V7 
 ## Tests
 
 ```bash
-pytest tests/ -q                       # full offline suite (no live API calls)
-pytest tests/ -q -m "not slow"         # skip slow R and Monte Carlo certification gates
-pytest tests/ -q -k "not integration"  # skip integration tests requiring local raw CSVs
-python -m src.host_selftest            # 10-check deterministic host self-test (<10s)
-python scripts/audit_public_paths.py   # verify zero local paths, emails, or credentials
-ruff check src/ tests/                 # lint
-mypy src/                              # type check
+pytest -q tests/test_v7_*.py tests/test_v8_*.py  # 205 V7 + V8 milestone regression tests (<15s)
+pytest tests/ -q                                 # full offline suite (no live API calls)
+pytest tests/ -q -m "not slow"                   # skip slow R and Monte Carlo certification gates
+pytest tests/ -q -k "not integration"            # skip integration tests requiring local raw CSVs
+python -m src.host_selftest                      # 10-check deterministic host self-test (<10s)
+python scripts/audit_public_paths.py             # verify zero local paths, emails, or credentials
+ruff check qmars/ src/ tests/                    # lint
+mypy src/                                        # type check
 ```
 
-Provider clients are faked in `tests/conftest.py`, and `EDM_ARS_FINDINGS_MEMORY` / `EDM_ARS_CACHE_DIR` isolate test runs from `findings_memory/` and `.cache/`. Note that `tests/test_end_to_end.py` and `tests/test_orchestrator.py` exercise full HSLS:09 runs and require `data/raw/hsls_17_student_pets_sr_v1_0.csv` on disk.
+Provider clients are faked in `tests/conftest.py`, and `QMARS_FINDINGS_MEMORY` / `QMARS_CACHE_DIR` (with transparent fallback to `EDM_ARS_FINDINGS_MEMORY` / `EDM_ARS_CACHE_DIR`) isolate test runs from `findings_memory/` and `.cache/`. Note that `tests/test_end_to_end.py` and `tests/test_orchestrator.py` exercise full HSLS:09 runs and require `data/raw/hsls_17_student_pets_sr_v1_0.csv` on disk.
 
 ---
 

@@ -67,8 +67,19 @@ def _extract_pdf_pages_text(pdf_path: Path) -> str:
         raise RuntimeError(f"Could not extract text from {pdf_path}: {exc}") from exc
 
 
-def _call_anthropic(payload: dict[str, Any], model: str, max_tokens: int) -> tuple[str, str | None, TokenUsage]:
-    request = p1j.build_request(payload, model=model, max_tokens=max_tokens)
+def _call_anthropic(
+    payload: dict[str, Any], model: str, max_tokens: int, *, text_mode: bool = False
+) -> tuple[str, str | None, TokenUsage]:
+    if text_mode:
+        pdf_text = _extract_pdf_pages_text(Path(payload["pdf_path"]))
+        full_prompt = f"{payload['prompt']}\n\n=== RENDERED MANUSCRIPT PDF TEXT (BY PAGE) ===\n{pdf_text}"
+        request: dict[str, Any] = {
+            "model": model,
+            "max_tokens": int(max_tokens),
+            "messages": [{"role": "user", "content": full_prompt}],
+        }
+    else:
+        request = p1j.build_request(payload, model=model, max_tokens=max_tokens)
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
     with client.messages.stream(**request) as stream:
         message = stream.get_final_message()
@@ -78,7 +89,8 @@ def _call_anthropic(payload: dict[str, Any], model: str, max_tokens: int) -> tup
         for block in getattr(message, "content", [])
         if getattr(block, "type", None) == "text"
     )
-    usage = extract_usage(message, "v7_posthoc_falsifier", model, "anthropic")
+    agent_lbl = "v7_posthoc_falsifier_sonnet_text" if text_mode else "v7_posthoc_falsifier"
+    usage = extract_usage(message, agent_lbl, model, "anthropic")
     return text, stop_reason, usage
 
 
@@ -209,6 +221,8 @@ def audit_run_dir(
     model: str | None = None,
     max_tokens: int = p1j.DEFAULT_MAX_TOKENS,
     diagnostic: bool = False,
+    text_mode: bool = False,
+    output_name: str | None = None,
     config_path: Path = ROOT / "runs" / "v7_claude_default.yaml",
 ) -> dict[str, Any]:
     """Run one fresh independent falsifier audit on ``run_dir`` and persist JSON."""
@@ -219,7 +233,7 @@ def audit_run_dir(
 
     payload = p1j.build_payload(run_dir, diagnostic=diagnostic)
     if prov == "anthropic":
-        text, stop_reason, usage = _call_anthropic(payload, resolved_model, max_tokens)
+        text, stop_reason, usage = _call_anthropic(payload, resolved_model, max_tokens, text_mode=text_mode)
         ok_stops = {"end_turn"}
     elif prov == "gemini":
         text, stop_reason, usage = _call_gemini(payload, resolved_model, max_tokens)
@@ -254,6 +268,7 @@ def audit_run_dir(
         "run_dir": str(run_dir),
         "provider": prov,
         "model": resolved_model,
+        "mode": "extracted_pdf_text" if (prov == "deepseek" or text_mode) else "native_pdf",
         "released": payload["released"],
         "diagnostic": diagnostic,
         "stop_reason": stop_reason,
@@ -273,7 +288,14 @@ def audit_run_dir(
         },
         "raw_response": text,
     }
-    fname = "v7_posthoc_falsifier.json" if prov == "anthropic" else f"v7_posthoc_falsifier_{prov}.json"
+    if output_name:
+        fname = output_name
+    elif prov == "anthropic" and text_mode:
+        fname = "v7_posthoc_falsifier_sonnet_text.json"
+    elif prov == "anthropic":
+        fname = "v7_posthoc_falsifier.json"
+    else:
+        fname = f"v7_posthoc_falsifier_{prov}.json"
     out_path = run_dir / fname
     out_path.write_text(json.dumps(result, indent=2), encoding="utf-8")
     return result
@@ -285,6 +307,8 @@ def main() -> int:
     parser.add_argument("--diagnostic", action="store_true", help="Allow reading unreleased papers")
     parser.add_argument("--provider", choices=sorted(_DEFAULT_MODELS), default="anthropic")
     parser.add_argument("--model", default=None)
+    parser.add_argument("--text-mode", action="store_true", help="Audit page-delimited extracted PDF text instead of native PDF block")
+    parser.add_argument("--output-name", default=None, help="Optional custom output JSON filename inside run_dir")
     args = parser.parse_args()
 
     total_cost = 0.0
@@ -296,6 +320,8 @@ def main() -> int:
             provider=args.provider,
             model=args.model,
             diagnostic=args.diagnostic,
+            text_mode=args.text_mode,
+            output_name=args.output_name,
         )
         total_cost += res["usage"]["cost_usd"]
         if res["clean"]:

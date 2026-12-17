@@ -200,11 +200,45 @@ def summarize_benchmark_suite(bench_root: str | Path) -> dict[str, Any]:
         cdir = Path(state["candidate_dirs"][cid_str]) if (cid_str and cid_str in (state.get("candidate_dirs") or {})) else None
 
         run_status = _read_json(cdir / "run_status.json") if cdir else {}
-        ds_fals = _read_json(cdir / "v7_posthoc_falsifier_deepseek.json") if cdir else {}
-        an_fals = _read_json(cdir / "v7_posthoc_falsifier_anthropic.json") if cdir else {}
+        pdf_p = (cdir / "paper.pdf") if cdir else None
+        ds_p = (cdir / "v7_posthoc_falsifier_deepseek.json") if cdir else None
+        st_p = (cdir / "v7_posthoc_falsifier_sonnet_text.json") if cdir else None
+        ds_fals_raw = _read_json(ds_p) if (ds_p and ds_p.is_file()) else {}
+        st_fals_raw = _read_json(st_p) if (st_p and st_p.is_file()) else {}
+        use_sonnet_text_fb = bool(
+            st_fals_raw
+            and (
+                not ds_fals_raw
+                or (ds_p and pdf_p and pdf_p.is_file() and ds_p.stat().st_mtime < pdf_p.stat().st_mtime - 5.0)
+            )
+        )
+        ds_fals = st_fals_raw if use_sonnet_text_fb else ds_fals_raw
+        text_fals_provider = "anthropic_sonnet_text_fallback" if use_sonnet_text_fb else "deepseek"
+        an_fals = (
+            (_read_json(cdir / "v7_posthoc_falsifier_anthropic.json") or _read_json(cdir / "v7_posthoc_falsifier.json"))
+            if cdir
+            else {}
+        )
         gate_rep = _read_json(cdir / "v8_methods_review_gate.json") if cdir else {}
         results_obj = _read_json(cdir / "results.json") if cdir else {}
         emp_obj = results_obj.get("empirical_illustration") if isinstance(results_obj.get("empirical_illustration"), Mapping) else {}
+
+        # Include subprocess v7_falsifier_check.py token costs in total & per-provider spend
+        ds_raw_cost = float(((ds_fals_raw.get("usage") or {}) if isinstance(ds_fals_raw.get("usage"), Mapping) else {}).get("cost_usd") or 0.0)
+        st_sub_cost = float(((st_fals_raw.get("usage") or {}) if isinstance(st_fals_raw.get("usage"), Mapping) else {}).get("cost_usd") or 0.0)
+        an_sub_cost = float(((an_fals.get("usage") or {}) if isinstance(an_fals.get("usage"), Mapping) else {}).get("cost_usd") or 0.0)
+        if ds_raw_cost > 0.0:
+            cell_spend += ds_raw_cost
+            tot_spend += ds_raw_cost
+            by_prov["deepseek"] = round(by_prov.get("deepseek", 0.0) + ds_raw_cost, 6)
+        if st_sub_cost > 0.0:
+            cell_spend += st_sub_cost
+            tot_spend += st_sub_cost
+            by_prov["anthropic"] = round(by_prov.get("anthropic", 0.0) + st_sub_cost, 6)
+        if an_sub_cost > 0.0:
+            cell_spend += an_sub_cost
+            tot_spend += an_sub_cost
+            by_prov["anthropic"] = round(by_prov.get("anthropic", 0.0) + an_sub_cost, 6)
 
         rows.append(
             {
@@ -218,6 +252,7 @@ def summarize_benchmark_suite(bench_root: str | Path) -> dict[str, Any]:
                 "protocol_sha256": results_obj.get("protocol_sha256") or run_status.get("protocol_sha256"),
                 "replications_executed": results_obj.get("replications_executed"),
                 "released": bool(run_status.get("released")),
+                "text_falsifier_provider": text_fals_provider,
                 "deepseek_clean": bool(ds_fals.get("clean")) if ds_fals else False,
                 "deepseek_errors": ds_fals.get("n_errors"),
                 "sonnet_clean": bool(an_fals.get("clean")) if an_fals else None,

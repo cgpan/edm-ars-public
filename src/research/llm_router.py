@@ -420,6 +420,8 @@ class Phase2LLMRouter:
                     file=sys.stderr,
                     flush=True,
                 )
+                if "402" in str(exc) or "Insufficient Balance" in str(exc):
+                    break
                 time.sleep(min(4.0 * attempt, 20.0))
         raise RuntimeError(f"DeepSeek stage '{route.stage}' failed after {max_retries} attempts: {last_err}")
 
@@ -433,22 +435,27 @@ class Phase2LLMRouter:
 
         client = anthropic.Anthropic(api_key=api_key, timeout=300.0)
         last_err: Exception | None = None
+        cur_max_tok = int(route.max_tokens)
         for attempt in range(1, max_retries + 1):
             t0 = time.time()
             try:
                 kwargs: dict[str, Any] = {
                     "model": route.model,
-                    "max_tokens": route.max_tokens,
+                    "max_tokens": cur_max_tok,
                     "system": system_prompt,
                     "messages": [{"role": "user", "content": user_prompt}],
                 }
                 if _CLAUDE_OMIT_TEMP_RE.match(route.model):
-                    if route.effort:
+                    if "haiku" in route.model.lower() and not route.thinking_enabled:
+                        kwargs["thinking"] = {"type": "disabled"}
+                        kwargs["max_tokens"] = min(cur_max_tok, 16384)
+                    elif route.effort:
                         kwargs["output_config"] = {"effort": route.effort}
                 elif route.temperature is not None:
                     kwargs["temperature"] = route.temperature
 
-                resp = client.messages.create(**kwargs)
+                with client.messages.stream(**kwargs) as stream:
+                    resp = stream.get_final_message()
                 parts = [
                     getattr(blk, "text", "")
                     for blk in (getattr(resp, "content", None) or ())
@@ -460,7 +467,7 @@ class Phase2LLMRouter:
                 c_tok = int(getattr(usage, "output_tokens", 0) or 0)
                 cached_tok = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
                 fr = str(getattr(resp, "stop_reason", "end_turn") or "end_turn")
-                if text:
+                if text and fr != "max_tokens":
                     cost = estimate_cost_usd(
                         route.model, p_tok, c_tok, cached_tokens=cached_tok, pricing_table=self.pricing
                     )
@@ -476,9 +483,13 @@ class Phase2LLMRouter:
                         elapsed_sec=time.time() - t0,
                         finish_reason=fr,
                     )
-                last_err = RuntimeError(f"Anthropic empty text response (stop_reason={fr})")
+                if fr == "max_tokens":
+                    cur_max_tok = min(32768, max(cur_max_tok * 2, 16384))
+                last_err = RuntimeError(f"Anthropic empty/truncated response (stop_reason={fr}, len={len(text)})")
+                print(f"[llm_router] {route.stage}: {last_err}", file=sys.stderr, flush=True)
             except Exception as exc:  # noqa: BLE001
                 last_err = exc
+                print(f"[llm_router] {route.stage}: Anthropic attempt {attempt} error: {exc}", file=sys.stderr, flush=True)
                 time.sleep(min(4.0 * attempt, 20.0))
         raise RuntimeError(f"Anthropic stage '{route.stage}' failed after {max_retries} attempts: {last_err}")
 
@@ -538,17 +549,49 @@ class Phase2LLMRouter:
             except Exception:
                 if not self.fallback_to_deepseek:
                     raise
+                is_codegen = stage in {"sim_codegen", "empirical_codegen"}
                 fb_route = StageRoute(
                     stage=route.stage,
                     provider="deepseek",
                     model="deepseek-flash",
-                    max_tokens=max(route.max_tokens, 8192),
+                    max_tokens=48000 if is_codegen else max(route.max_tokens, 8192),
                     temperature=0.2,
+                    thinking_enabled=is_codegen,
                 )
                 self.budget.check_before_call("deepseek", stage)
                 res = self._call_deepseek(fb_route, system_prompt, user_prompt)
         elif route.provider == "deepseek":
-            res = self._call_deepseek(route, system_prompt, user_prompt)
+            sonnet_fb_stages = {
+                "gap_synthesizer",
+                "protocol_drafter",
+                "sim_codegen",
+                "empirical_codegen",
+                "manuscript_writer",
+                "pdf_falsifier_loop",
+            }
+            fb_model = "claude-sonnet-5-5" if route.stage in sonnet_fb_stages else "claude-haiku-5-5"
+            fb_rt = StageRoute(
+                stage=route.stage,
+                provider="anthropic",
+                model=fb_model,
+                max_tokens=min(max(route.max_tokens, 8192), 24576),
+                temperature=0.2 if fb_model == "claude-haiku-5-5" else None,
+                effort="low" if fb_model == "claude-sonnet-5-5" else None,
+                thinking_enabled=False,
+            )
+            if getattr(self, "_deepseek_exhausted", False) and os.environ.get("ANTHROPIC_API_KEY"):
+                self.budget.check_before_call("anthropic", stage)
+                res = self._call_anthropic(fb_rt, system_prompt, user_prompt)
+            else:
+                try:
+                    res = self._call_deepseek(route, system_prompt, user_prompt)
+                except Exception as exc:
+                    if not os.environ.get("ANTHROPIC_API_KEY"):
+                        raise
+                    if "402" in str(exc) or "Insufficient Balance" in str(exc):
+                        self._deepseek_exhausted = True
+                    self.budget.check_before_call("anthropic", stage)
+                    res = self._call_anthropic(fb_rt, system_prompt, user_prompt)
         else:
             raise ValueError(f"Unsupported Phase 2 provider: {route.provider!r}")
 

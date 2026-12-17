@@ -75,13 +75,72 @@ _FORBIDDEN_CODE_TOKENS: tuple[str, ...] = (
 )
 
 _CLUSTER_HINT_RE = re.compile(
-    r"(^sch$|schid|school|sch_id|idschool|cluster|cntry|cnt|country|site|clinic|subject|person|pid|id_subj|class|clid)",
+    r"(^idschool$|^idclass$|^sch$|^schid$|^school$|^school_id$|^sch_id$|^strat_id$|^psu$|^cluster$|^cluster_id$|^cntry$|^cnt$|^country$|^site$|^site_id$|^clinic$|^subject$|^subject_id$|^person$|^person_id$|^pid$|^id_subj$|^class_id$|^clid$)",
     re.IGNORECASE,
 )
 _WEIGHT_HINT_RE = re.compile(
-    r"(weight|wgt|totwgt|fstuwt|pspwght|pweight|dweight|^w\d|stu_wgt|byf3wt|w4w1stu)",
+    r"(^totwgt$|^w1student$|^bystuwt$|^dweight$|^pspwght$|weight|wgt|fstuwt|pweight|stu_wgt|byf3wt|w4w1stu)",
     re.IGNORECASE,
 )
+_SUBSTANTIVE_COL_RE = re.compile(
+    r"(^bsmalg0|^bsmnum0|^bsmgeo0|^bsmdat0|^bsmkno0|^bsmapp0|^bsmmat0|^bsssci0|^bsbgsc|^bsbgsl|^bsbgsv|^bsbgsec$|^itsex$|^bsdage$|"
+    r"^x[12]txmtscor$|^x1mtheff$|^x[12]ses$|^x1sex$|^x1school|"
+    r"^bytxmstd$|^bytxrstd$|^bymathse$|^byses[12]$|^bysex$|^f1txmstd$|"
+    r"^happy$|^stflife$|^ppltrst$|^fltanx$|^gndr$|^eduyrs$|^agea$|^hinctnta$|^health$|"
+    r"^read$|^math$|^cltype$|^ses$|^sx$|^exp$|"
+    r"^q\d+$|^day$|^beep|score|outcome|theta|gpa|affect|mood|stress|depress|anx|^y$|_y$|^t$)",
+    re.IGNORECASE,
+)
+_ADMIN_OR_WEIGHT_EXCLUDE_RE = re.compile(
+    r"(^id$|^id_|_id$|^idno$|^idstud$|^idschool$|^idclass$|^idcntry$|^idbook$|^idpop$|^idgrade|"
+    r"stu_id|sch_id|ncesid|strat_id|^psu$|source_row_name|^unnamed|row_name|row_id|rownum|^index$|"
+    r"weight|wgt|wt$|^w[1-4][a-z]|mathtch|scitch|brr|repwt|"
+    r"univ|cohrt|^duration$|^scheduled$|^issued$|^response$|proddate|edition|essround|^version$|^scope$|^cty$)",
+    re.IGNORECASE,
+)
+
+
+def _select_substantive_preview_columns(
+    all_col_names: Sequence[str],
+    *,
+    is_longitudinal_ema: bool,
+    max_columns: int,
+) -> tuple[list[str], tuple[str, ...], tuple[str, ...]]:
+    """Prioritize cluster, weight, and substantive outcome/treatment/covariate columns across wide survey files."""
+    clusters = [c for c in all_col_names if _CLUSTER_HINT_RE.search(c)]
+    if is_longitudinal_ema:
+        for c in all_col_names:
+            if c.lower() in ("id", "participant", "subject_id", "person_id") and c not in clusters:
+                clusters.insert(0, c)
+    # Put school/person/country cluster columns ahead of strata/country constants
+    clusters.sort(
+        key=lambda c: (
+            0 if c.lower() in ("idschool", "sch", "sch_id", "id", "cntry") else 1,
+            all_col_names.index(c),
+        )
+    )
+    weights = [c for c in all_col_names if _WEIGHT_HINT_RE.search(c)]
+    weights.sort(
+        key=lambda c: (
+            0 if c.lower() in ("totwgt", "w1student", "bystuwt", "dweight", "pspwght") else 1,
+            all_col_names.index(c),
+        )
+    )
+    substantive = [
+        c
+        for c in all_col_names
+        if _SUBSTANTIVE_COL_RE.search(c) and not _ADMIN_OR_WEIGHT_EXCLUDE_RE.search(c)
+    ]
+    selected: list[str] = []
+    for pool in (clusters[:6], weights[:4], substantive, all_col_names):
+        for c in pool:
+            if c not in selected:
+                selected.append(c)
+            if len(selected) >= max_columns:
+                break
+        if len(selected) >= max_columns:
+            break
+    return selected, tuple(clusters[:10]), tuple(weights[:10])
 
 # Primary known tabular files for multi-file raw dataset directories
 _KNOWN_DATASET_RELPATHS: dict[str, tuple[str, ...]] = {
@@ -108,12 +167,27 @@ def _safe_id(token: str) -> str:
 
 
 _ACRONYM_TOKENS = frozenset(
-    {"cr", "cr1", "cr2", "cr3", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "mar", "mnar", "mcar", "ics", "iid", "scp", "hcp", "se", "rct", "ema"}
+    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "fpc", "se", "rct", "ema", "cc", "mice"}
+)
+
+_EMP_COMPOUND_MAP: tuple[tuple[str, str], ...] = (
+    ("personmeancentered", "Person-Mean-Centered"),
+    ("nickellcorrected", "Nickell-Corrected"),
+    ("pooleduncentered", "Pooled Uncentered"),
+    ("clusterweighted", "Cluster-Weighted"),
+    ("crossfitted", "Cross-Fitted"),
+    ("tau_0^2", "Intercept Variance"),
+    ("tau 0^2", "Intercept Variance"),
+    ("tau0", "(Intercept Variance)"),
+    ("phi_w", "Within-Person AR(1)"),
 )
 
 
 def _humanize_arm_label(raw: str) -> str:
-    parts = [p for p in re.split(r"[_\s]+", str(raw or "").strip()) if p]
+    txt = str(raw or "").strip()
+    for s_tok, d_tok in _EMP_COMPOUND_MAP:
+        txt = re.sub(re.escape(s_tok), d_tok, txt, flags=re.IGNORECASE)
+    parts = [p for p in re.split(r"[_\s]+", txt) if p]
     if not parts:
         return "Estimator"
     out: list[str] = []
@@ -244,6 +318,8 @@ def inspect_dataset_profile(
     n_total_cols = 0
     all_col_names: list[str] = []
 
+    is_ema = "ema" in dataset_id.lower() or "ema" in full_name.lower() or "intensive" in full_name.lower()
+
     if suffix in (".sav", ".zsav"):
         import pyreadstat
 
@@ -253,7 +329,10 @@ def inspect_dataset_profile(
         raw_n = int(meta.number_rows or 0)
         labels_map = dict(meta.column_names_to_labels or {})
         types_map = dict(getattr(meta, "readstat_variable_types", None) or {})
-        for cname in all_col_names[:max_columns]:
+        preview_cols, clusters, weights = _select_substantive_preview_columns(
+            all_col_names, is_longitudinal_ema=is_ema, max_columns=max_columns
+        )
+        for cname in preview_cols:
             col_entries.append(
                 {
                     "name": cname,
@@ -269,7 +348,10 @@ def inspect_dataset_profile(
         n_total_cols = len(all_col_names)
         raw_n = int(meta.number_rows or 0)
         labels_map = dict(meta.column_names_to_labels or {})
-        for cname in all_col_names[:max_columns]:
+        preview_cols, clusters, weights = _select_substantive_preview_columns(
+            all_col_names, is_longitudinal_ema=is_ema, max_columns=max_columns
+        )
+        for cname in preview_cols:
             col_entries.append(
                 {
                     "name": cname,
@@ -282,7 +364,10 @@ def inspect_dataset_profile(
         raw_n = int(len(df_head))
         all_col_names = [str(c) for c in df_head.columns]
         n_total_cols = len(all_col_names)
-        for cname in all_col_names[:max_columns]:
+        preview_cols, clusters, weights = _select_substantive_preview_columns(
+            all_col_names, is_longitudinal_ema=is_ema, max_columns=max_columns
+        )
+        for cname in preview_cols:
             col_entries.append({"name": cname, "dtype": str(df_head[cname].dtype), "label": ""})
     else:
         # CSV / TSV: read header + fast binary line count + usecols schema chunk (<0.05s even on 9,600-col CSVs)
@@ -293,14 +378,14 @@ def inspect_dataset_profile(
             header = next(reader, [])
         all_col_names = [str(c).strip() for c in header if str(c).strip()]
         n_total_cols = len(all_col_names)
-        preview_cols = all_col_names[:max_columns]
+        preview_cols, clusters, weights = _select_substantive_preview_columns(
+            all_col_names, is_longitudinal_ema=is_ema, max_columns=max_columns
+        )
         df_schema = pd.read_csv(data_file, nrows=25, usecols=preview_cols or None, low_memory=False)
         for cname in preview_cols:
             dt = str(df_schema[cname].dtype) if cname in df_schema.columns else "unknown"
             col_entries.append({"name": cname, "dtype": dt, "label": ""})
 
-    clusters = tuple(c for c in all_col_names if _CLUSTER_HINT_RE.search(c))[:10]
-    weights = tuple(c for c in all_col_names if _WEIGHT_HINT_RE.search(c))[:10]
     ml_note = str(reg_meta.get("multilevel_note") or "")
 
     return DatasetIllustrationProfile(
@@ -349,7 +434,7 @@ def validate_generated_empirical_ast(code: str) -> list[str]:
     return errors
 
 
-def _load_clean_dataframe_for_fallback(profile: DatasetIllustrationProfile, max_rows: int = 8000) -> pd.DataFrame:
+def _load_clean_dataframe_for_fallback(profile: DatasetIllustrationProfile, max_rows: int = 60000) -> pd.DataFrame:
     """Load targeted subset of columns cleanly into pandas for fast deterministic illustration."""
     p = Path(profile.data_path)
     suf = p.suffix.lower()
@@ -404,17 +489,33 @@ def run_deterministic_empirical_comparison(
     # Replace standard negative NCES/survey sentinel codes with NaN on numeric columns
     num_cols: list[str] = []
     work = pd.DataFrame(index=df_raw.index)
-    exclude_patterns = re.compile(
-        r"(^id$|_id$|stu_id|sch_id|idschool|source_row_name|^unnamed|row_name|row_id|rownum|^index$|weight|wgt|fstuwt|brr|repwt)",
-        re.IGNORECASE,
-    )
+    exclude_patterns = _ADMIN_OR_WEIGHT_EXCLUDE_RE
     cat_focal_re = re.compile(
-        r"(^cltype$|^star|treat|arm|interv|cond|group|sex|gender|female|^sx$)",
+        r"(^cltype$|^star|treat|arm|interv|cond|group|sex|gender|female|^sx$|^gndr$|^itsex$)",
         re.IGNORECASE,
     )
 
-    cluster_col = next((c for c in profile.cluster_candidates if c in df_raw.columns), None)
-    weight_col = next((c for c in profile.weight_candidates if c in df_raw.columns), None)
+    cluster_col: str | None = None
+    for cand_cl in profile.cluster_candidates:
+        if cand_cl not in df_raw.columns:
+            continue
+        cl_s = df_raw[cand_cl].dropna()
+        cl_num = pd.to_numeric(cl_s, errors="coerce")
+        if cl_num.notna().mean() >= 0.8:
+            cl_s = cl_num.mask(cl_num < 0).dropna()
+        n_u = int(cl_s.nunique())
+        if 2 <= n_u <= max(50, int(0.65 * len(df_raw))):
+            cluster_col = cand_cl
+            break
+
+    weight_col: str | None = None
+    for cand_wt in profile.weight_candidates:
+        if cand_wt not in df_raw.columns:
+            continue
+        wt_s = pd.to_numeric(df_raw[cand_wt], errors="coerce")
+        if int((wt_s > 0).sum()) >= max(30, int(0.5 * len(df_raw))):
+            weight_col = cand_wt
+            break
 
     for col in df_raw.columns:
         if col in (cluster_col, weight_col) or exclude_patterns.search(str(col)):
@@ -442,7 +543,7 @@ def run_deterministic_empirical_comparison(
         if len(fin2) >= max(40, int(0.25 * len(df_raw))) and int(fin2.nunique()) >= 2:
             work[str(col)] = ser
             num_cols.append(str(col))
-        if len(num_cols) >= 14:
+        if len(num_cols) >= 32:
             break
 
     if len(num_cols) < 2:
@@ -450,11 +551,11 @@ def run_deterministic_empirical_comparison(
 
     # Pick substantive continuous/multi-level outcome (preferring outcome-named columns, then cardinality)
     outcome_hint_re = re.compile(
-        r"(score|outcome|ach|theta|gpa|earn|happy|stflife|trust|depress|anx|mood|stress|read|math|sci|^y$|_y$)",
+        r"(^bsmalg01$|^bsmnum01$|^bsmmat01$|^bsbgscm$|^x[12]txmtscor$|^bytxmstd$|^happy$|^stflife$|^read$|^math$|^q1$|score|outcome|ach|theta|gpa|earn|ppltrst|depress|fltanx|anx|mood|stress|sci|^y$|_y$)",
         re.IGNORECASE,
     )
     focal_hint_re = re.compile(
-        r"(cltype|star|treat|arm|interv|cond|group|sex|gender|female|^sx$|ses|educ|cntry|^t$)",
+        r"(cltype|star|treat|arm|interv|cond|group|itsex|bysex|x1sex|gndr|sex|gender|female|^sx$|byses1|x1ses|bsbgsec|ses|eduyrs|educ|^day$|^t$)",
         re.IGNORECASE,
     )
     prior_prefix_re = re.compile(r"^(prior_|pre_|base_|lag_)", re.IGNORECASE)
@@ -481,7 +582,11 @@ def run_deterministic_empirical_comparison(
     for cc in cov_cols:
         analysis_df[cc] = work[cc]
     if cluster_col and cluster_col in df_raw.columns:
-        analysis_df["_cluster"] = df_raw[cluster_col]
+        cl_raw = df_raw[cluster_col]
+        cl_num = pd.to_numeric(cl_raw, errors="coerce")
+        if cl_num.notna().mean() >= 0.8:
+            cl_raw = cl_num.mask(cl_num < 0)
+        analysis_df["_cluster"] = cl_raw
     if weight_col and weight_col in df_raw.columns:
         w_ser = pd.to_numeric(df_raw[weight_col], errors="coerce")
         w_ser = w_ser.where(w_ser > 0.0, np.nan)
@@ -489,6 +594,8 @@ def run_deterministic_empirical_comparison(
 
     # Keep rows with observed focal predictor + covariates; allow outcome / complete-case subset cleanly
     complete_mask = analysis_df["y"].notna() & analysis_df["focal"].notna()
+    if "_cluster" in analysis_df.columns and int(analysis_df["_cluster"].notna().sum()) >= 30:
+        complete_mask = complete_mask & analysis_df["_cluster"].notna()
     for cc in cov_cols:
         analysis_df[cc] = analysis_df[cc].fillna(analysis_df[cc].median())
     df_cc = analysis_df.loc[complete_mask].copy()
@@ -541,12 +648,200 @@ def run_deterministic_empirical_comparison(
     arm_estimates: dict[str, dict[str, Any]] = {}
     arm_order: list[str] = []
 
+    # Outcome on SD-scaled metric without forcing unweighted mean to 0 when `_mu` mean arms are evaluated
+    has_mean_arms = any(m.lower().endswith(("_mu", "_mean")) for m in active_arms)
+    is_conformal_arms = any(any(k in m.lower() for k in ("scp", "mcp", "hcp", "conformal")) for m in active_arms)
+    y_scale_mean = (y_vec / max(y_sd, 1e-8)) if y_sd > 1e-8 else y_vec.copy()
+    # Observe full baseline covariates/group on rows with valid focal + covariates to model real outcome nonresponse R_obs
+    obs_base_mask = analysis_df["focal"].notna()
+    if "_cluster" in analysis_df.columns and int(analysis_df["_cluster"].notna().sum()) >= 30:
+        obs_base_mask = obs_base_mask & analysis_df["_cluster"].notna()
+    df_full_base = analysis_df.loc[obs_base_mask].copy()
+    r_obs_full = df_full_base["y"].notna().to_numpy(dtype=float)
+
+    conformal_cache: dict[str, Any] = {}
+    if is_conformal_arms:
+        from sklearn.linear_model import Ridge
+
+        rng_cf = np.random.default_rng(20261216)
+        uniq_cl = np.unique(clusters_arr)
+        perm_cl = rng_cf.permutation(uniq_cl)
+        n_cl_tot = len(perm_cl)
+        if n_cl_tot >= 12:
+            n_tr = max(4, int(0.50 * n_cl_tot))
+            n_ca = max(4, int(0.25 * n_cl_tot))
+            tr_set = set(perm_cl[:n_tr])
+            ca_set = set(perm_cl[n_tr : n_tr + n_ca])
+            tr_m = np.array([c in tr_set for c in clusters_arr], dtype=bool)
+            ca_m = np.array([c in ca_set for c in clusters_arr], dtype=bool)
+            te_m = ~(tr_m | ca_m)
+        else:
+            perm_idx = rng_cf.permutation(len(y_std))
+            n_tr = int(0.50 * len(y_std))
+            n_ca = int(0.25 * len(y_std))
+            tr_m = np.zeros(len(y_std), dtype=bool)
+            ca_m = np.zeros(len(y_std), dtype=bool)
+            tr_m[perm_idx[:n_tr]] = True
+            ca_m[perm_idx[n_tr : n_tr + n_ca]] = True
+            te_m = ~(tr_m | ca_m)
+
+        Z_cf = np.column_stack([t_vec, X_cov_std])
+        reg_cf = Ridge(alpha=1.0).fit(Z_cf[tr_m], y_std[tr_m])
+        res_ca = np.abs(y_std[ca_m] - reg_cf.predict(Z_cf[ca_m]))
+        res_te = np.abs(y_std[te_m] - reg_cf.predict(Z_cf[te_m]))
+        # 8 subgroups: binary focal x quartile of primary covariate so small subgroups are tested
+        q_edges = np.quantile(X_cov_std[:, 0], [0.25, 0.50, 0.75])
+        cov_q = np.digitize(X_cov_std[:, 0], q_edges)
+        grp_all = (t_vec.astype(int) * 4 + cov_q).astype(int)
+        grp_ca, grp_te = grp_all[ca_m], grp_all[te_m]
+        cl_ca, cl_te = clusters_arr[ca_m], clusters_arr[te_m]
+        cl_counts_ca = pd.Series(cl_ca).value_counts().to_dict()
+        w_ca_cl = np.array([1.0 / max(float(cl_counts_ca.get(c, 1)), 1.0) for c in cl_ca], dtype=float)
+        w_ca_unif = np.ones(len(res_ca), dtype=float)
+
+        def _w_quantile(scores: np.ndarray, wts: np.ndarray, alpha_lvl: float = 0.10) -> float:
+            if len(scores) == 0:
+                return 2.0
+            ord_i = np.argsort(scores)
+            s_s, w_s = scores[ord_i], wts[ord_i]
+            cw = np.cumsum(w_s) / max(float(np.sum(w_s)), 1e-12)
+            lvl = min((1.0 - alpha_lvl) * (1.0 + 1.0 / max(len(scores), 1)), 1.0)
+            idx_q = int(np.searchsorted(cw, lvl, side="left"))
+            return float(s_s[min(idx_q, len(s_s) - 1)])
+
+        conformal_cache = {
+            "res_ca": res_ca,
+            "res_te": res_te,
+            "grp_ca": grp_ca,
+            "grp_te": grp_te,
+            "cl_te": cl_te,
+            "w_ca_cl": w_ca_cl,
+            "w_ca_unif": w_ca_unif,
+            "w_quantile": _w_quantile,
+        }
+
     for idx, arm_name in enumerate(active_arms):
         t_arm0 = time.perf_counter()
         low_name = arm_name.lower()
         n_obs = len(y_std)
+        is_mu_estimand = has_mean_arms and low_name.endswith(("_mu", "_mean"))
 
-        if idx == 0 and any(k in low_name for k in ("unadj", "naive", "cc", "iid", "arm_a")):
+        if is_conformal_arms and conformal_cache:
+            res_ca = conformal_cache["res_ca"]
+            res_te = conformal_cache["res_te"]
+            grp_ca = conformal_cache["grp_ca"]
+            grp_te = conformal_cache["grp_te"]
+            cl_te = conformal_cache["cl_te"]
+            w_q = conformal_cache["w_quantile"]
+            alpha_cf = 0.10
+            if "scp" in low_name or ("arm_a" in low_name and "mcp" not in low_name and "hcp" not in low_name):
+                qm = w_q(res_ca, conformal_cache["w_ca_unif"], alpha_cf)
+                q_te = np.full(len(res_te), qm, dtype=float)
+            elif "mcp" in low_name:
+                qm = w_q(res_ca, conformal_cache["w_ca_unif"], alpha_cf)
+                qg_map = {
+                    g: (w_q(res_ca[grp_ca == g], conformal_cache["w_ca_unif"][grp_ca == g], alpha_cf) if np.any(grp_ca == g) else qm)
+                    for g in np.unique(grp_te)
+                }
+                q_te = np.array([qg_map[g] for g in grp_te], dtype=float)
+            elif "no_shrink" in low_name or "c0" in low_name:
+                qm = w_q(res_ca, conformal_cache["w_ca_cl"], alpha_cf)
+                qg_map = {
+                    g: (w_q(res_ca[grp_ca == g], conformal_cache["w_ca_cl"][grp_ca == g], alpha_cf) if np.any(grp_ca == g) else qm)
+                    for g in np.unique(grp_te)
+                }
+                q_te = np.array([qg_map[g] for g in grp_te], dtype=float)
+            else:
+                qm = w_q(res_ca, conformal_cache["w_ca_cl"], alpha_cf)
+                qg_map = {}
+                for g in np.unique(grp_te):
+                    m_g = grp_ca == g
+                    n_g = int(np.sum(m_g))
+                    if n_g == 0:
+                        qg_map[g] = qm
+                    else:
+                        qg_raw = w_q(res_ca[m_g], conformal_cache["w_ca_cl"][m_g], alpha_cf)
+                        lam = n_g / (n_g + 25.0)
+                        qg_map[g] = lam * qg_raw + (1.0 - lam) * qm
+                q_te = np.array([qg_map[g] for g in grp_te], dtype=float)
+
+            hit_te = (res_te <= q_te).astype(float)
+            cl_cov = pd.Series(hit_te).groupby(cl_te).mean().to_numpy(dtype=float)
+            if len(cl_cov) >= 4:
+                est_val = float(np.mean(cl_cov))
+                se_val = float(np.std(cl_cov, ddof=1)) / math.sqrt(len(cl_cov))
+            else:
+                est_val = float(np.mean(hit_te))
+                se_val = math.sqrt(max(est_val * (1.0 - est_val), 1e-6) / max(len(hit_te), 1))
+            conformal_cache[f"width_{arm_name}"] = round(float(np.mean(2.0 * q_te)), 6)
+        elif is_mu_estimand:
+            # Distinct weighted outcome-mean estimators (CC, MICE/regression-imputation, IPW, AIPW)
+            from sklearn.linear_model import LogisticRegression, Ridge
+
+            X_full = df_full_base[cov_cols].to_numpy(dtype=float) if cov_cols else np.zeros((len(df_full_base), 1), dtype=float)
+            X_full_s = (X_full - np.mean(X_full, axis=0)) / np.maximum(np.std(X_full, axis=0), 1e-8)
+            f_full_raw = df_full_base["focal"].to_numpy(dtype=float)
+            if int(np.unique(f_full_raw).size) == 2:
+                t_full = (f_full_raw == np.sort(np.unique(f_full_raw))[-1]).astype(float)
+            else:
+                t_full = (f_full_raw > float(np.median(f_full_raw))).astype(float)
+            w_full = (
+                df_full_base["_weight"].fillna(df_full_base["_weight"].median()).to_numpy(dtype=float)
+                if "_weight" in df_full_base.columns and df_full_base["_weight"].notna().any()
+                else np.ones(len(df_full_base), dtype=float)
+            )
+            w_full = np.where(w_full > 0, w_full, 1.0)
+            w_full = w_full / float(np.mean(w_full))
+            y_full_raw = df_full_base["y"].to_numpy(dtype=float)
+            obs_idx = r_obs_full == 1.0
+            y_obs_sc = y_full_raw[obs_idx] / max(y_sd, 1e-8)
+            Z_full = np.column_stack([t_full, X_full_s])
+
+            if any(k in low_name for k in ("cc", "unadj", "naive", "arm_a")):
+                w_cc = w_full[obs_idx]
+                est_val = float(np.sum(w_cc * y_obs_sc) / np.sum(w_cc))
+                infl = (w_cc / np.mean(w_cc)) * (y_obs_sc - est_val)
+                se_val = float(np.std(infl, ddof=1)) / math.sqrt(len(y_obs_sc))
+            elif "mice" in low_name or "imp" in low_name:
+                reg = Ridge(alpha=1.0).fit(Z_full[obs_idx], y_obs_sc, sample_weight=w_full[obs_idx])
+                mu_pred = reg.predict(Z_full)
+                resid_sd = float(np.std(y_obs_sc - mu_pred[obs_idx], ddof=1))
+                rng_mi = np.random.default_rng(20261216)
+                q_m, u_m = [], []
+                for _ in range(10):
+                    y_imp = mu_pred.copy()
+                    y_imp[obs_idx] = y_obs_sc
+                    n_mis = int((~obs_idx).sum())
+                    if n_mis > 0:
+                        y_imp[~obs_idx] = mu_pred[~obs_idx] + rng_mi.normal(0.0, resid_sd, size=n_mis)
+                    qm = float(np.sum(w_full * y_imp) / np.sum(w_full))
+                    inf_m = (w_full / np.mean(w_full)) * (y_imp - qm)
+                    q_m.append(qm)
+                    u_m.append(float(np.var(inf_m, ddof=1)) / len(y_imp))
+                est_val = float(np.mean(q_m))
+                se_val = math.sqrt(float(np.mean(u_m)) + (1.0 + 0.1) * float(np.var(q_m, ddof=1)))
+            elif "ipw" in low_name and "aipw" not in low_name:
+                if 5 <= int((~obs_idx).sum()) <= len(r_obs_full) - 5:
+                    pi_hat = np.clip(LogisticRegression(C=1.0, max_iter=300).fit(Z_full, obs_idx.astype(int)).predict_proba(Z_full)[:, 1], 0.05, 0.99)
+                else:
+                    pi_hat = np.full(len(r_obs_full), max(float(np.mean(obs_idx)), 0.05))
+                w_ipw = w_full[obs_idx] / pi_hat[obs_idx]
+                est_val = float(np.sum(w_ipw * y_obs_sc) / np.sum(w_ipw))
+                infl = (w_ipw / np.mean(w_ipw)) * (y_obs_sc - est_val)
+                se_val = float(np.std(infl, ddof=1)) / math.sqrt(len(y_obs_sc))
+            else:
+                if 5 <= int((~obs_idx).sum()) <= len(r_obs_full) - 5:
+                    pi_hat = np.clip(LogisticRegression(C=1.0, max_iter=300).fit(Z_full, obs_idx.astype(int)).predict_proba(Z_full)[:, 1], 0.05, 0.99)
+                else:
+                    pi_hat = np.full(len(r_obs_full), max(float(np.mean(obs_idx)), 0.05))
+                reg = Ridge(alpha=1.0).fit(Z_full[obs_idx], y_obs_sc, sample_weight=w_full[obs_idx])
+                mu_hat = reg.predict(Z_full)
+                y_fill = np.where(obs_idx, y_full_raw / max(y_sd, 1e-8), 0.0)
+                psi = w_full * (mu_hat + obs_idx.astype(float) * (y_fill - mu_hat) / pi_hat)
+                est_val = float(np.sum(psi) / np.sum(w_full))
+                infl = psi - w_full * est_val
+                se_val = float(np.std(infl, ddof=1)) / math.sqrt(len(psi))
+        elif idx == 0 and any(k in low_name for k in ("unadj", "naive", "cc", "iid", "arm_a")):
             # Arm variant 1: Unadjusted / i.i.d. OLS contrast
             X_des = np.column_stack([np.ones(n_obs), t_vec])
             beta, *_ = np.linalg.lstsq(X_des, y_std, rcond=None)
@@ -629,7 +924,17 @@ def run_deterministic_empirical_comparison(
             "ci_width": round(ci_high - ci_low, 6),
             "runtime_ms": round(max(runtime_ms, 0.05), 3),
         }
+        if is_conformal_arms and f"width_{arm_name}" in conformal_cache:
+            arm_estimates[safe_k]["mean_interval_width"] = conformal_cache[f"width_{arm_name}"]
 
+    def _est_family(k: str) -> str:
+        low = k.lower()
+        for sfx in ("_mu", "_mean", "_gap", "_diff", "_iate", "_cate"):
+            if low.endswith(sfx):
+                return sfx
+        return "primary"
+
+    multi_fam = len({_est_family(k) for k in arm_order}) > 1
     pairwise_div: dict[str, dict[str, Any]] = {}
     max_div = 0.0
     max_se_ratio = 1.0
@@ -639,13 +944,16 @@ def run_deterministic_empirical_comparison(
             ra, rb = arm_estimates[ka], arm_estimates[kb]
             diff = abs(float(ra["estimate"]) - float(rb["estimate"]))
             se_rat = max(float(ra["se"]) / max(float(rb["se"]), 1e-8), float(rb["se"]) / max(float(ra["se"]), 1e-8))
-            max_div = max(max_div, diff)
-            max_se_ratio = max(max_se_ratio, se_rat)
+            same_fam = (not multi_fam) or (_est_family(ka) == _est_family(kb))
+            if same_fam:
+                max_div = max(max_div, diff)
+                max_se_ratio = max(max_se_ratio, se_rat)
             pairwise_div[f"{ka}_vs_{kb}"] = {
                 "arm_a": ra["arm_label"],
                 "arm_b": rb["arm_label"],
                 "abs_diff": round(diff, 6),
                 "se_ratio": round(se_rat, 4),
+                "same_estimand": bool(same_fam),
             }
 
     scope = (
@@ -667,7 +975,11 @@ def run_deterministic_empirical_comparison(
         "weight_column": weight_col or "none",
         "weight_spec": weight_spec,
         "outcome_variable": outcome_col,
-        "outcome_scale": "standardized_z_score",
+        "outcome_scale": (
+            "heldout_unseen_cluster_coverage_90pct"
+            if is_conformal_arms
+            else ("sd_scaled_outcome" if has_mean_arms else "standardized_z_score")
+        ),
         "focal_contrast_variable": focal_col,
         "n_covariates": len(cov_cols),
         "causal_or_descriptive_scope": scope,
@@ -694,8 +1006,15 @@ def build_empirical_displays(
     tables_dir.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
 
+    def _esc_tex_cell(s: str) -> str:
+        out = s.replace("{", "").replace("}", "").replace("_", " ")
+        out = out.replace("\\", "")
+        out = out.replace("&", r"\&").replace("%", r"\%").replace("#", r"\#").replace("$", r"\$")
+        out = out.replace("^", r"\textasciicircum{}").replace("~", r"\textasciitilde{}")
+        return out
+
     ds_name = str(empirical_result.get("dataset_full_name") or empirical_result.get("dataset_id") or "Real Data")
-    ds_esc = ds_name.replace("_", " ").replace("&", r"\&").replace("%", r"\%")
+    ds_esc = _esc_tex_cell(ds_name)
     scope_txt = (
         "randomized experimental contrast"
         if empirical_result.get("causal_or_descriptive_scope") == "experimental_rct_contrast"
@@ -722,12 +1041,20 @@ def build_empirical_displays(
     ]
     for ak in arm_keys:
         rec = arms_map[ak]
-        lbl = _humanize_arm_label(str(rec.get("arm_label") or ak)).replace("&", r"\&").replace("%", r"\%")
+        lbl = _esc_tex_cell(_humanize_arm_label(str(rec.get("arm_label") or ak)))
         p = f"results.empirical_illustration.arms.{ak}"
         t2.append(
             f"{lbl} & \\val{{{p}.estimate}} & \\val{{{p}.se}} & "
             f"\\val{{{p}.ci_low}} & \\val{{{p}.ci_high}} & \\val{{{p}.runtime_ms}} \\\\"
         )
+    out_scale = str(empirical_result.get("outcome_scale") or "")
+    is_std_scale = out_scale == "standardized_z_score"
+    is_conf_scale = "coverage" in out_scale
+    note_prefix = (
+        r"Held-out unseen-cluster empirical predictive coverage (nominal 90\%)"
+        if is_conf_scale
+        else ("Standardized empirical outcome contrast" if is_std_scale else "Empirical outcome contrast")
+    )
     t2 += [
         r"\bottomrule",
         r"\end{tabular}%",
@@ -735,7 +1062,7 @@ def build_empirical_displays(
         (
             r"\begin{flushleft}\scriptsize \textit{Note.} Frozen ADEMP protocol digest \texttt{"
             + protocol_sha256[:16]
-            + r"}. Standardized empirical outcome contrast across competing non-Oracle estimators; scope: "
+            + f"}}. {note_prefix} across competing non-Oracle estimators; scope: "
             + scope_txt
             + r". Maximum pairwise point-estimate divergence = \val{results.empirical_illustration.max_arm_divergence}."
             r"\end{flushleft}"
@@ -757,7 +1084,10 @@ def build_empirical_displays(
             "grid.linestyle": ":",
         }
     )
-    labels = [_humanize_arm_label(str(arms_map[k].get("arm_label") or k)) for k in arm_keys]
+    labels = [
+        (s[:38] + "...") if len(s) > 41 else s
+        for s in (_humanize_arm_label(str(arms_map[k].get("arm_label") or k)) for k in arm_keys)
+    ]
     ests = [float(arms_map[k]["estimate"]) for k in arm_keys]
     ses = [float(arms_map[k]["se"]) for k in arm_keys]
     ci_los = [float(arms_map[k]["ci_low"]) for k in arm_keys]
@@ -778,12 +1108,18 @@ def build_empirical_displays(
             capsize=3.5,
             linewidth=1.6,
         )
-    ax1.axvline(0.0, color="#444444", linestyle="--", linewidth=0.9)
+    ax1.axvline(0.90 if is_conf_scale else 0.0, color="#444444", linestyle="--", linewidth=0.9)
     ax1.set_yticks(y_pos)
     ax1.set_yticklabels(labels, fontsize=8.5)
     ax1.invert_yaxis()
-    ax1.set_xlabel("Standardized Point Estimate (95% CI)")
-    ax1.set_title(f"A. Real-Data Estimates ({empirical_result.get('dataset_id')})", fontweight="bold")
+    ax1.set_xlabel(
+        "Held-Out Unseen-Cluster Coverage (95% CI)"
+        if is_conf_scale
+        else ("Standardized Point Estimate (95% CI)" if is_std_scale else "Point Estimate (95% CI)")
+    )
+    raw_full_ds = str(empirical_result.get("dataset_full_name") or "").split(" - ")[0].split(" (")[0].strip()
+    ds_disp = raw_full_ds[:38] if raw_full_ds else _humanize_arm_label(str(empirical_result.get("dataset_id") or "Real Data"))
+    ax1.set_title(f"A. Real-Data Estimates ({ds_disp})", fontweight="bold")
 
     bars = ax2.barh(
         y_pos,
@@ -845,67 +1181,142 @@ def run_empirical_illustration(
         out_emp_json = cdir / "empirical_illustration_output.json"
         active_arms = [m for m in methods if not is_oracle_arm(m)] or list(methods)
 
+        sim_code_ref = ""
+        sim_script_p = cdir / "generated_sim.py"
+        if sim_script_p.is_file():
+            sim_code_ref = sim_script_p.read_text(encoding="utf-8")[:14000]
+
         sys_emp = (
             "You are a quantitative methodologist writing a sandboxed Python 3.12 real-data empirical "
-            "illustration script `generated_empirical.py` applying competing non-Oracle estimators from "
-            "a frozen ADEMP protocol to a local dataset schema (ZERO fabricated numbers).\n"
+            "illustration script `generated_empirical.py` applying the EXACT competing non-Oracle estimators "
+            "from `generated_sim.py` and the frozen ADEMP protocol to a local dataset schema (ZERO fabricated numbers).\n"
             "STRICT RULES:\n"
             "1. Use ONLY stdlib + numpy, scipy, pandas, sklearn, statsmodels, pyreadstat, and "
-            "`src.research.protocol` (`protocol_from_dict`, `verify_frozen`) + `src.research.sim_primitives`.\n"
+            "`from src.research.protocol import protocol_from_dict, verify_frozen` + `src.research.sim_primitives`.\n"
             "2. Define `run_empirical(frozen_protocol_path: str, data_path: str, output_json_path: str) -> dict` "
             "and CLI `if __name__ == '__main__':` accepting `--frozen-protocol`, `--data-path`, `--output-json`.\n"
-            "3. Verify `verify_frozen(protocol, proto_sha)` before reading `data_path`.\n"
-            "4. Clean missing sentinel codes (-9..-1), standardize or clearly define outcome & focal contrast, "
-            f"evaluate EVERY active arm in {active_arms}, and write JSON with exact keys: "
-            "`dataset_id`, `dataset_full_name`, `raw_n`, `analytic_n`, `n_clusters`, `cluster_column`, "
+            "3. EXACT frozen_protocol.json loading boilerplate (USE VERBATIM):\n"
+            "     raw = json.loads(Path(frozen_protocol_path).read_text(encoding='utf-8'))\n"
+            "     proto_sha = str(raw['protocol_sha256'])\n"
+            "     protocol = protocol_from_dict(raw['protocol'])\n"
+            "     if not verify_frozen(protocol, proto_sha):\n"
+            "         raise RuntimeError('Frozen protocol SHA-256 verification failed')\n"
+            "   Load `data_path` according to its extension: `.sav`/`.zsav` via `pyreadstat.read_sav(data_path, usecols=..., row_limit=60000)`, "
+            "`.dta` via `pyreadstat.read_dta(...)`, `.parquet` via `pd.read_parquet(...)`, `.csv` via `pd.read_csv(data_path, usecols=..., nrows=60000, low_memory=False)`.\n"
+            "4. Apply the EXACT SAME competing statistical estimators as `generated_sim.py` (NEVER substitute unrelated "
+            "generic regression proxies! If two arms are variance estimators of the same WLS/OLS point estimator such as "
+            "Taylor sandwich vs Jackknife, they MUST share the identical point estimate on the real data and differ in SEs; "
+            "if psychometric two-step/PV/factor, use multi-item/PV columns; if longitudinal/EMA or attrition, apply the exact "
+            "longitudinal/attrition arms; if binary-treatment AIPW/IPW/iATE/cATE, the treatment indicator `A` MUST be strictly "
+            "binary `{0.0, 1.0}` — e.g. on Project_STAR encode `cltype` small-class assignment `(df['cltype'].astype(str).str.lower() == 'small').astype(float)` "
+            "clustered by classroom `tch`, NEVER pass a continuous column like teacher experience `exp` into a binary AIPW score, and for "
+            "equal-cluster `cATE` take `np.mean(psi_cl)` without dividing `psi_cl` by cluster size `S_j`!). Clean negative survey sentinel missing codes (-9..-1) to NaN, "
+            "and drop/median-impute all NaN or non-finite rows in `X` and `y` BEFORE calling any `sklearn` `.fit()`/`.predict()`.\n"
+            f"5. Evaluate EVERY active arm in {active_arms} (use safe snake_case keys matching the arm IDs), and write JSON "
+            "to `output_json_path` with exact keys: "
+            "`dataset_id`, `dataset_full_name`, `raw_n` (int), `analytic_n` (int), `n_clusters` (int), `cluster_column`, "
             "`cluster_spec`, `weight_column`, `weight_spec`, `outcome_variable`, `focal_contrast_variable`, "
-            "`n_covariates`, `causal_or_descriptive_scope`, `ground_truth_known` (false), "
-            "`excluded_simulation_only_oracle_arms`, `arm_order`, `arms` (mapping safe_arm_id -> "
-            "{arm_label, estimate, se, ci_low, ci_high, ci_width, runtime_ms}), `pairwise_divergences`, "
-            "`max_arm_divergence`, `max_se_ratio`, `runtime_sec`.\n"
-            "5. Return ONLY raw Python source code."
+            "`n_covariates` (int), `causal_or_descriptive_scope` ('experimental_rct_contrast' ONLY if true RCT like Project_STAR, "
+            "otherwise 'observational_descriptive_non_causal'), `ground_truth_known` (false), "
+            "`excluded_simulation_only_oracle_arms` (list), `arm_order` (list of safe_arm_id strings), "
+            "`arms` (dict mapping safe_arm_id -> {arm_label, estimate, se, ci_low, ci_high, ci_width, runtime_ms}), "
+            "`pairwise_divergences` (list of {arm_a, arm_b, abs_estimate_diff, se_ratio_a_over_b}), "
+            "`max_arm_divergence` (float), `max_se_ratio` (float), `runtime_sec` (float).\n"
+            "6. Return ONLY raw valid Python source code."
         )
-        usr_emp = (
+        usr_emp_base = (
             f"FROZEN PROTOCOL (SHA-256={protocol_sha256}):\n{json.dumps(protocol.to_dict(), indent=2)}\n\n"
             f"SCHEMA-ONLY DATASET PROFILE (ZERO RAW ROWS):\n{json.dumps(profile.to_prompt_dict(), indent=2)}\n"
         )
-        try:
-            res = router.call("empirical_codegen", sys_emp, usr_emp)
-            txt = res.text.strip()
-            if txt.startswith("```"):
-                txt = re.sub(r"^```(?:python|py)?\s*", "", txt)
-                txt = re.sub(r"\s*```$", "", txt)
-            code_txt = txt.strip() + "\n"
-            ast_errs = validate_generated_empirical_ast(code_txt)
-            if not ast_errs and frozen_path.is_file():
-                emp_script.write_text(code_txt, encoding="utf-8")
-                env = dict(os.environ)
-                env["PYTHONPATH"] = str(root)
-                proc = subprocess.run(
-                    [
-                        sys.executable,
-                        str(emp_script),
-                        "--frozen-protocol",
-                        str(frozen_path),
-                        "--data-path",
-                        profile.data_path,
-                        "--output-json",
-                        str(out_emp_json),
-                    ],
-                    cwd=str(root),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    timeout=timeout_s,
-                    check=False,
+        if sim_code_ref:
+            usr_emp_base += f"\nVERIFIED SIMULATION ESTIMATORS (`generated_sim.py` — match estimator math directly!):\n{sim_code_ref}\n"
+
+        emp_last_err = ""
+        for emp_attempt in range(1, 3):
+            try:
+                usr_emp = (
+                    usr_emp_base
+                    if emp_attempt == 1
+                    else f"{usr_emp_base}\n\nPREVIOUS ATTEMPT FAILED:\n{emp_last_err}\nFix completely and return ONLY valid Python."
                 )
-                if proc.returncode == 0 and out_emp_json.is_file():
-                    loaded = json.loads(out_emp_json.read_text(encoding="utf-8"))
-                    if isinstance(loaded, dict) and loaded.get("arms") and loaded.get("analytic_n"):
-                        emp_result = loaded
-        except Exception:  # noqa: BLE001
-            emp_result = None
+                res = router.call("empirical_codegen", sys_emp, usr_emp)
+                txt = res.text.strip()
+                if "```" in txt:
+                    fenced = re.findall(r"```(?:[A-Za-z0-9_+-]+)?\s*\n(.*?)```", txt, flags=re.DOTALL)
+                    if fenced:
+                        txt = max(fenced, key=len)
+                    else:
+                        txt = re.sub(r"^.*?```(?:[A-Za-z0-9_+-]+)?\s*\n", "", txt, count=1, flags=re.DOTALL)
+                        txt = re.sub(r"\s*```.*$", "", txt, flags=re.DOTALL)
+                code_txt = txt.strip() + "\n"
+                ast_errs = validate_generated_empirical_ast(code_txt)
+                if ast_errs:
+                    emp_last_err = "AST validation failed:\n- " + "\n- ".join(ast_errs)
+                    print(f"[empirical_codegen] attempt {emp_attempt}: {emp_last_err}", flush=True)
+                    continue
+                if frozen_path.is_file():
+                    emp_script.write_text(code_txt, encoding="utf-8")
+                    env = dict(os.environ)
+                    env["PYTHONPATH"] = str(root)
+                    proc = subprocess.run(
+                        [
+                            sys.executable,
+                            str(emp_script),
+                            "--frozen-protocol",
+                            str(frozen_path),
+                            "--data-path",
+                            profile.data_path,
+                            "--output-json",
+                            str(out_emp_json),
+                        ],
+                        cwd=str(root),
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        errors="replace",
+                        timeout=timeout_s,
+                        check=False,
+                    )
+                    if proc.returncode == 0 and out_emp_json.is_file():
+                        loaded = json.loads(out_emp_json.read_text(encoding="utf-8"))
+                        if (
+                            isinstance(loaded, dict)
+                            and isinstance(loaded.get("arms"), dict)
+                            and len(loaded["arms"]) >= 2
+                            and loaded.get("analytic_n")
+                        ):
+                            all_finite = all(
+                                np.isfinite(float(v.get("estimate", np.nan)))
+                                and np.isfinite(float(v.get("se", np.nan)))
+                                and float(v.get("se", 0.0)) > 0.0
+                                for v in loaded["arms"].values()
+                            )
+                            se_vals = [float(v["se"]) for v in loaded["arms"].values() if float(v.get("se", 0.0)) > 0.0]
+                            emp_se_ratio = (max(se_vals) / min(se_vals)) if len(se_vals) >= 2 else 1.0
+                            if all_finite and emp_se_ratio <= 4.8:
+                                emp_result = loaded
+                                print(
+                                    f"[empirical_codegen] attempt {emp_attempt}: PASSED "
+                                    f"(dataset={dataset_id}, analytic_n={loaded['analytic_n']}, arms={len(loaded['arms'])})!",
+                                    flush=True,
+                                )
+                                break
+                            if not all_finite:
+                                emp_last_err = f"Non-finite or non-positive SE in arms output: {loaded['arms']}"
+                            else:
+                                emp_last_err = (
+                                    f"SE mismatch ratio across arms is {emp_se_ratio:.2f}x (> 4.8x): {[round(x, 5) for x in se_vals]}. "
+                                    "Compute cluster-consistent standard errors on the same scale across all arms (e.g., cluster-level "
+                                    "jackknife / cluster-robust influence SE for every arm)."
+                                )
+                        else:
+                            emp_last_err = f"Missing required keys (`arms`, `analytic_n`) in output JSON: {list(loaded) if isinstance(loaded, dict) else type(loaded)}"
+                    else:
+                        emp_last_err = f"Exit={proc.returncode}\nSTDERR:\n{proc.stderr[-1200:]}"
+                    print(f"[empirical_codegen] attempt {emp_attempt} failed: {emp_last_err[:300]}", flush=True)
+            except Exception as exc:  # noqa: BLE001
+                emp_last_err = f"Exception: {exc}"
+                print(f"[empirical_codegen] attempt {emp_attempt} exception: {emp_last_err[:300]}", flush=True)
 
     if emp_result is None:
         emp_result = run_deterministic_empirical_comparison(

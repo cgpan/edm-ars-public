@@ -34,7 +34,7 @@ from src.research.reference_packages import (
     detect_available_reference_packages,
     format_reference_packages_prompt_block,
 )
-from src.research.sanity_oracle import evaluate_sanity_on_results
+from src.research.sanity_oracle import evaluate_sanity_on_results, run_sanity_oracle_subprocess
 from src.research.sim_primitives import (
     apply_missingness_mechanism,
     calibrate_logistic_intercept,
@@ -402,3 +402,21 @@ if __name__ == "__main__":
         used_keys = re.findall(r"\\val\{([^{}]+)\}", t_tex)
         assert used_keys
         assert all(k in rendered_map for k in used_keys)
+
+
+def test_sanity_oracle_subprocess_catches_timeout_cleanly(tmp_path: Path) -> None:
+    slow_script = tmp_path / "slow_sim.py"
+    slow_script.write_text("import time\ntime.sleep(5)\n", encoding="utf-8")
+    frozen = tmp_path / "frozen_protocol.json"
+    frozen.write_text("{}", encoding="utf-8")
+    rep = run_sanity_oracle_subprocess(
+        sim_script=slow_script,
+        frozen_protocol_path=frozen,
+        candidate_dir=tmp_path,
+        repo_root=REPO_ROOT,
+        sanity_reps=5,
+        timeout_s=1,
+    )
+    assert rep.passed is False
+    assert any(v.code == "SANITY_SUBPROCESS_TIMEOUT" for v in rep.violations)
+

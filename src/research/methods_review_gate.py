@@ -19,6 +19,7 @@ and final release certification to `claude-sonnet-5-5` when `certify_sonnet=True
 """
 from __future__ import annotations
 
+import copy
 import json
 import re
 import statistics
@@ -345,9 +346,15 @@ def score_methodological_study(
         '"empirical_illustration_honesty": 7.5, "practitioner_decision_guidance": 7.5, '
         '"reproducibility_and_provenance": 7.5}, "summary": "Concise 2-sentence editorial justification."}'
     )
+    prompt_frozen_rec = copy.deepcopy(frozen_rec) if isinstance(frozen_rec, dict) else frozen_rec
+    if isinstance(prompt_frozen_rec, dict) and isinstance(prompt_frozen_rec.get("protocol"), dict):
+        sc_raw = prompt_frozen_rec["protocol"].get("confounding_or_bias_scenarios")
+        if isinstance(sc_raw, list) and len(sc_raw) > 15 and all(isinstance(x, str) and len(x) <= 2 for x in sc_raw):
+            prompt_frozen_rec["protocol"]["confounding_or_bias_scenarios"] = ["".join(sc_raw)]
+
     usr_prompt = (
         f"DETERMINISTIC AUDIT FLAGS: {flags}\n\n"
-        f"FROZEN PROTOCOL RECORD:\n{json.dumps(frozen_rec, indent=2)[:15000]}\n\n"
+        f"FROZEN PROTOCOL RECORD:\n{json.dumps(prompt_frozen_rec, indent=2)[:20000]}\n\n"
         f"MANUSCRIPT / STUDY TEXT:\n{ms_text[:95000]}\n"
     )
 
@@ -376,6 +383,25 @@ def score_methodological_study(
         reviewer_stage=stage_name,
         reviewer_model=route.model,
     )
+    # Adaptive boundary sampling (matching V7 LSAR review gate): expand 3 -> 5 reviews near pass_threshold
+    if (
+        router.mock_caller is None
+        and k_samples == 3
+        and len(result.failed_dimensions) == 0
+        and abs(result.overall_median - pass_threshold) <= 0.15
+    ):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            extra_reviews = list(pool.map(_run_one_sample, (3, 4)))
+        reviews.extend(extra_reviews)
+        result = aggregate_methods_reviews(
+            reviews,
+            deterministic_caps=caps,
+            deterministic_flags=flags,
+            pass_threshold=pass_threshold,
+            dimension_floor=dimension_floor,
+            reviewer_stage=stage_name,
+            reviewer_model=route.model,
+        )
     if sdir.is_dir():
         result.save(sdir / "v8_methods_review_gate.json")
     return result

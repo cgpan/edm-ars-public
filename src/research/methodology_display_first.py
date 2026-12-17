@@ -649,14 +649,40 @@ def run_methodology_step_d3_and_release(
     compile_fn: Callable[[], Mapping[str, Any]],
     max_passes: int = 3,
     run_citation_check: bool = True,
+    precomputed_findings: Sequence[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Execute Step `(d3)` PDF Falsifier Surgical Repair Loop + Citation Fidelity + Fail-Closed Release Gate."""
     cdir = Path(candidate_dir)
     results_obj = json.loads((cdir / "results.json").read_text(encoding="utf-8"))
     spec_obj = json.loads((cdir / "research_spec.json").read_text(encoding="utf-8"))
 
+    used_precomputed = {"consumed": False}
+
     # 1. Step (d3): Post-compile macro-shadow surgical PDF falsifier repair loop
     def _audit_adapter(prompt: str) -> tuple[str, str | None, TokenUsage]:
+        if precomputed_findings is not None and not used_precomputed["consumed"]:
+            used_precomputed["consumed"] = True
+            base_rt = router.resolve_route("pdf_falsifier_loop")
+            zero_u = TokenUsage(
+                agent="pdf_falsifier_audit_precomputed",
+                model=base_rt.model,
+                provider=base_rt.provider,
+                prompt_tokens=0,
+                completion_tokens=0,
+                cached_prompt_tokens=0,
+            )
+            cleaned_pre = [
+                {
+                    "severity": f.get("severity", "warning"),
+                    "page": f.get("page"),
+                    "quote": f.get("quote", ""),
+                    "record": f.get("record", ""),
+                    "why": f.get("why", ""),
+                }
+                for f in precomputed_findings
+                if isinstance(f, Mapping)
+            ]
+            return json.dumps({"findings": cleaned_pre}), "stop", zero_u
         pdf_path = cdir / "paper.pdf"
         rendered_txt = extract_pdf_pages_text(pdf_path) if pdf_path.is_file() else ""
         det_findings = audit_methodology_prose_deterministically(
@@ -719,44 +745,120 @@ def run_methodology_step_d3_and_release(
     )
 
     def _repair_adapter(prompt: str) -> tuple[str, TokenUsage]:
+        from collections import Counter
+        from src import rewrite_contract
+
         sys_rep = (
             "You are a precise scientific editor repairing factual contradictions in LaTeX prose. "
-            "Follow every token-lock rule strictly: preserve existing ⟦N⟧ placeholders verbatim, "
-            "NEVER invent or guess any new \\val{...} macro key and NEVER type bare digits, "
+            "CRITICAL TOKEN-LOCK INVARIANT: Count every placeholder ⟦0⟧, ⟦1⟧, ..., ⟦k⟧ in the ORIGINAL span. "
+            "EVERY existing ⟦i⟧ placeholder MUST appear EXACTLY ONCE in your output — NEVER delete a ⟦i⟧ placeholder "
+            "(1 -> 0 fails!) and NEVER repeat/duplicate a ⟦i⟧ placeholder (1 -> 2 fails!). "
+            "NEVER invent any new \\val{...} macro key and NEVER type ANY digit character 0-9 anywhere outside ⟦...⟧ "
+            "(not even inside variable names like Y1, Y0, G=20, m=2, or 2xMCSE — spell out 'final-wave outcome', "
+            "'baseline outcome', 'twenty groups', or 'twice the Monte Carlo standard error' in plain words!). "
+            "To repair an unsupported claim attached to a locked placeholder ⟦i⟧ while using ⟦i⟧ ONLY ONCE: "
+            "keep ⟦i⟧ once in its true factual clause and state any second clause qualitatively in words WITHOUT repeating ⟦i⟧ "
+            "and WITHOUT digits (e.g., 'Arm B and Arm C yield coverage of ⟦0⟧ and ⟦1⟧, respectively, where only Arm C lies "
+            "within ⟦2⟧MCSE of nominal while Arm B departs beyond that threshold' — notice ⟦2⟧ appears ONLY ONCE!). "
+            "COMPLETELY DELETE any unsupported superlative or design generalization such as 'most sharply', 'largest', "
+            "'isolating the PSU-count threshold', or 'one factor at a time' rather than rewording the superlative, "
+            "NEVER insert audit/pipeline meta-commentary ('verified record', 'does not support', 'paired-contrast value', "
+            "'recorded true estimand', 'record flags'), NEVER invent acronym expansions (keep SCP, MCP, CW-HCP, DAGJK as written), "
             "never emit raw JSON/code variable names like exploratory_deviation or simulation_cells, "
             "and return ONLY the revised LaTeX span."
         )
+        m_orig = re.search(r"ORIGINAL \([^)]+\):\n(.*?)(?:\nPREVIOUS ATTEMPT|\Z)", prompt, re.DOTALL)
+        orig_masked = m_orig.group(1).strip() if m_orig else ""
+        req_phs = Counter(re.findall(r"⟦\d+⟧", orig_masked))
+        orig_no_ph = re.sub(r"⟦\d+⟧", "", orig_masked)
+        orig_bare_digits = Counter(re.findall(r"\d", re.sub(r"\\val\{[^{}]+\}", " ", orig_no_ph)))
+        orig_cverbs = Counter(rewrite_contract._causal_verbs(orig_no_ph))
+
+        tot_pt, tot_ct, tot_cache = 0, 0, 0
         res = router.call("pdf_falsifier_loop", sys_rep, prompt)
-        bad_vals = [k for k in re.findall(r"\\val\{([^{}]+)\}", res.text) if valid_val_keys and k not in valid_val_keys]
-        if bad_vals:
+        tot_pt += res.prompt_tokens
+        tot_ct += res.completion_tokens
+        tot_cache += res.cached_tokens
+
+        def _check_adapter_locks(cand_txt: str) -> list[str]:
+            errs: list[str] = []
+            bad_v = [k for k in re.findall(r"\\val\{([^{}]+)\}", cand_txt) if valid_val_keys and k not in valid_val_keys]
+            if bad_v:
+                errs.append(f"invented non-existent \\val{{}} key(s) {bad_v}")
+            if orig_masked:
+                if cand_txt.strip() == orig_masked.strip():
+                    errs.append(
+                        "returned the unchanged ORIGINAL span — you MUST modify the surrounding prose to resolve the contradiction while keeping every ⟦i⟧ once (e.g., attribute ⟦0⟧ to its true role such as 'the direct slope in the final-wave equation is ⟦0⟧, while the total reduced-form gap combines both waves')!"
+                    )
+                got_phs = Counter(re.findall(r"⟦\d+⟧", cand_txt))
+                if got_phs != req_phs:
+                    errs.append(f"placeholder counts {dict(got_phs)} != required {dict(req_phs)} (each ⟦i⟧ must appear EXACTLY the required number of times!)")
+                cand_raw_no_ph = re.sub(r"⟦\d+⟧", "", cand_txt)
+                cand_no_ph = re.sub(r"\\val\{[^{}]+\}", " ", cand_raw_no_ph)
+                extra_d = Counter(re.findall(r"\d", cand_no_ph)) - orig_bare_digits
+                if extra_d:
+                    errs.append(
+                        f"typed new digit(s) {''.join(sorted(extra_d.elements()))!r} outside placeholders "
+                        "(remove ALL digits 0-9 including digits inside variable names like Y1/Y0/C0/G20/0.7513!)"
+                    )
+                extra_cv = Counter(rewrite_contract._causal_verbs(cand_raw_no_ph)) - orig_cverbs
+                if extra_cv:
+                    errs.append(
+                        f"introduced forbidden causal verb(s) {list(extra_cv.keys())} (replace 'effect of' with 'slope on' or 'association with'!)"
+                    )
+                low_cand = cand_raw_no_ph.lower()
+                bad_meta = [
+                    p for p in (
+                        "verified record",
+                        "does not support",
+                        "paired-contrast value",
+                        "recorded true estimand",
+                        "original sentence",
+                        "reversing the direction stated",
+                        "scaled-sum-of-probabilities",
+                        "marginal-probability",
+                    )
+                    if p in low_cand and p not in orig_no_ph.lower()
+                ]
+                if bad_meta:
+                    errs.append(f"leaked audit meta-text or invented acronym expansion {bad_meta} — write natural authorial prose only!")
+            return errs
+
+        lock_errs = _check_adapter_locks(res.text)
+        if lock_errs:
             res2 = router.call(
                 "pdf_falsifier_loop",
                 sys_rep,
                 prompt
-                + f"\n\nCRITICAL: Your previous draft invented non-existent \\val{{}} key(s) {bad_vals} "
-                "which crash LaTeX compilation! Rewrite the span qualitatively WITHOUT adding ANY new \\val{...} macro.",
+                + "\n\nCRITICAL LOCK VIOLATION IN YOUR DRAFT:\n- "
+                + "\n- ".join(lock_errs)
+                + f"\nYOUR PREVIOUS DRAFT WAS:\n{res.text}\n"
+                + f"Fix ONLY those lock violations so placeholder counts equal {dict(req_phs)} and ZERO new digits 0-9 appear anywhere. Return ONLY the revised LaTeX span.",
             )
-            bad_vals2 = [k for k in re.findall(r"\\val\{([^{}]+)\}", res2.text) if valid_val_keys and k not in valid_val_keys]
-            if not bad_vals2:
+            tot_pt += res2.prompt_tokens
+            tot_ct += res2.completion_tokens
+            tot_cache += res2.cached_tokens
+            if not _check_adapter_locks(res2.text):
                 res = res2
-            else:
-                # Return empty string so repair_span_with_locks cleanly skips ONLY this 1 span instead of poisoning batch compile!
-                usage_skip = TokenUsage(
+            elif any("invented non-existent" in e for e in _check_adapter_locks(res2.text)):
+                return "", TokenUsage(
                     agent="pdf_falsifier_repair",
                     model=res2.model,
                     provider=res2.provider,
-                    prompt_tokens=res.prompt_tokens + res2.prompt_tokens,
-                    completion_tokens=res.completion_tokens + res2.completion_tokens,
-                    cached_prompt_tokens=res.cached_tokens + res2.cached_tokens,
+                    prompt_tokens=tot_pt,
+                    completion_tokens=tot_ct,
+                    cached_prompt_tokens=tot_cache,
                 )
-                return "", usage_skip
+            else:
+                res = res2
+
         usage = TokenUsage(
             agent="pdf_falsifier_repair",
             model=res.model,
             provider=res.provider,
-            prompt_tokens=res.prompt_tokens,
-            completion_tokens=res.completion_tokens,
-            cached_prompt_tokens=res.cached_tokens,
+            prompt_tokens=tot_pt,
+            completion_tokens=tot_ct,
+            cached_prompt_tokens=tot_cache,
         )
         return res.text, usage
 
@@ -805,6 +907,15 @@ def run_methodology_step_d3_and_release(
             llm=judge,
             extra_records=lit_records,
         )
+        if int(cf_report.get("n_drop_not_applied") or 0) > 0:
+            # Second pass resolves adjacent sentences whose leading span shifted after a neighbor deletion
+            cf_report = run_citation_fidelity(
+                cdir,
+                results=results_obj,
+                config={},
+                llm=judge,
+                extra_records=lit_records,
+            )
         tex_after_cf = (cdir / "paper.tex").read_text(encoding="utf-8")
         if tex_after_cf != tex_before_cf:
             compile_fn()

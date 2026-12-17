@@ -127,6 +127,7 @@ def evaluate_sanity_on_results(
     max_se_ratio: float = 5.0,
     constant_se_tol: float = 1e-10,
     duplicate_tol: float = 1e-12,
+    strict_baseline_validity: bool = False,
 ) -> SanityOracleReport:
     """ deterministically audit simulation outputs for the 4 anti-strawman failure modes."""
     sim_cells = results_small.get("simulation_cells") or {}
@@ -252,6 +253,162 @@ def evaluate_sanity_on_results(
                         )
                     )
 
+    # Rule 3b (Strict pre-run sim_codegen validity check on baseline cell):
+    # Catches 1.7x-4.9x SE miscalibration (e.g. missing Rubin within-imputation variance or unweighted WLS sandwich bread),
+    # wrong target estimand / broken posterior draws (large systematic bias in null_baseline), and severe undercoverage (<0.78).
+    if strict_baseline_validity:
+        naive_arm_re = re.compile(
+            r"(?:naive|iid|unweighted|uncentered|uncorrected|unadj|pooled|fsr|sum_score|raw_score|personmeancentered|person_mean|within_ols|fe_ar)",
+            re.IGNORECASE,
+        )
+        any_valid_non_oracle = False
+        for method, rec in base_arms.items():
+            if not isinstance(rec, Mapping):
+                continue
+            if is_oracle_arm(method):
+                o_emp_se = float(rec.get("empirical_se", 0.0))
+                o_bias = abs(float(rec.get("bias", 0.0)))
+                o_cov = float(rec.get("coverage", 0.95))
+                if o_cov < 0.80 or (not is_prediction_interval_study and o_emp_se >= constant_se_tol and o_bias > max(2.0 * o_emp_se, 0.05)):
+                    violations.append(
+                        SanityViolation(
+                            code="ORACLE_BROKEN_IN_BASELINE",
+                            dgp_id=base_id,
+                            method=str(method),
+                            message=(
+                                f"Oracle arm '{method}' failed baseline validity in '{base_id}' "
+                                f"(coverage={o_cov:.3f}, |bias|={o_bias:.4f}, emp_se={o_emp_se:.4f})."
+                            ),
+                            remediation=(
+                                "Fix the Oracle benchmark in the baseline cell: an Oracle given true nuisance parameters "
+                                "must be unbiased and achieve ~95% nominal coverage (>=0.80 at R=30) with properly scaled SE."
+                            ),
+                        )
+                    )
+                continue
+            emp_se = float(rec.get("empirical_se", 0.0))
+            mod_se_raw = rec.get("model_se_mean")
+            bias_val = abs(float(rec.get("bias", 0.0)))
+            cov_val = float(rec.get("coverage", 0.95))
+            is_naive = bool(naive_arm_re.search(str(method)))
+            max_allowed_bias = max(2.0 * emp_se, 0.05)
+
+            if cov_val >= 0.78 and (is_prediction_interval_study or bias_val <= max_allowed_bias):
+                any_valid_non_oracle = True
+
+            if is_naive:
+                continue
+
+            if not is_prediction_interval_study and mod_se_raw is not None and emp_se >= constant_se_tol:
+                mod_se = float(mod_se_raw)
+                if mod_se > 0.0:
+                    se_ratio = max(mod_se / emp_se, emp_se / mod_se)
+                    if 1.65 < se_ratio <= max_se_ratio:
+                        violations.append(
+                            SanityViolation(
+                                code="BASELINE_SE_MISCALIBRATION",
+                                dgp_id=base_id,
+                                method=str(method),
+                                message=(
+                                    f"Competing arm '{method}' has model_se_mean={mod_se:.5f} vs empirical_se={emp_se:.5f} "
+                                    f"(mismatch {se_ratio:.2f}x > 1.65x) in baseline validity cell '{base_id}'."
+                                ),
+                                remediation=(
+                                    "Fix the variance estimator in the baseline validity cell: e.g., for WLS cluster sandwich "
+                                    "pass sqrt(w)-weighted X and sqrt(w)-weighted residuals into cluster_robust_ols_se; for MICE "
+                                    "include within-imputation variance bar_U + (1 + 1/M)*B in Rubin's rules; for Croon/two-step "
+                                    "propagate first-step variance via delta method or analytical sandwich."
+                                ),
+                            )
+                        )
+
+            if not is_prediction_interval_study and emp_se >= constant_se_tol and bias_val > max_allowed_bias:
+                violations.append(
+                    SanityViolation(
+                        code="BASELINE_TARGET_BIAS_BUG",
+                        dgp_id=base_id,
+                        method=str(method),
+                        message=(
+                            f"Competing arm '{method}' has large systematic |bias|={bias_val:.4f} "
+                            f"(> {max_allowed_bias:.4f}, empirical_se={emp_se:.4f}) in baseline validity cell '{base_id}'."
+                        ),
+                        remediation=(
+                            "Verify that ALL competing arms estimate the EXACT same population parameter as `true_estimand` "
+                            "(e.g., marginal mean E[Y] vs group-0 intercept E[Y|G=0], or true structural slope beta) and "
+                            "that baseline nuisance distortions (MNAR, confounding, ICS) are off in the baseline validity cell."
+                        ),
+                    )
+                )
+
+            if cov_val < 0.78:
+                violations.append(
+                    SanityViolation(
+                        code="BASELINE_UNDERCOVERAGE_BUG",
+                        dgp_id=base_id,
+                        method=str(method),
+                        message=(
+                            f"Competing arm '{method}' has coverage={cov_val:.3f} (< 0.780) in baseline validity cell '{base_id}'."
+                        ),
+                        remediation=(
+                            "Fix point-estimator bias, under-estimated SE, or small-group t_{G-1} critical-value scaling "
+                            "(e.g., for jackknife with G groups scale SE by scipy.stats.t.ppf(0.975, df=G-1)/1.959964) "
+                            "so nominal 95% coverage holds in the baseline validity cell."
+                        ),
+                    )
+                )
+
+        if base_arms and not any_valid_non_oracle:
+            violations.append(
+                SanityViolation(
+                    code="ALL_ARMS_INVALID_IN_BASELINE",
+                    dgp_id=base_id,
+                    method="<all>",
+                    message=f"Zero non-Oracle arms achieved >=0.78 coverage and low bias in baseline cell '{base_id}'.",
+                    remediation="Reconcile `true_estimand` computation with the DGP and estimator target parameter.",
+                )
+            )
+
+        # Ensure every arm in baseline cell is evaluated across ALL DGP cells (full factorial parity)
+        expected_arms = set(base_arms.keys())
+        for dgp_id, arm_map in sim_cells.items():
+            if not isinstance(arm_map, Mapping):
+                continue
+            missing_arms = sorted(expected_arms - set(arm_map.keys()))
+            if missing_arms:
+                violations.append(
+                    SanityViolation(
+                        code="INCOMPLETE_FACTORIAL_ARMS",
+                        dgp_id=str(dgp_id),
+                        method=",".join(missing_arms),
+                        message=f"Cell '{dgp_id}' omitted arm(s) {missing_arms} present in baseline cell '{base_id}'.",
+                        remediation="Evaluate ALL competing arms across every preregistered DGP cell for full parity.",
+                    )
+                )
+            if not is_prediction_interval_study and str(dgp_id) != base_id:
+                for method, rec in arm_map.items():
+                    if not isinstance(rec, Mapping) or is_oracle_arm(method) or naive_arm_re.search(str(method)):
+                        continue
+                    e_se = float(rec.get("empirical_se", 0.0))
+                    m_se = float(rec.get("model_se_mean") or 0.0)
+                    if e_se >= constant_se_tol and m_se > 0.0:
+                        s_ratio = max(m_se / e_se, e_se / m_se)
+                        if s_ratio > 8.0:
+                            violations.append(
+                                SanityViolation(
+                                    code="STRESS_CELL_EXTREME_SE_BUG",
+                                    dgp_id=str(dgp_id),
+                                    method=str(method),
+                                    message=(
+                                        f"Non-naive arm '{method}' has extreme {s_ratio:.1f}x SE mismatch "
+                                        f"(model_se={m_se:.5f} vs empirical_se={e_se:.5f}) in cell '{dgp_id}'."
+                                    ),
+                                    remediation=(
+                                        "Check variance scaling in stress cells (avoid dividing by total N instead of "
+                                        "cluster count J, or omitting random-intercept variance in LMM SEs)."
+                                    ),
+                                )
+                            )
+
     # Rule 4: Copy-paste duplicate arms check (all competing non-Oracle arms bit-identical)
     non_oracle_methods = [m for m in base_arms.keys() if not is_oracle_arm(m)]
     if len(non_oracle_methods) >= 2:
@@ -363,8 +520,9 @@ def run_sanity_oracle_subprocess(
     frozen_protocol_path: str | Path,
     candidate_dir: str | Path,
     repo_root: str | Path,
-    sanity_reps: int = 25,
+    sanity_reps: int = 30,
     timeout_s: int = 180,
+    strict_baseline_validity: bool = True,
 ) -> SanityOracleReport:
     """Execute `generated_sim.py` at `R = 25` for `N_small` (1.0x) and `2 * N_small` (2.0x) and audit."""
     cdir = Path(candidate_dir)
@@ -382,25 +540,51 @@ def run_sanity_oracle_subprocess(
             env = dict(os.environ)
             env["PYTHONPATH"] = str(root)
             env["QMARS_SAMPLE_SIZE_SCALE"] = scale
-            proc = subprocess.run(
-                [
-                    sys.executable,
-                    str(sim_script),
-                    "--frozen-protocol",
-                    str(frozen_protocol_path),
-                    "--output-dir",
-                    str(wdir),
-                    "--replications",
-                    str(sanity_reps),
-                ],
-                cwd=str(root),
-                env=env,
-                capture_output=True,
-                text=True,
-                errors="replace",
-                timeout=timeout_s,
-                check=False,
-            )
+            try:
+                proc = subprocess.run(
+                    [
+                        sys.executable,
+                        str(sim_script),
+                        "--frozen-protocol",
+                        str(frozen_protocol_path),
+                        "--output-dir",
+                        str(wdir),
+                        "--replications",
+                        str(sanity_reps),
+                    ],
+                    cwd=str(root),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    errors="replace",
+                    timeout=timeout_s,
+                    check=False,
+                )
+            except subprocess.TimeoutExpired:
+                rep = SanityOracleReport(
+                    passed=False,
+                    replications_sanity=sanity_reps,
+                    baseline_dgp_id="<subprocess_timeout>",
+                    n_small_vs_large_checked=False,
+                    violations=(
+                        SanityViolation(
+                            code="SANITY_SUBPROCESS_TIMEOUT",
+                            dgp_id=f"scale_{scale}",
+                            method="<all>",
+                            message=(
+                                f"generated_sim.py timed out after {timeout_s}s during R={sanity_reps} "
+                                f"sanity run (scale={scale})."
+                            ),
+                            remediation=(
+                                "Vectorize per-replicate computations in NumPy (avoid nested Python/scipy "
+                                "scalar optimization loops such as multivariate_normal.cdf per item pair, "
+                                "inner bootstrap loops, or per-cluster DataFrame allocations) so R=25 runs in <5s."
+                            ),
+                        ),
+                    ),
+                )
+                rep.save(cdir / "sanity_oracle_report.json")
+                return rep
             res_p = wdir / "results.json"
             if proc.returncode != 0 or not res_p.is_file():
                 rep = SanityOracleReport(
@@ -428,6 +612,7 @@ def run_sanity_oracle_subprocess(
         report = evaluate_sanity_on_results(
             results_by_scale["small"],
             results_by_scale.get("large"),
+            strict_baseline_validity=strict_baseline_validity,
         )
         report.save(cdir / "sanity_oracle_report.json")
         return report

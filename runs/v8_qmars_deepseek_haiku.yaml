@@ -13,7 +13,7 @@ qmars:
   default_scan_years: [2020, 2026]
   default_replications_target_mcse: 0.005
   default_nominal_coverage: 0.95
-  max_sim_codegen_retries: 3
+  max_sim_codegen_retries: 4
   max_empirical_codegen_retries: 3
   max_pdf_falsifier_passes: 3
 
@@ -52,15 +52,15 @@ qmars:
       effort: medium
       max_tokens: 8192
     sim_codegen:
-      provider: deepseek
-      model: deepseek-flash
-      max_tokens: 32768
-      temperature: 0.15
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 24576
     empirical_codegen:
-      provider: deepseek
-      model: deepseek-flash
-      max_tokens: 32768
-      temperature: 0.15
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 24576
     display_vision_audit:
       provider: deepseek
       model: deepseek-flash

@@ -96,3 +96,58 @@ def test_resolve_cells_and_summarize_release_criteria(tmp_path: Path) -> None:
     assert summary["domain_transfer_b5_b6_clean"] is True
     assert (tmp_path / "benchmark_summary.json").is_file()
     assert (tmp_path / "benchmark_summary.md").is_file()
+
+
+def test_v8_routing_profiles_enforce_provider_boundaries() -> None:
+    import yaml
+
+    ds_hk = yaml.safe_load((REPO_ROOT / "runs" / "v8_qmars_deepseek_haiku.yaml").read_text(encoding="utf-8"))
+    cs_only = yaml.safe_load((REPO_ROOT / "runs" / "v8_qmars_claude_sonnet.yaml").read_text(encoding="utf-8"))
+
+    ds_stages = ds_hk["qmars"]["stages"]
+    cs_stages = cs_only["qmars"]["stages"]
+    assert set(ds_stages) == set(cs_stages)
+
+    for stage_name, cfg in ds_stages.items():
+        assert cfg["model"] != "deepseek-v4-pro"
+        if stage_name != "final_sonnet_cert":
+            assert cfg["model"] in {"deepseek-flash", "claude-haiku-5-5"}
+        else:
+            assert cfg["model"] == "claude-sonnet-5-5"
+
+    for stage_name, cfg in cs_stages.items():
+        assert cfg["provider"] == "anthropic", f"{stage_name} must route to anthropic in v8_qmars_claude_sonnet.yaml"
+        assert cfg["model"] in {"claude-sonnet-5-5", "claude-haiku-5-5"}
+
+
+def test_sonnet_text_fallback_summary_and_kg_admission(tmp_path: Path) -> None:
+    from src.findings_memory import admit_methodological_finding
+    from tests.test_v8_m4_methods_gate_and_kg import _create_verified_methodological_study_dir
+
+    cdir = tmp_path / "cand_clean"
+    _create_verified_methodological_study_dir(cdir)
+    (cdir / "v7_posthoc_falsifier_deepseek.json").unlink()
+    (cdir / "paper.pdf").write_bytes(b"%PDF-1.4\n")
+    (cdir / "v7_posthoc_falsifier_sonnet_text.json").write_text(
+        json.dumps({"provider": "anthropic", "model": "claude-sonnet-5-5", "mode": "extracted_pdf_text", "clean": True, "n_errors": 0}),
+        encoding="utf-8",
+    )
+    (cdir / "v7_posthoc_falsifier_anthropic.json").write_text(
+        json.dumps({"provider": "anthropic", "model": "claude-sonnet-5-5", "mode": "native_pdf", "clean": True, "n_errors": 0}),
+        encoding="utf-8",
+    )
+
+    mem_path = tmp_path / "kg_v2.yaml"
+    ok, reasons, mem = admit_methodological_finding(mem_path, cdir, study_id="test_b5_fb")
+    assert ok is True, reasons
+    assert len(mem.get_methodological_studies()) == 1
+
+    # Fail-closed check when native-PDF audit reports 1 error (like B2)
+    (cdir / "v7_posthoc_falsifier_anthropic.json").write_text(
+        json.dumps({"provider": "anthropic", "model": "claude-sonnet-5-5", "mode": "native_pdf", "clean": False, "n_errors": 1}),
+        encoding="utf-8",
+    )
+    ok2, reasons2, _ = admit_methodological_finding(mem_path, cdir, study_id="test_b2_reject")
+    assert ok2 is False
+    assert any("v7_posthoc_falsifier_anthropic.json" in r for r in reasons2)
+
