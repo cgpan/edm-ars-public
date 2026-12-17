@@ -44,7 +44,7 @@ LEGACY_VENUES = ("AERA_OPEN", "EDM", "JEDM", "JLA")
 
 
 def test_qmars_package_identity() -> None:
-    assert qmars.__version__ == "9.0.0"
+    assert qmars.__version__ == "10.0.0"
     assert qmars.SYSTEM_NAME == "QMARS"
     assert qmars.SYSTEM_FULL_NAME == "Quantitative Methods Automated Research System"
 

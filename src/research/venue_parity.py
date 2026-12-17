@@ -829,7 +829,12 @@ class VenueParityComparator:
         table_blocks = "\n".join(
             re.findall(r"\\begin\{(?:table|longtable|threeparttable)\*?\}.*?\\end\{(?:table|longtable|threeparttable)\*?\}", expanded_tex, re.DOTALL)
         )
-        pidgin_hits = sorted(set(_PIDGIN_DISPLAY_PATTERN.findall(table_blocks + "\n" + pdf_text)))
+        visible_table_blocks = re.sub(
+            r"\\(?:val|label|ref|eqref|input|includegraphics|cite[a-z]*\*?)\{[^{}]*\}",
+            " ",
+            table_blocks,
+        )
+        pidgin_hits = sorted(set(_PIDGIN_DISPLAY_PATTERN.findall(visible_table_blocks + "\n" + pdf_text)))
         if pidgin_hits:
             findings.append(
                 VenueParityFinding(
@@ -841,7 +846,7 @@ class VenueParityComparator:
                     target="Canonical display_short_label / display_full_label strings",
                 )
             )
-        raw_snake_hits = sorted(set(_RAW_SNAKE_IN_DISPLAY_PATTERN.findall(table_blocks)))
+        raw_snake_hits = sorted(set(_RAW_SNAKE_IN_DISPLAY_PATTERN.findall(visible_table_blocks)))
         if raw_snake_hits:
             findings.append(
                 VenueParityFinding(

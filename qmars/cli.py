@@ -331,6 +331,52 @@ def _cmd_verify_pipeline(args: argparse.Namespace) -> int:
     return 0 if rep["verified"] else 1
 
 
+def _cmd_compare_venues(args: argparse.Namespace) -> int:
+    from qmars.venue_loop import compare_venues_for_runs
+
+    payload = compare_venues_for_runs(
+        args.run_dir,
+        venue=getattr(args, "venue", None),
+        track=getattr(args, "track", None),
+        output_md=getattr(args, "output_md", None),
+        output_json=getattr(args, "output_json", None),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(payload, indent=2))
+    else:
+        print(payload["markdown"])
+    return 0 if (not getattr(args, "strict", False) or payload["n_passed"] == payload["n_runs"]) else 1
+
+
+def _cmd_run_loop(
+    args: argparse.Namespace,
+    *,
+    router: Phase2LLMRouter | None = None,
+    custom_runner: CustomSimRunner | None = None,
+) -> int:
+    from qmars.venue_loop import run_venue_parity_loop
+
+    work_dir = Path(args.work_dir)
+    rt = _build_router(args, work_dir, router)
+    prereg_arg = True if getattr(args, "preregister", False) else None
+    ademp_arg = True if getattr(args, "ademp", False) else None
+    rep = run_venue_parity_loop(
+        work_dir=work_dir,
+        router=rt,
+        max_cycles=int(args.max_cycles),
+        venue=args.venue,
+        candidate_ids=args.select or None,
+        custom_runner=custom_runner,
+        compile_pdf=not args.no_pdf,
+        certify_sonnet=args.certify_sonnet,
+        hands_off=bool(getattr(args, "hands_off", False)),
+        preregister=prereg_arg,
+        ademp_framing=ademp_arg,
+    )
+    print(json.dumps(rep, indent=2))
+    return 0 if (not getattr(args, "strict", False) or rep["converged"]) else 1
+
+
 def _delegate_empirical(forwarded_argv: Sequence[str]) -> int:
     """Delegate `python -m qmars empirical ...` directly to `src.main.main()`."""
     from src import main as empirical_main
@@ -531,6 +577,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_sm.add_argument("--findings-memory", default=None, help="Optional FindingsMemory YAML path to record KG v3 edges")
 
+    # compare-venues (V10 M5)
+    p_cv = sub.add_parser(
+        "compare-venues",
+        help="Offline ($0 API) deterministic venue-corpus parity audit comparing run(s) against published journal norms",
+    )
+    p_cv.add_argument(
+        "--run-dir",
+        action="append",
+        required=True,
+        help="Run/candidate directory, session directory, or glob pattern (repeatable)",
+    )
+    p_cv.add_argument("--venue", default=None, help="Optional venue profile override")
+    p_cv.add_argument("--track", default=None, choices=["methodology", "empirical"], help="Optional study track override")
+    p_cv.add_argument("--output-md", default=None, help="Optional output path for Markdown comparison table")
+    p_cv.add_argument("--output-json", default=None, help="Optional output path for JSON comparison payload")
+    p_cv.add_argument("--json", action="store_true", help="Print JSON payload instead of Markdown table")
+    p_cv.add_argument("--strict", action="store_true", help="Exit 1 if any evaluated run has venue-parity errors")
+
+    # run-loop (V10 M5)
+    p_rl = sub.add_parser(
+        "run-loop",
+        help="Run V10 self-correcting Plan -> Execute -> Synthesize -> VenueParity + 7-D Review -> Upstream Repair loop",
+    )
+    p_rl.add_argument("--work-dir", required=True, help="Session working directory")
+    p_rl.add_argument("--max-cycles", type=int, default=2, help="Maximum closed-loop convergence cycles (default: 2)")
+    p_rl.add_argument("--select", type=int, action="append", help="Optional subset of confirmed candidate IDs")
+    p_rl.add_argument("--venue", default=None, help="Optional target venue profile override")
+    p_rl.add_argument("--no-pdf", action="store_true")
+    p_rl.add_argument("--certify-sonnet", action="store_true")
+    p_rl.add_argument("--profile", default=str(REPO_ROOT / "runs" / "v10_qmars_sonnet_haiku.yaml"))
+    p_rl.add_argument("--deepseek-only", action="store_true")
+    p_rl.add_argument("--total-cap", type=float, default=7.00)
+    p_rl.add_argument("--anthropic-cap", type=float, default=7.00)
+    p_rl.add_argument("--deepseek-cap", type=float, default=0.00)
+    p_rl.add_argument("--preregister", action="store_true")
+    p_rl.add_argument("--ademp", action="store_true")
+    p_rl.add_argument("--hands-off", action="store_true")
+    p_rl.add_argument("--strict", action="store_true", help="Exit 1 if loop does not converge within --max-cycles")
+
     # empirical (documented in --help; raw args intercepted before parse_args)
     sub.add_parser(
         "empirical",
@@ -577,4 +662,8 @@ def main(
         return _cmd_verify_pipeline(args)
     if args.command == "spawn-methods":
         return _cmd_spawn_methods(args)
+    if args.command == "compare-venues":
+        return _cmd_compare_venues(args)
+    if args.command == "run-loop":
+        return _cmd_run_loop(args, router=router, custom_runner=custom_runner)
     raise ValueError(f"Unhandled subcommand: {args.command!r}")

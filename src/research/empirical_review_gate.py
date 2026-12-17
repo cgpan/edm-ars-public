@@ -9,6 +9,7 @@ Evaluates empirical manuscripts and run directories across 7 domain-general quan
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import statistics
@@ -65,6 +66,8 @@ class EmpiricalReviewResult:
     individual_reviews: tuple[dict[str, Any], ...]
     reviewer_stage: str
     reviewer_model: str
+    paper_pdf_sha256: str = ""
+    hard_veto_reasons: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -78,6 +81,8 @@ class EmpiricalReviewResult:
             "failed_dimensions": list(self.failed_dimensions),
             "deterministic_caps": {k: round(v, 2) for k, v in self.deterministic_caps.items()},
             "deterministic_flags": list(self.deterministic_flags),
+            "hard_veto_reasons": list(self.hard_veto_reasons),
+            "paper_pdf_sha256": self.paper_pdf_sha256,
             "n_reviews": len(self.individual_reviews),
             "reviewer_stage": self.reviewer_stage,
             "reviewer_model": self.reviewer_model,
@@ -121,7 +126,10 @@ def compute_empirical_deterministic_caps(run_dir: str | Path) -> tuple[dict[str,
     if (rdir / "paper.tex").is_file():
         manuscript_txt = (rdir / "paper.tex").read_text(encoding="utf-8", errors="replace")
     elif (rdir / "paper.pdf").is_file():
-        manuscript_txt = "\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))
+        try:
+            manuscript_txt = "\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))
+        except Exception:  # noqa: BLE001
+            manuscript_txt = ""
 
     if "[MISSING:" in manuscript_txt:
         caps["display_and_reporting_quality"] = min(caps["display_and_reporting_quality"], 3.5)
@@ -139,6 +147,58 @@ def compute_empirical_deterministic_caps(run_dir: str | Path) -> tuple[dict[str,
         if not vrep["verified"]:
             caps["reproducibility_and_lineage"] = min(caps["reproducibility_and_lineage"], 3.5)
             flags.append("PROVENANCE_BUNDLE_VERIFICATION_FAILED")
+
+    # 4. V10 M5 Deterministic Hard Vetoes: venue-dataset fit, table-vs-figure 1e13 desync, math escaping, sensitivities, & parity
+    from src.research.live_scan import validate_venue_dataset_compatibility
+    from src.research.sanity_oracle import verify_table_figure_value_consistency
+    from src.research.venue_parity import find_math_escaping_corruptions
+
+    repo_root = Path(__file__).resolve().parents[2]
+    target_venue = str(spec_obj.get("target_venue") or "")
+    dataset_name = str(spec_obj.get("dataset_name") or "")
+    if target_venue and dataset_name:
+        ds_ok, _why = validate_venue_dataset_compatibility(target_venue, dataset_name, repo_root)
+        if not ds_ok:
+            caps["substantive_domain_contribution"] = min(caps["substantive_domain_contribution"], 3.0)
+            flags.append("OFF_DOMAIN_DATASET_FOR_VENUE")
+
+    desync_viols = verify_table_figure_value_consistency(rdir)
+    if desync_viols:
+        caps["display_and_reporting_quality"] = min(caps["display_and_reporting_quality"], 3.0)
+        flags.append("DISPLAY_METADATA_TABLE_DESYNC")
+
+    if (rdir / "paper.tex").is_file():
+        raw_tex = (rdir / "paper.tex").read_text(encoding="utf-8", errors="replace")
+        if find_math_escaping_corruptions(raw_tex):
+            caps["display_and_reporting_quality"] = min(caps["display_and_reporting_quality"], 3.0)
+            flags.append("LATEX_MATH_MODE_ESCAPED_UNDERSCORE_CORRUPTION")
+
+    if (rdir / "sensitivity_results.json").is_file():
+        try:
+            sens = json.loads((rdir / "sensitivity_results.json").read_text(encoding="utf-8"))
+            if isinstance(sens, Mapping):
+                if sens.get("unexecuted_declared_checks"):
+                    caps["diagnostic_and_sensitivity_honesty"] = min(caps["diagnostic_and_sensitivity_honesty"], 3.2)
+                    flags.append("UNEXECUTED_DECLARED_SENSITIVITIES")
+                mi = sens.get("multiple_imputation_rubin")
+                if isinstance(mi, Mapping):
+                    m_cnt = int(mi.get("m_imputations") or 0)
+                    n_mis = int(mi.get("n_missing_cells_imputed") or 0)
+                    b_var = float(mi.get("between_imputation_var") or 0.0)
+                    if m_cnt < 2 or (n_mis > 0 and b_var <= 0.0):
+                        caps["measurement_and_missingness_rigor"] = min(caps["measurement_and_missingness_rigor"], 3.2)
+                        flags.append("DETERMINISTIC_SINGLE_IMPUTATION_MASQUERADING_AS_MI")
+        except (OSError, ValueError):
+            pass
+
+    if (rdir / "venue_parity_report.json").is_file():
+        try:
+            vp = json.loads((rdir / "venue_parity_report.json").read_text(encoding="utf-8"))
+            if int(vp.get("error_count") or 0) > 0:
+                caps["display_and_reporting_quality"] = min(caps["display_and_reporting_quality"], 3.8)
+                flags.append("VENUE_PARITY_ERRORS_PRESENT")
+        except (OSError, ValueError):
+            pass
 
     return caps, flags
 
@@ -173,12 +233,14 @@ def score_empirical_study(
     spec_txt = (rdir / "research_spec.json").read_text(encoding="utf-8") if (rdir / "research_spec.json").is_file() else "{}"
     dr_txt = (rdir / "data_report.json").read_text(encoding="utf-8")[:10000] if (rdir / "data_report.json").is_file() else "{}"
     res_txt = (rdir / "results.json").read_text(encoding="utf-8")[:14000] if (rdir / "results.json").is_file() else "{}"
+    paper_txt = ""
     if (rdir / "paper.pdf").is_file():
-        paper_txt = "\n\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))[:85000]
-    elif (rdir / "paper.tex").is_file():
+        try:
+            paper_txt = "\n\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))[:85000]
+        except Exception:  # noqa: BLE001
+            paper_txt = ""
+    if not paper_txt and (rdir / "paper.tex").is_file():
         paper_txt = (rdir / "paper.tex").read_text(encoding="utf-8")[:85000]
-    else:
-        paper_txt = ""
 
     lineage_summary: dict[str, Any] = {
         "has_frozen_empirical_design": (rdir / "frozen_empirical_design.json").is_file(),
@@ -231,8 +293,14 @@ def score_empirical_study(
         for d in EMPIRICAL_DIMENSIONS
     }
     overall_med = float(statistics.median(dim_medians.values()))
+    hard_vetoes = tuple(flags) if any(v < 4.0 for v in caps.values()) else ()
+    if hard_vetoes:
+        overall_med = min(overall_med, 4.0)
     failed_dims = tuple(d for d, val in dim_medians.items() if val < dimension_floor)
-    passed = bool(overall_med >= pass_threshold and len(failed_dims) == 0)
+    passed = bool(overall_med >= pass_threshold and len(failed_dims) == 0 and len(hard_vetoes) == 0)
+
+    pdf_p = rdir / "paper.pdf"
+    pdf_sha = hashlib.sha256(pdf_p.read_bytes()).hexdigest() if pdf_p.is_file() else ""
 
     result = EmpiricalReviewResult(
         passed=passed,
@@ -246,6 +314,26 @@ def score_empirical_study(
         individual_reviews=tuple(reviews),
         reviewer_stage=stage_name,
         reviewer_model=route.model,
+        paper_pdf_sha256=pdf_sha,
+        hard_veto_reasons=hard_vetoes,
     )
     result.save(rdir / "v9_empirical_review_gate.json")
+
+    # V10 M5 (`E1` 6.000 < 6.20 release leak fix): Block release in run_status.json whenever review gate fails!
+    rs_p = rdir / "run_status.json"
+    if not result.passed and rs_p.is_file():
+        try:
+            rs = json.loads(rs_p.read_text(encoding="utf-8"))
+            if isinstance(rs, dict):
+                rs["released"] = False
+                rs["status"] = "blocked"
+                rs["reason"] = f"empirical_review_gate_failed (median={result.overall_median:.3f} < {pass_threshold:.2f})"
+                bb = list(rs.get("blocked_by") or [])
+                if "empirical_review_gate_failed" not in bb:
+                    bb.append("empirical_review_gate_failed")
+                rs["blocked_by"] = bb
+                rs_p.write_text(json.dumps(rs, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+
     return result

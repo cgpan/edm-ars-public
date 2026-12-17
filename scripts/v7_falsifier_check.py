@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -284,11 +285,19 @@ def audit_run_dir(
     pricing = load_pricing(cfg)
     call_cost = cost_usd(usage, pricing)
 
+    pdf_file_p = Path(payload["pdf_path"]) if payload.get("pdf_path") else (run_dir / "paper.pdf")
+    paper_pdf_sha256 = (
+        hashlib.sha256(pdf_file_p.read_bytes()).hexdigest()
+        if pdf_file_p.is_file()
+        else ""
+    )
+
     result: dict[str, Any] = {
         "schema_version": "v7-posthoc-falsifier/1",
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "cell": payload["cell"],
         "run_dir": str(run_dir),
+        "paper_pdf_sha256": paper_pdf_sha256,
         "provider": prov,
         "model": resolved_model,
         "mode": "extracted_pdf_text" if (prov == "deepseek" or text_mode) else "native_pdf",

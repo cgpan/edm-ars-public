@@ -20,14 +20,16 @@ and final release certification to `claude-sonnet-5-5` when `certify_sonnet=True
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 import statistics
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 import yaml
 
@@ -84,11 +86,13 @@ class MethodsReviewResult:
     individual_reviews: tuple[dict[str, Any], ...]
     reviewer_stage: str
     reviewer_model: str
+    paper_pdf_sha256: str = ""
+    hard_veto_reasons: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "schema_version": SCHEMA_VERSION,
-            "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
             "passed": self.passed,
             "overall_median": round(self.overall_median, 3),
             "pass_threshold": self.pass_threshold,
@@ -97,6 +101,8 @@ class MethodsReviewResult:
             "failed_dimensions": list(self.failed_dimensions),
             "deterministic_caps": {k: round(v, 2) for k, v in self.deterministic_caps.items()},
             "deterministic_flags": list(self.deterministic_flags),
+            "hard_veto_reasons": list(self.hard_veto_reasons),
+            "paper_pdf_sha256": self.paper_pdf_sha256,
             "n_reviews": len(self.individual_reviews),
             "reviewer_stage": self.reviewer_stage,
             "reviewer_model": self.reviewer_model,
@@ -127,8 +133,7 @@ def compute_deterministic_dimension_caps(
     flags: list[str] = []
 
     def _cap(dim: str, ceiling: float, reason: str) -> None:
-        if ceiling < caps[dim]:
-            caps[dim] = ceiling
+        caps[dim] = min(caps[dim], ceiling)
         if reason not in flags:
             flags.append(reason)
 
@@ -216,15 +221,18 @@ def aggregate_methods_reviews(
     *,
     deterministic_caps: Mapping[str, float] | None = None,
     deterministic_flags: Sequence[str] = (),
+    hard_veto_reasons: Sequence[str] = (),
+    paper_pdf_sha256: str = "",
     pass_threshold: float = DEFAULT_PASS_THRESHOLD,
     dimension_floor: float = DEFAULT_DIMENSION_FLOOR,
     reviewer_stage: str = "methods_reviewer_dev",
     reviewer_model: str = "claude-haiku-5-5",
 ) -> MethodsReviewResult:
-    """Aggregate `1..K` 7-dimension reviews via per-dimension medians and enforce floors."""
+    """Aggregate `1..K` 7-dimension reviews via per-dimension medians and enforce floors & non-compensatory vetoes."""
     if not reviews:
         raise ValueError("At least one review sample is required to aggregate scores.")
     caps = {d: float((deterministic_caps or {}).get(d, 10.0)) for d in METHODS_DIMENSIONS}
+    vetoes = tuple(str(v) for v in hard_veto_reasons if str(v).strip())
 
     dim_medians: dict[str, float] = {}
     normalized_reviews: list[dict[str, Any]] = []
@@ -251,9 +259,11 @@ def aggregate_methods_reviews(
 
     sample_overalls = [r["overall"] for r in normalized_reviews]
     overall_med = round(float(statistics.median(sample_overalls)), 3)
+    if vetoes:
+        overall_med = min(overall_med, 4.0)
 
     failed_dims = tuple(d for d in METHODS_DIMENSIONS if dim_medians[d] < dimension_floor)
-    passed = (overall_med >= pass_threshold) and (len(failed_dims) == 0)
+    passed = (overall_med >= pass_threshold) and (len(failed_dims) == 0) and (len(vetoes) == 0)
 
     return MethodsReviewResult(
         passed=passed,
@@ -267,6 +277,8 @@ def aggregate_methods_reviews(
         individual_reviews=tuple(normalized_reviews),
         reviewer_stage=reviewer_stage,
         reviewer_model=reviewer_model,
+        paper_pdf_sha256=paper_pdf_sha256,
+        hard_veto_reasons=vetoes,
     )
 
 
@@ -297,7 +309,10 @@ def score_methodological_study(
     if manuscript_text_override is not None:
         ms_text = manuscript_text_override
     elif pdf_p.is_file():
-        ms_text = extract_pdf_pages_text(pdf_p)
+        try:
+            ms_text = extract_pdf_pages_text(pdf_p)
+        except Exception:  # noqa: BLE001
+            ms_text = tex_p.read_text(encoding="utf-8") if tex_p.is_file() else ""
     elif tex_p.is_file():
         ms_text = tex_p.read_text(encoding="utf-8")
     else:
@@ -314,6 +329,42 @@ def score_methodological_study(
         manuscript_text=ms_text,
         sanity_report=sanity_rec,
     )
+
+    # V10 M5 Non-compensatory hard vetoes & paper_pdf_sha256 cryptographic binding
+    from src.research.venue_parity import find_math_escaping_corruptions
+
+    pdf_sha = hashlib.sha256(pdf_p.read_bytes()).hexdigest() if pdf_p.is_file() else ""
+    veto_reasons: list[str] = [f for f in flags if any(v < 4.5 for v in caps.values())]
+
+    if tex_p.is_file():
+        math_corrupts = find_math_escaping_corruptions(tex_p.read_text(encoding="utf-8", errors="replace"))
+        if math_corrupts:
+            msg_m = f"[LATEX_MATH_CORRUPTION] {math_corrupts[0]}"
+            caps["mathematical_and_algorithmic_fidelity"] = min(caps["mathematical_and_algorithmic_fidelity"], 3.0)
+            flags.append(msg_m)
+            veto_reasons.append(msg_m)
+
+    if pdf_p.is_file() and isinstance(results_obj, Mapping) and isinstance(frozen_rec, Mapping):
+        r_exec = int(results_obj.get("replications_executed") or 0)
+        proto_sub = frozen_rec.get("protocol") if isinstance(frozen_rec.get("protocol"), Mapping) else frozen_rec
+        r_targ = int(proto_sub.get("replications") or results_obj.get("target_replications") or 0)
+        if r_targ > 0 and r_exec < r_targ:
+            msg_r = f"[UNDERPOWERED_EXPLORATORY_SIMULATION] Executed {r_exec} < frozen confirmatory target {r_targ} replications."
+            caps["ademp_design_and_mcse_sizing"] = min(caps["ademp_design_and_mcse_sizing"], 3.2)
+            flags.append(msg_r)
+            veto_reasons.append(msg_r)
+
+    vp_p = sdir / "venue_parity_report.json"
+    if vp_p.is_file():
+        try:
+            vp_obj = json.loads(vp_p.read_text(encoding="utf-8"))
+            if int(vp_obj.get("error_count") or 0) > 0:
+                err_codes = [str(f.get("code")) for f in (vp_obj.get("findings") or []) if isinstance(f, Mapping) and f.get("severity") == "error"]
+                msg_vp = f"[VENUE_PARITY_VETO] {len(err_codes)} venue-parity error(s): {err_codes[:5]}"
+                flags.append(msg_vp)
+                veto_reasons.append(msg_vp)
+        except (OSError, ValueError):
+            pass
 
     stage_name = "final_sonnet_cert" if certify_sonnet else "methods_reviewer_dev"
     route: StageRoute = router.resolve_route(stage_name)
@@ -380,6 +431,8 @@ def score_methodological_study(
         reviews,
         deterministic_caps=caps,
         deterministic_flags=flags,
+        hard_veto_reasons=veto_reasons,
+        paper_pdf_sha256=pdf_sha,
         pass_threshold=pass_threshold,
         dimension_floor=dimension_floor,
         reviewer_stage=stage_name,
@@ -390,6 +443,7 @@ def score_methodological_study(
         router.mock_caller is None
         and k_samples == 3
         and len(result.failed_dimensions) == 0
+        and len(result.hard_veto_reasons) == 0
         and abs(result.overall_median - pass_threshold) <= 0.15
     ):
         with ThreadPoolExecutor(max_workers=2) as pool:
@@ -399,6 +453,8 @@ def score_methodological_study(
             reviews,
             deterministic_caps=caps,
             deterministic_flags=flags,
+            hard_veto_reasons=veto_reasons,
+            paper_pdf_sha256=pdf_sha,
             pass_threshold=pass_threshold,
             dimension_floor=dimension_floor,
             reviewer_stage=stage_name,
@@ -406,4 +462,19 @@ def score_methodological_study(
         )
     if sdir.is_dir():
         result.save(sdir / "v8_methods_review_gate.json")
+        rs_p = sdir / "run_status.json"
+        if not result.passed and rs_p.is_file():
+            try:
+                rs = json.loads(rs_p.read_text(encoding="utf-8"))
+                if isinstance(rs, dict) and rs.get("released") is True:
+                    rs["released"] = False
+                    rs["status"] = "blocked"
+                    rs["reason"] = f"methods_review_gate_failed (median={result.overall_median:.3f})"
+                    bb = list(rs.get("blocked_by") or [])
+                    if "methods_review_gate_failed" not in bb:
+                        bb.append("methods_review_gate_failed")
+                    rs["blocked_by"] = bb
+                    rs_p.write_text(json.dumps(rs, indent=2) + "\n", encoding="utf-8")
+            except (OSError, ValueError):
+                pass
     return result

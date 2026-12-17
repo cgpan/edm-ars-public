@@ -598,6 +598,10 @@ def _role_for_artifact(rel_path: str) -> str:
         "paper.pdf": "compiled_manuscript_pdf",
         "run_status.json": "release_gate_status",
         "v8_methods_review_gate.json": "methods_review_gate",
+        "v9_empirical_review_gate.json": "empirical_review_gate",
+        "venue_parity_report.json": "venue_parity_audit",
+        "sensitivity_results.json": "sensitivity_battery",
+        "replication_package/manifest.json": "open_science_replication_manifest",
         "dag_checkpoint.json": "dag_checkpoint",
         "pipeline_trace.jsonl": "execution_hash_chain",
         "env_lock.json": "environment_lock",
@@ -637,6 +641,10 @@ def collect_pipeline_artifacts(run_dir: Path) -> dict[str, dict[str, Any]]:
         "paper.pdf",
         "run_status.json",
         "v8_methods_review_gate.json",
+        "v9_empirical_review_gate.json",
+        "venue_parity_report.json",
+        "sensitivity_results.json",
+        "replication_package/manifest.json",
         "dag_checkpoint.json",
         "pipeline_trace.jsonl",
         "env_lock.json",
@@ -1115,6 +1123,38 @@ def _verify_single_run_dir(
             errors.append(f"Macro \\val{{{m_key}}} lacks valid upstream artifact_source ({src_art!r})")
             continue
         n_macros_ok += 1
+
+    # 5. V10 M5 Cryptographic `paper_pdf_sha256` Binding Verification across Audit/Review/Parity Artifacts (`L12` fix)
+    pdf_file = rdir / "paper.pdf"
+    if pdf_file.is_file():
+        live_pdf_sha = sha256_file(pdf_file)
+        bound_audit_files = (
+            "v7_posthoc_falsifier.json",
+            "v7_posthoc_falsifier_anthropic.json",
+            "v7_posthoc_falsifier_sonnet_text.json",
+            "v7_posthoc_falsifier_gemini.json",
+            "v7_posthoc_falsifier_deepseek.json",
+            "v8_methods_review_gate.json",
+            "v9_empirical_review_gate.json",
+            "venue_parity_report.json",
+        )
+        for afname in bound_audit_files:
+            af_p = rdir / afname
+            if not af_p.is_file():
+                continue
+            try:
+                af_obj = json.loads(af_p.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                errors.append(f"Malformed audit artifact {afname}: {exc}")
+                continue
+            if not isinstance(af_obj, Mapping):
+                continue
+            rec_pdf_sha = str(af_obj.get("paper_pdf_sha256") or "").strip()
+            if rec_pdf_sha and live_pdf_sha and rec_pdf_sha != live_pdf_sha:
+                errors.append(
+                    f"Stale audit artifact {afname}: bound paper_pdf_sha256 ({rec_pdf_sha[:16]}...) "
+                    f"!= live paper.pdf ({live_pdf_sha[:16]}...) -- post-audit PDF recompile detected!"
+                )
 
     return {
         "verified": len(errors) == 0,

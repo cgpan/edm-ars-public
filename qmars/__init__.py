@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from qmars.env import ENV_FALLBACK_MAP, get_env, sync_legacy_env
 
-__version__ = "9.0.0"
+__version__ = "10.0.0"
 SYSTEM_NAME = "QMARS"
 SYSTEM_FULL_NAME = "Quantitative Methods Automated Research System"
 

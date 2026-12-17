@@ -1731,6 +1731,21 @@ def draft_and_compile_candidate_manuscript(
         if (eff_prereg or eff_ademp)
         else "## STUDY DESIGN SPECIFICATION (EXACT ESTIMANDS, DGP & ARM DEFINITIONS)"
     )
+    loop_feedback_block = ""
+    fb_p = cdir / "venue_loop_feedback.json"
+    if fb_p.is_file():
+        try:
+            fb_obj = json.loads(fb_p.read_text(encoding="utf-8"))
+            dirs = [str(d) for d in (fb_obj.get("remediation_directives") or []) if str(d).strip()]
+            if dirs:
+                loop_feedback_block = (
+                    "## MANDATORY VENUE-PARITY & EDITORIAL LOOP REMEDIATION DIRECTIVES\n"
+                    + "\n".join(f"- {d}" for d in dirs[:12])
+                    + "\n\n"
+                )
+        except (OSError, ValueError):
+            loop_feedback_block = ""
+
     shared_ctx = (
         f"TITLE: {protocol_dict['title']}\n"
         f"TARGET JOURNAL VENUE: {venue_label}\n"
@@ -1738,6 +1753,7 @@ def draft_and_compile_candidate_manuscript(
         + f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
         f"{bib_catalog_block}\n"
         f"DISPLAYS: {displays_line}\n\n"
+        f"{loop_feedback_block}"
         f"{section_contract_block}\n\n"
         f"{format_archetype_prompt_block(str(protocol_dict.get('gap_type') or 'neutral_comparison'), preregister=eff_prereg)}\n\n"
         f"{spec_hdr}\n{ademp_ctx_json}\n\n"
@@ -2096,6 +2112,7 @@ def draft_and_compile_candidate_manuscript(
 
     paper_tex = "\n".join(
         [
+            r"% QMARS v10.0.0 template: templates/paper_template_quant_journal.tex",
             r"\documentclass[11pt]{article}",
             r"\usepackage[T1]{fontenc}",
             r"\usepackage[utf8]{inputenc}",
