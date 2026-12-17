@@ -101,12 +101,14 @@ class UnifiedLLMRouter(Phase2LLMRouter):
             prompt_tokens=res.prompt_tokens,
             completion_tokens=res.completion_tokens,
             cached_prompt_tokens=res.cached_tokens,
+            cache_creation_tokens=res.cache_creation_tokens,
         )
         utc_cost = cost_usd(usage, self._v7_pricing) if self._v7_pricing else None
         eff_cost = round(float(utc_cost if utc_cost is not None else res.cost_usd), 6)
         rec = res.to_record()
         rec["agent"] = res.stage
         rec["cached_prompt_tokens"] = res.cached_tokens
+        rec["cache_creation_tokens"] = res.cache_creation_tokens
         rec["total_tokens"] = res.prompt_tokens + res.completion_tokens
         rec["cost_usd"] = eff_cost
         self.token_usage_jsonl_path.parent.mkdir(parents=True, exist_ok=True)

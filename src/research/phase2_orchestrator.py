@@ -2183,7 +2183,96 @@ def audit_candidate_pdf(
         except Exception:  # noqa: BLE001
             return False
 
+    def _record_subprocess_falsifier_usage(rep_obj: Mapping[str, Any], *, stage_label: str, default_prov: str, default_model: str) -> None:
+        from src.research.llm_router import LLMCallResult, estimate_cost_usd
+
+        u = rep_obj.get("usage")
+        if not isinstance(u, Mapping):
+            return
+        prov_u = str(rep_obj.get("provider") or default_prov).lower()
+        mdl_u = str(rep_obj.get("model") or default_model)
+        pt_u = int(u.get("prompt_tokens") or 0)
+        ct_u = int(u.get("completion_tokens") or 0)
+        cached_u = int(u.get("cached_prompt_tokens") or 0)
+        create_u = int(u.get("cache_creation_tokens") or 0)
+        if pt_u <= 0 and ct_u <= 0:
+            return
+        raw_cost = u.get("cost_usd")
+        cost_u = (
+            float(raw_cost)
+            if isinstance(raw_cost, (int, float)) and float(raw_cost) > 0
+            else estimate_cost_usd(
+                mdl_u,
+                pt_u,
+                ct_u,
+                cached_tokens=cached_u,
+                cache_creation_tokens=create_u,
+                pricing_table=router.pricing,
+                apply_deepseek_peak=(prov_u == "deepseek"),
+            )
+        )
+        call_rec = LLMCallResult(
+            stage=stage_label,
+            provider=prov_u,
+            model=mdl_u,
+            text="[subprocess_falsifier]",
+            prompt_tokens=pt_u,
+            completion_tokens=ct_u,
+            cached_tokens=cached_u,
+            cache_creation_tokens=create_u,
+            cost_usd=cost_u,
+        )
+        router.budget.record(call_rec)
+        if hasattr(router, "_append_unified_token_usage"):
+            router._append_unified_token_usage(call_rec)  # type: ignore[attr-defined]
+
     def _run_ds_falsifier() -> dict[str, Any]:
+        loop_rt = router.resolve_route("pdf_falsifier_loop")
+        if loop_rt.provider == "anthropic" and os.environ.get("ANTHROPIC_API_KEY"):
+            router.budget.check_before_call("anthropic", "pdf_falsifier_loop")
+            cmd_an_txt = [
+                sys.executable,
+                str(falsifier_script),
+                "--run-dir",
+                str(cdir),
+                "--provider",
+                "anthropic",
+                "--model",
+                loop_rt.model,
+                "--text-mode",
+                "--output-name",
+                "v7_posthoc_falsifier_sonnet_text.json",
+            ]
+            if not _is_currently_released():
+                cmd_an_txt.append("--diagnostic")
+            st_proc = subprocess.run(
+                cmd_an_txt,
+                cwd=str(REPO_ROOT),
+                env=env,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=360,
+                check=False,
+            )
+            st_json_p = cdir / "v7_posthoc_falsifier_sonnet_text.json"
+            if st_proc.returncode == 0 and st_json_p.is_file():
+                rep_st = json.loads(st_json_p.read_text(encoding="utf-8"))
+                _record_subprocess_falsifier_usage(
+                    rep_st,
+                    stage_label="pdf_falsifier_text",
+                    default_prov="anthropic",
+                    default_model=loop_rt.model,
+                )
+                return rep_st
+            return {
+                "clean": False,
+                "n_errors": -1,
+                "falsifier_failure": f"anthropic_text_exit_{st_proc.returncode}",
+                "stderr": st_proc.stderr[-600:],
+            }
+
+        router.budget.check_before_call("deepseek", "pdf_falsifier_loop")
         cmd_ds = [
             sys.executable,
             str(falsifier_script),
@@ -2208,9 +2297,17 @@ def audit_candidate_pdf(
         )
         ds_json_p = cdir / "v7_posthoc_falsifier_deepseek.json"
         if ds_proc.returncode == 0 and ds_json_p.is_file():
-            return json.loads(ds_json_p.read_text(encoding="utf-8"))
+            rep_ds = json.loads(ds_json_p.read_text(encoding="utf-8"))
+            _record_subprocess_falsifier_usage(
+                rep_ds,
+                stage_label="pdf_falsifier_text",
+                default_prov="deepseek",
+                default_model="deepseek-flash",
+            )
+            return rep_ds
         # Automatic transparent fallback to Claude Sonnet 5.5 extracted-PDF-text mode when DeepSeek returns HTTP 402
         if ("402" in ds_proc.stderr or "Insufficient Balance" in ds_proc.stderr) and os.environ.get("ANTHROPIC_API_KEY"):
+            router.budget.check_before_call("anthropic", "pdf_falsifier_loop")
             cmd_st = [
                 sys.executable,
                 str(falsifier_script),
@@ -2238,7 +2335,14 @@ def audit_candidate_pdf(
             )
             st_json_p = cdir / "v7_posthoc_falsifier_sonnet_text.json"
             if st_proc.returncode == 0 and st_json_p.is_file():
-                return json.loads(st_json_p.read_text(encoding="utf-8"))
+                rep_fb = json.loads(st_json_p.read_text(encoding="utf-8"))
+                _record_subprocess_falsifier_usage(
+                    rep_fb,
+                    stage_label="pdf_falsifier_text",
+                    default_prov="anthropic",
+                    default_model="claude-sonnet-5-5",
+                )
+                return rep_fb
         return {
             "clean": False,
             "n_errors": -1,
@@ -2299,7 +2403,16 @@ def audit_candidate_pdf(
             if an_raw_p.is_file():
                 shutil.copyfile(an_raw_p, an_json_p)
             target_an_p = an_json_p if an_json_p.is_file() else an_raw_p
-            return json.loads(target_an_p.read_text(encoding="utf-8")) if target_an_p.is_file() else {
+            if target_an_p.is_file():
+                rep_an = json.loads(target_an_p.read_text(encoding="utf-8"))
+                _record_subprocess_falsifier_usage(
+                    rep_an,
+                    stage_label="final_sonnet_cert",
+                    default_prov="anthropic",
+                    default_model="claude-sonnet-5-5",
+                )
+                return rep_an
+            return {
                 "clean": False,
                 "n_errors": -1,
                 "stderr": an_proc.stderr[-600:],

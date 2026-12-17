@@ -95,15 +95,31 @@ pricing:
   per_million_tokens:
     deepseek-flash:
       input: 0.15
-      cached_input: 0.015
+      cached_input: 0.003
       output: 0.60
     claude-haiku-5-5:
       input: 0.10
       cache_write: 0.125
       cached_input: 0.01
       output: 0.50
+      long_context_threshold: 100000
+      long_context:
+        input: 0.50
+        cache_write: 0.625
+        cached_input: 0.05
+        output: 2.50
     claude-sonnet-5-5:
       input: 2.00
       cache_write: 2.50
       cached_input: 0.10
       output: 10.00
+  peak:
+    timezone: UTC
+    weekdays: [0, 1, 2, 3, 4]
+    windows: ["01:00-04:00", "06:00-10:00"]
+    holidays: []
+    per_million_tokens:
+      deepseek-flash:
+        input: 0.30
+        cached_input: 0.006
+        output: 1.20

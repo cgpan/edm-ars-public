@@ -249,17 +249,29 @@ def _call_multimodal_vision_audit(
             getattr(b, "text", "") for b in (getattr(resp, "content", None) or ()) if getattr(b, "type", "") == "text"
         ).strip() or "{}"
         u = getattr(resp, "usage", None)
-        pt = int(getattr(u, "input_tokens", 0) or 0)
+        uncached_pt = int(getattr(u, "input_tokens", 0) or 0)
+        cached_pt = int(getattr(u, "cache_read_input_tokens", 0) or 0)
+        create_pt = int(getattr(u, "cache_creation_input_tokens", 0) or 0)
+        total_pt = uncached_pt + cached_pt + create_pt
         ct = int(getattr(u, "output_tokens", 0) or 0)
-        cost = estimate_cost_usd(model_id, pt, ct, pricing_table=router.pricing)
+        cost = estimate_cost_usd(
+            model_id,
+            total_pt,
+            ct,
+            cached_tokens=cached_pt,
+            cache_creation_tokens=create_pt,
+            pricing_table=router.pricing,
+        )
         router.budget.record(
             LLMCallResult(
                 stage="display_vision_audit",
                 provider="anthropic",
                 model=model_id,
                 text=txt,
-                prompt_tokens=pt,
+                prompt_tokens=total_pt,
                 completion_tokens=ct,
+                cached_tokens=cached_pt,
+                cache_creation_tokens=create_pt,
                 cost_usd=cost,
             )
         )

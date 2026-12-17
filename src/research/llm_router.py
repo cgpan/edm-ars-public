@@ -35,11 +35,38 @@ FORBIDDEN_MODELS: frozenset[str] = frozenset({"deepseek-v4-pro"})
 
 _CLAUDE_OMIT_TEMP_RE = re.compile(r"^claude-[a-z]+-(?:4-[789]|5)(?:$|[-.])", re.IGNORECASE)
 
-DEFAULT_PRICING: dict[str, dict[str, float]] = {
-    "deepseek-flash": {"input": 0.15, "cached_input": 0.015, "output": 0.60},
-    "claude-haiku-5-5": {"input": 0.10, "cached_input": 0.01, "cache_write": 0.125, "output": 0.50},
+DEFAULT_PRICING: dict[str, dict[str, Any]] = {
+    "deepseek-flash": {"input": 0.15, "cached_input": 0.003, "output": 0.60},
+    "deepseek-v4-flash": {"input": 0.15, "cached_input": 0.003, "output": 0.60},
+    "claude-haiku-5-5": {
+        "input": 0.10,
+        "cached_input": 0.01,
+        "cache_write": 0.125,
+        "output": 0.50,
+        "long_context_threshold": 100_000,
+        "long_context": {
+            "input": 0.50,
+            "cached_input": 0.05,
+            "cache_write": 0.625,
+            "output": 2.50,
+        },
+    },
     "claude-sonnet-5-5": {"input": 2.00, "cached_input": 0.10, "cache_write": 2.50, "output": 10.00},
+    "claude-opus-5-5": {"input": 4.00, "cached_input": 0.20, "cache_write": 5.00, "output": 20.00},
 }
+
+_DEEPSEEK_PEAK_WINDOWS_UTC: tuple[tuple[int, int], ...] = (
+    (1 * 60, 4 * 60),   # 01:00-04:00 UTC Mon-Fri
+    (6 * 60, 10 * 60),  # 06:00-10:00 UTC Mon-Fri
+)
+
+
+def _is_deepseek_peak_utc(moment: datetime | None = None) -> bool:
+    at = (moment or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    if at.weekday() not in (0, 1, 2, 3, 4):
+        return False
+    minute = at.hour * 60 + at.minute
+    return any(start <= minute < end for start, end in _DEEPSEEK_PEAK_WINDOWS_UTC)
 
 
 class BudgetExceededError(RuntimeError):
@@ -69,6 +96,7 @@ class LLMCallResult:
     cost_usd: float = 0.0
     elapsed_sec: float = 0.0
     finish_reason: str = "stop"
+    cache_creation_tokens: int = 0
 
     def to_record(self) -> dict[str, Any]:
         return {
@@ -79,6 +107,7 @@ class LLMCallResult:
             "prompt_tokens": self.prompt_tokens,
             "completion_tokens": self.completion_tokens,
             "cached_tokens": self.cached_tokens,
+            "cache_creation_tokens": self.cache_creation_tokens,
             "cost_usd": round(self.cost_usd, 6),
             "elapsed_sec": round(self.elapsed_sec, 2),
             "finish_reason": self.finish_reason,
@@ -91,16 +120,53 @@ def estimate_cost_usd(
     completion_tokens: int,
     *,
     cached_tokens: int = 0,
-    pricing_table: Mapping[str, Mapping[str, float]] | None = None,
+    cache_creation_tokens: int = 0,
+    pricing_table: Mapping[str, Mapping[str, Any]] | None = None,
+    timestamp_utc: datetime | None = None,
+    apply_deepseek_peak: bool = False,
 ) -> float:
+    """Compute exact USD cost for one LLM call using normalized total `prompt_tokens`.
+
+    `prompt_tokens` follows the repo-wide `src.cost` invariant across all providers:
+      `uncached_input = prompt_tokens - cached_tokens - cache_creation_tokens`.
+    """
     table = pricing_table or DEFAULT_PRICING
-    rates = table.get(model) or DEFAULT_PRICING.get(model) or {"input": 0.20, "output": 0.80}
-    uncached = max(0, int(prompt_tokens) - int(cached_tokens))
-    in_rate = float(rates.get("input", 0.20))
-    cached_rate = float(rates.get("cached_input", in_rate * 0.1))
-    out_rate = float(rates.get("output", 0.80))
+    base_rates = dict(table.get(model) or DEFAULT_PRICING.get(model) or {"input": 0.20, "output": 0.80})
+    total_in = max(0, int(prompt_tokens))
+    cached_in = max(0, int(cached_tokens))
+    cache_write_in = max(0, int(cache_creation_tokens))
+    uncached_in = max(0, total_in - cached_in - cache_write_in)
+    out_tok = max(0, int(completion_tokens))
+
+    threshold = base_rates.get("long_context_threshold")
+    long_rates = base_rates.get("long_context")
+    if (
+        isinstance(threshold, (int, float))
+        and threshold > 0
+        and isinstance(long_rates, Mapping)
+        and total_in > threshold
+    ):
+        base_rates = {**base_rates, **dict(long_rates)}
+
+    peak_mult = 1.0
+    if (
+        (apply_deepseek_peak or timestamp_utc is not None)
+        and model.startswith("deepseek-")
+        and _is_deepseek_peak_utc(timestamp_utc)
+    ):
+        peak_mult = 2.0
+
+    in_rate = float(base_rates.get("input", 0.20)) * peak_mult
+    cached_rate = float(base_rates.get("cached_input", in_rate * 0.1)) * (
+        peak_mult if model.startswith("deepseek-") else 1.0
+    )
+    cache_write_rate = float(base_rates.get("cache_write", in_rate * 1.25))
+    out_rate = float(base_rates.get("output", 0.80)) * peak_mult
     return (
-        uncached * in_rate + int(cached_tokens) * cached_rate + int(completion_tokens) * out_rate
+        uncached_in * in_rate
+        + cache_write_in * cache_write_rate
+        + cached_in * cached_rate
+        + out_tok * out_rate
     ) / 1_000_000.0
 
 
@@ -374,9 +440,10 @@ class Phase2LLMRouter:
                     if u is not None:
                         p_tok = int(getattr(u, "prompt_tokens", 0) or 0)
                         c_tok = int(getattr(u, "completion_tokens", 0) or 0)
+                        hit_top = int(getattr(u, "prompt_cache_hit_tokens", 0) or 0)
                         details = getattr(u, "prompt_tokens_details", None)
-                        if details is not None:
-                            cached_tok = int(getattr(details, "cached_tokens", 0) or 0)
+                        hit_det = int(getattr(details, "cached_tokens", 0) or 0) if details is not None else 0
+                        cached_tok = hit_top or hit_det
                     for ch in getattr(ev, "choices", None) or ():
                         delta = getattr(ch, "delta", None)
                         piece = getattr(delta, "content", None) if delta is not None else None
@@ -388,7 +455,12 @@ class Phase2LLMRouter:
                 text = "".join(chunks).strip()
                 if text and finish_reason != "length":
                     cost = estimate_cost_usd(
-                        route.model, p_tok, c_tok, cached_tokens=cached_tok, pricing_table=self.pricing
+                        route.model,
+                        p_tok,
+                        c_tok,
+                        cached_tokens=cached_tok,
+                        pricing_table=self.pricing,
+                        apply_deepseek_peak=True,
                     )
                     return LLMCallResult(
                         stage=route.stage,
@@ -439,10 +511,20 @@ class Phase2LLMRouter:
         for attempt in range(1, max_retries + 1):
             t0 = time.time()
             try:
+                use_ephemeral_cache = bool(
+                    ((self.config.get("anthropic") or {}).get("prompt_caching", True))
+                    and system_prompt
+                    and len(system_prompt) >= 2048
+                )
+                sys_payload: Any = (
+                    [{"type": "text", "text": system_prompt, "cache_control": {"type": "ephemeral"}}]
+                    if use_ephemeral_cache
+                    else system_prompt
+                )
                 kwargs: dict[str, Any] = {
                     "model": route.model,
                     "max_tokens": cur_max_tok,
-                    "system": system_prompt,
+                    "system": sys_payload,
                     "messages": [{"role": "user", "content": user_prompt}],
                 }
                 if _CLAUDE_OMIT_TEMP_RE.match(route.model):
@@ -463,22 +545,30 @@ class Phase2LLMRouter:
                 ]
                 text = "\n".join(p for p in parts if p).strip()
                 usage = getattr(resp, "usage", None)
-                p_tok = int(getattr(usage, "input_tokens", 0) or 0)
+                uncached_in = int(getattr(usage, "input_tokens", 0) or 0)
                 c_tok = int(getattr(usage, "output_tokens", 0) or 0)
                 cached_tok = int(getattr(usage, "cache_read_input_tokens", 0) or 0)
+                cache_create_tok = int(getattr(usage, "cache_creation_input_tokens", 0) or 0)
+                total_p_tok = uncached_in + cached_tok + cache_create_tok
                 fr = str(getattr(resp, "stop_reason", "end_turn") or "end_turn")
                 if text and fr != "max_tokens":
                     cost = estimate_cost_usd(
-                        route.model, p_tok, c_tok, cached_tokens=cached_tok, pricing_table=self.pricing
+                        route.model,
+                        total_p_tok,
+                        c_tok,
+                        cached_tokens=cached_tok,
+                        cache_creation_tokens=cache_create_tok,
+                        pricing_table=self.pricing,
                     )
                     return LLMCallResult(
                         stage=route.stage,
                         provider="anthropic",
                         model=route.model,
                         text=text,
-                        prompt_tokens=p_tok,
+                        prompt_tokens=total_p_tok,
                         completion_tokens=c_tok,
                         cached_tokens=cached_tok,
+                        cache_creation_tokens=cache_create_tok,
                         cost_usd=cost,
                         elapsed_sec=time.time() - t0,
                         finish_reason=fr,
