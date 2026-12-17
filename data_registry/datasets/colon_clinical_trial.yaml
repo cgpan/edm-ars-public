@@ -1,0 +1,38 @@
+name: colon_clinical_trial
+full_name: National Intergroup Adjuvant Chemotherapy Randomized Trial for Stage C Colon Cancer
+source: Moertel et al. (1990, New England Journal of Medicine; CRAN survival::colon)
+access: public_use
+access_tier: public_use
+allowed_domains: [biostatistics, clinical_medicine, epidemiology, survival_analysis, causal_inference]
+data_structure: multi-arm randomized oncology clinical trial (n=929 patients, 1858 paired recurrence and death time-to-event records)
+levels: {record: 1858, patient: 929}
+temporal_order: [surgical_resection_and_randomization, adjuvant_therapy_followup_recurrence_and_death]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+experimental_design:
+  type: three_arm_randomized_oncology_trial
+  patient_id_variable: id
+  treatment_variable: rx
+  treatment_arms: [Obs, Lev, Lev+5FU]
+  endpoint_type_variable: etype
+  endpoint_coding: "etype == 1: cancer recurrence; etype == 2: death (NEVER pool both rows per patient without filtering on etype or clustering/jointly modeling patient id)"
+missingness:
+  mechanism_assumption: MAR-within-treatment-arm
+  sentinel_codes_or_labels: []
+  note: small covariate missingness on nodes (1.9%) and differ (2.5%) should be handled via multiple imputation or documented complete-case sensitivity.
+variables:
+  outcomes:
+  - {name: time_status_death, label: overall survival time (days) and death indicator (status when etype == 2), type: time_to_event, wave: adjuvant_therapy_followup_recurrence_and_death, pct_missing: 0.0}
+  - {name: time_status_recurrence, label: recurrence-free survival time (days) and recurrence indicator (status when etype == 1), type: time_to_event, wave: adjuvant_therapy_followup_recurrence_and_death, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: rx, label: randomized adjuvant regimen (Obs, Levamisole, Levamisole+5-FU), type: categorical, wave: surgical_resection_and_randomization, pct_missing: 0.0}
+    - {name: etype, label: event record type (1=recurrence, 2=death), type: binary, wave: adjuvant_therapy_followup_recurrence_and_death, pct_missing: 0.0}
+    covariates:
+    - {name: age, label: patient age in years, type: continuous, wave: surgical_resection_and_randomization, pct_missing: 0.0}
+    - {name: sex, label: patient sex (1=male, 0=female), type: binary, wave: surgical_resection_and_randomization, pct_missing: 0.0, protected_attribute: true}
+    - {name: nodes, label: number of lymph nodes with detectable cancer, type: continuous, wave: surgical_resection_and_randomization, pct_missing: 1.9}
+    - {name: extent, label: extent of local tumor spread (1=submucosa to 4=contiguous structures), type: ordinal_scale, wave: surgical_resection_and_randomization, pct_missing: 0.0}
+    - {name: surg, label: time from surgery to registration (0=short, 1=long), type: binary, wave: surgical_resection_and_randomization, pct_missing: 0.0}
+common_pitfalls:
+- {id: pooling_etype_rows_as_independent_patients, description: analyzing all 1858 rows of survival::colon as independent patients double-counts every patient across recurrence (etype=1) and death (etype=2), check: subset to etype == 2 (overall survival, n=929) or etype == 1 (recurrence, n=929), or fit a clustered/multi-state model on id, severity: critical}

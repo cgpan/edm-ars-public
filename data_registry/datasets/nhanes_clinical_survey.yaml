@@ -1,0 +1,38 @@
+name: nhanes_clinical_survey
+full_name: CDC NHANES Cardiometabolic Biomarker Complex Multi-Stage Probability Survey Benchmark
+source: U.S. Centers for Disease Control and Prevention (NCHS NHANES Public-Use Examination Release via CRAN survey::nhanes)
+access: public_use
+access_tier: public_use
+allowed_domains: [biostatistics, clinical_medicine, epidemiology, public_health, survey_methodology]
+data_structure: stratified multi-stage probability health examination survey with PSU, strata, and MEC examination weights
+levels: {participant: 8591, psu_stratum_cluster: 31}
+temporal_order: [demographics_and_interview, mobile_examination_biomarkers]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+survey_design:
+  cluster: SDMVPSU
+  stratum: SDMVSTRA
+  nest: true
+  weights:
+    available: true
+    mec_exam_weight: WTMEC2YR
+    note: variance estimation MUST account for nested SDMVPSU within SDMVSTRA alongside WTMEC2YR via Taylor linearization (survey::svydesign) or stratified jackknife/BRR.
+missingness:
+  mechanism_assumption: MAR-given-age-sex-race-design-strata
+  sentinel_codes_or_labels: []
+  note: laboratory lipid/biomarker missingness among MEC examinees must be documented and handled via design-weighted IPW/AIPW or multilevel MICE.
+variables:
+  outcomes:
+  - {name: HI_CHOL, label: clinical hypercholesterolemia status (total cholesterol >= 240 mg/dL or lipid-lowering therapy), type: binary, wave: mobile_examination_biomarkers, pct_missing: 8.5}
+  predictors:
+    design:
+    - {name: SDMVPSU, label: masked variance pseudo-PSU identifier, type: cluster_id, wave: demographics_and_interview, pct_missing: 0.0}
+    - {name: SDMVSTRA, label: masked variance pseudo-stratum identifier, type: stratum_id, wave: demographics_and_interview, pct_missing: 0.0}
+    - {name: WTMEC2YR, label: full 2-year mobile examination center weight, type: survey_weight, wave: mobile_examination_biomarkers, pct_missing: 0.0}
+    covariates:
+    - {name: agecat, label: clinical age group stratum, type: ordinal_scale, wave: demographics_and_interview, pct_missing: 0.0}
+    - {name: RIAGENDR, label: biological sex (1=Male, 2=Female), type: binary, wave: demographics_and_interview, pct_missing: 0.0, protected_attribute: true}
+    - {name: race, label: race/ethnicity category, type: categorical, wave: demographics_and_interview, pct_missing: 0.0, protected_attribute: true}
+common_pitfalls:
+- {id: ignoring_nested_psu_within_strata, description: clustering on SDMVPSU without nesting inside SDMVSTRA conflates PSU codes 1 and 2 across distinct strata, check: construct composite cluster_id = SDMVSTRA_SDMVPSU or pass id=~SDMVPSU, strata=~SDMVSTRA, nest=TRUE to survey::svydesign, severity: critical}
+- {id: unweighted_mec_biomarker_inference, description: reporting unweighted OLS/GLM SEs as nationally representative without comparing against design-weighted Taylor/jackknife variance, check: include design-weighted Taylor/replicate SEs and state target finite-population estimand explicitly, severity: major}

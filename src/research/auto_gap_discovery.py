@@ -23,10 +23,11 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Mapping, Sequence
+from typing import Any
 
 from qmars.env import get_env
 from src.findings_memory import FindingsMemory, VerifiedStudyNode
@@ -46,7 +47,10 @@ from src.research.live_scan import (
     build_multi_source_plan,
     collect_multi_source,
     discover_local_datasets,
+    filter_datasets_for_venue,
     make_live_http_transport,
+    select_default_dataset_for_venue,
+    validate_venue_dataset_compatibility,
 )
 from src.research.llm_router import Phase2LLMRouter
 from src.research.scan import Transport
@@ -84,9 +88,7 @@ DOMAIN_FRAMING: dict[str, str] = {
 }
 
 _STOP_WORDS = frozenset(
-    "a an the and or of for in on with to from by using via under over into about "
-    "want need study paper research method methods methodology methodological compare "
-    "comparing evaluation evaluate analyze analysis educational education data models model".split()
+    ["a", "an", "the", "and", "or", "of", "for", "in", "on", "with", "to", "from", "by", "using", "via", "under", "over", "into", "about", "want", "need", "study", "paper", "research", "method", "methods", "methodology", "methodological", "compare", "comparing", "evaluation", "evaluate", "analyze", "analysis", "educational", "education", "data", "models", "model"]
 )
 
 
@@ -257,6 +259,8 @@ def _ground_candidate_from_llm(
     default_journal: str = "Psychological Methods",
     domain: str = "general",
     target_venue: str | None = None,
+    repo_root: str | Path | None = None,
+    available_datasets: Sequence[LocalDatasetEntry] = (),
 ) -> GapCandidate:
     """Validate and ground a synthesized gap candidate strictly against retrieved papers."""
     gap_type = str(raw.get("gap_type") or "neutral_comparison").strip()
@@ -348,7 +352,13 @@ def _ground_candidate_from_llm(
     target_journal = str(
         raw.get("target_journal") or default_journal
     ).strip()
-    rec_ds = str(raw.get("recommended_dataset") or "hsls09_public").strip()
+    eff_root = Path(repo_root) if repo_root is not None else Path(__file__).resolve().parents[2]
+    eff_venue = target_venue or target_journal
+    fallback_ds = select_default_dataset_for_venue(eff_venue, available_datasets, eff_root)
+    rec_ds = str(raw.get("recommended_dataset") or fallback_ds).strip()
+    ds_ok, _ds_reason = validate_venue_dataset_compatibility(eff_venue, rec_ds, eff_root)
+    if not ds_ok:
+        rec_ds = fallback_ds
     est_cpu = int(raw.get("estimated_cpu_minutes") or 10)
 
     memo = GapMemo(
@@ -476,7 +486,7 @@ def _critique_and_rank_candidates(
         for ev in parsed.get("evaluations") or []:
             if isinstance(ev, Mapping) and ev.get("candidate_id") is not None:
                 eval_by_id[int(ev["candidate_id"])] = ev
-    except Exception:  # noqa: BLE001
+    except Exception:  # noqa: BLE001, S110
         pass
 
     scored: list[GapCandidate] = []
@@ -588,13 +598,19 @@ def render_candidates_report_md(
         "",
         f"- **Researcher Prompt:** {researcher_prompt}",
         f"- **Domain:** `{domain}`" + (f" | **Target Venue Profile:** `{target_venue}`" if target_venue else ""),
-        f"- **Retrieved Verified Papers:** {len(scan_res.records)} unique papers "
-        f"({len(scan_res.queries)} queries, {scan_res.n_duplicates} duplicates merged, "
-        f"{len(scan_res.failures)} source warnings)",
-        f"- **Discovery Spend:** ${budget_summary.get('total_spend_usd', 0.0):.4f} "
-        f"(by provider: {budget_summary.get('by_provider_usd', {})})",
-        "- **Gate Status:** `AWAITING_HUMAN_CONFIRMATION` (all candidate GapMemos have `sign_off: pending`; "
-        "no ADEMP protocol freeze or simulation will run until you confirm).",
+        (
+            f"- **Retrieved Verified Papers:** {len(scan_res.records)} unique papers "
+            f"({len(scan_res.queries)} queries, {scan_res.n_duplicates} duplicates merged, "
+            f"{len(scan_res.failures)} source warnings)"
+        ),
+        (
+            f"- **Discovery Spend:** ${budget_summary.get('total_spend_usd', 0.0):.4f} "
+            f"(by provider: {budget_summary.get('by_provider_usd', {})})"
+        ),
+        (
+            "- **Gate Status:** `AWAITING_HUMAN_CONFIRMATION` (all candidate GapMemos have `sign_off: pending`; "
+            "no ADEMP protocol freeze or simulation will run until you confirm)."
+        ),
         "",
         "## Ranked Candidate Gaps",
         "",
@@ -612,7 +628,7 @@ def render_candidates_report_md(
     for c in candidates:
         m = c.gap_memo
         lines += [
-            f"---",
+            "---",
             f"## Candidate {c.candidate_id}: {c.short_title}",
             "",
             f"- **Slug:** `{c.slug}` | **Gap Type:** `{m.gap_type}` | **Target Journal:** {c.target_journal}",
@@ -703,7 +719,8 @@ def discover_methodological_gaps(
     # 2. Collect live/injected literature records + local datasets
     tx = transport or make_live_http_transport()
     scan_res = collect_multi_source(queries, tx, require_any=True)
-    local_datasets = discover_local_datasets(repo_root)
+    all_local_datasets = discover_local_datasets(repo_root)
+    local_datasets = filter_datasets_for_venue(all_local_datasets, venue_key, repo_root)
 
     # 3. Prepare compact, indexed literature corpus P1..PN for strict citation grounding
     top_papers = _rank_records_for_synthesis(prompt, scan_res.records, max_records=32)
@@ -794,6 +811,8 @@ def discover_methodological_gaps(
             default_journal=default_j,
             domain=norm_domain,
             target_venue=venue_key,
+            repo_root=repo_root,
+            available_datasets=local_datasets,
         )
         for idx, rc in enumerate(raw_cands[:n_candidates], 1)
     ]
@@ -822,7 +841,7 @@ def discover_methodological_gaps(
         json.dumps(
             {
                 "schema_version": SCHEMA_VERSION,
-                "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "timestamp": datetime.now(UTC).isoformat(timespec="seconds"),
                 "researcher_prompt": prompt,
                 "query_plan": qplan_summary,
                 "n_papers_retrieved": len(scan_res.records),
@@ -862,7 +881,7 @@ def discover_methodological_gaps(
     state_obj = {
         "schema_version": SCHEMA_VERSION,
         "status": "awaiting_human_confirmation",
-        "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "updated_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "researcher_prompt": prompt,
         "domain": norm_domain,
         "target_venue": venue_key,
@@ -938,7 +957,7 @@ def confirm_gap_candidates(
         raw["sign_off"] = SIGNOFF_APPROVED
         raw["sign_off_note"] = note
         extra = dict(raw.get("extra") or {})
-        extra["human_confirmed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        extra["human_confirmed_at"] = datetime.now(UTC).isoformat(timespec="seconds")
         extra["ai_proposed_requires_human_confirmation"] = False
         raw["extra"] = extra
 
@@ -960,10 +979,10 @@ def confirm_gap_candidates(
             }
         )
 
-    existing_conf = set(int(x) for x in (state.get("confirmed_candidate_ids") or []))
+    existing_conf = {int(x) for x in (state.get("confirmed_candidate_ids") or [])}
     state["confirmed_candidate_ids"] = sorted(existing_conf | set(sel))
     state["status"] = "confirmed_ready_for_downstream"
-    state["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    state["updated_at"] = datetime.now(UTC).isoformat(timespec="seconds")
     state_path.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
     return {

@@ -19,9 +19,10 @@ import json
 import os
 import re
 import time
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterable, Mapping, Sequence
+from typing import Any
 
 import requests
 import yaml
@@ -598,6 +599,10 @@ class LocalDatasetEntry:
     structure: str = ""
     capabilities: tuple[str, ...] = ()
     notes: str = ""
+    allowed_domains: tuple[str, ...] = ()
+    disallowed_venues: tuple[str, ...] = ()
+    access_tier: str = "public_use"
+    pitfalls_summary: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -608,6 +613,10 @@ class LocalDatasetEntry:
             "structure": self.structure,
             "capabilities": list(self.capabilities),
             "notes": self.notes,
+            "allowed_domains": list(self.allowed_domains),
+            "disallowed_venues": list(self.disallowed_venues),
+            "access_tier": self.access_tier,
+            "pitfalls_summary": self.pitfalls_summary,
         }
 
 
@@ -623,26 +632,41 @@ def discover_local_datasets(repo_root: str | Path) -> list[LocalDatasetEntry]:
                 continue
             try:
                 cfg = yaml.safe_load(yp.read_text(encoding="utf-8")) or {}
-            except Exception:  # noqa: BLE001
+            except (OSError, yaml.YAMLError):
                 continue
             ds_id = str(cfg.get("name") or yp.stem)
             full_name = str(cfg.get("full_name") or ds_id)
             struct = str(cfg.get("data_structure") or "tabular")
             caps: list[str] = []
-            if "multilevel" in struct.lower():
+            if "multilevel" in struct.lower() or "multi-site" in struct.lower():
                 caps.append("multilevel")
-            if cfg.get("waves") or "longitudinal" in full_name.lower():
+            if cfg.get("waves") or "longitudinal" in full_name.lower() or "longitudinal" in struct.lower():
                 caps.append("longitudinal")
+            if "survival" in struct.lower() or "time-to-event" in struct.lower():
+                caps.append("survival")
+            if "randomized" in struct.lower():
+                caps.append("rct")
+            if cfg.get("plausible_values"):
+                caps.append("plausible_values")
             sd = cfg.get("survey_design") or {}
             if isinstance(sd, dict) and (sd.get("weights") or {}).get("available"):
-                caps.append("survey_weights_brr")
+                rep_m = str(sd.get("replicate_method") or "").lower()
+                caps.append(f"survey_weights_{rep_m}" if rep_m else "survey_weights")
             ml_note = str(cfg.get("multilevel_note") or "")
             if "suppressed" in ml_note.lower():
                 caps.append("school_ids_suppressed")
-            elif "multilevel" in struct.lower():
+            elif "multilevel" in struct.lower() or "multi-site" in struct.lower():
                 caps.append("school_ids_observed")
             levels = cfg.get("levels") or {}
             lvl_str = ", ".join(f"{k}={v}" for k, v in levels.items()) if isinstance(levels, dict) else ""
+            allowed_doms = tuple(str(x).lower() for x in (cfg.get("allowed_domains") or []))
+            disallowed_vens = tuple(str(x).upper() for x in (cfg.get("disallowed_venues") or []))
+            acc_tier = str(cfg.get("access_tier") or cfg.get("access") or "public_use")
+            pitfalls = [
+                str(p.get("id") or "")
+                for p in (cfg.get("common_pitfalls") or [])
+                if isinstance(p, Mapping) and p.get("id")
+            ]
             raw_guess = root / "data" / "raw" / ds_id
             if ds_id == "hsls09_public":
                 raw_guess = root / "data" / "raw" / "hsls_17_student_pets_sr_v1_0.csv"
@@ -654,6 +678,10 @@ def discover_local_datasets(repo_root: str | Path) -> list[LocalDatasetEntry]:
                 structure=struct,
                 capabilities=tuple(sorted(set(caps))),
                 notes=f"{lvl_str}. {ml_note[:200]}".strip(". "),
+                allowed_domains=allowed_doms,
+                disallowed_venues=disallowed_vens,
+                access_tier=acc_tier,
+                pitfalls_summary=", ".join(pitfalls),
             )
 
     raw_dir = root / "data" / "raw"
@@ -703,15 +731,16 @@ def discover_local_datasets(repo_root: str | Path) -> list[LocalDatasetEntry]:
     }
 
     if raw_dir.is_dir():
+        existing_lower = {k.lower().replace("-", "_") for k in entries}
         for child in sorted(raw_dir.iterdir()):
             name = child.name
-            if name.startswith(".") or name.endswith(".json") or name.endswith(".md"):
+            if name.startswith(".") or name.endswith((".json", ".md")):
                 continue
             if any(tok in name.lower() for tok in _FORBIDDEN_PATH_TOKENS):
                 continue
-            # Skip already registered via YAML
+            # Skip already registered via YAML (case-insensitive exact or hsls prefix)
             norm = name.lower().replace("-", "_")
-            if any(norm.startswith(k.split("_")[0]) for k in entries):
+            if norm in existing_lower or (norm.startswith("hsls_") and "hsls09_public" in existing_lower):
                 continue
             if name in known_raw_hints:
                 fn, st, caps, nt = known_raw_hints[name]
@@ -734,3 +763,99 @@ def discover_local_datasets(repo_root: str | Path) -> list[LocalDatasetEntry]:
                 )
 
     return sorted(entries.values(), key=lambda e: e.dataset_id.lower())
+
+
+def validate_venue_dataset_compatibility(
+    venue: str | None,
+    dataset_id: str,
+    repo_root: str | Path,
+) -> tuple[bool, str]:
+    """Verify whether `dataset_id` satisfies `venue`'s domain scope in `venue_norms_v10.yaml`."""
+    if not venue or not dataset_id:
+        return True, "ok"
+    from src.research.venue_parity import (
+        _DATASET_INTRINSIC_DOMAINS,
+        _normalize_venue_key,
+        load_venue_norms_v10,
+    )
+
+    root = Path(repo_root)
+    vkey = _normalize_venue_key(venue)
+    norms_p = root / "data_registry" / "venue_norms_v10.yaml"
+    if not norms_p.is_file():
+        return True, "ok"
+    vnorms = (load_venue_norms_v10(norms_p).get("venues") or {}).get(vkey) or {}
+    allowed_doms = {str(x).lower() for x in ((vnorms.get("rigor_contract") or {}).get("allowed_domains") or [])}
+    if not allowed_doms:
+        return True, "ok"
+
+    # Load dataset YAML domains / disallowed_venues if registered
+    ds_doms: set[str] = set()
+    disallowed_vens: set[str] = set()
+    reg_dir = root / "data_registry" / "datasets"
+    for cand in (reg_dir / f"{dataset_id}.yaml", reg_dir / f"{dataset_id.lower()}.yaml"):
+        if cand.is_file():
+            try:
+                y = yaml.safe_load(cand.read_text(encoding="utf-8")) or {}
+            except (OSError, yaml.YAMLError):
+                continue
+            ds_doms = {str(x).lower() for x in (y.get("allowed_domains") or [])}
+            disallowed_vens = {str(x).upper() for x in (y.get("disallowed_venues") or [])}
+            break
+    if not ds_doms:
+        ds_doms = set(_DATASET_INTRINSIC_DOMAINS.get(dataset_id, set()))
+    if vkey in disallowed_vens:
+        return False, f"Dataset `{dataset_id}` is explicitly disallowed for venue `{vkey}`."
+    if ds_doms and ds_doms.isdisjoint(allowed_doms):
+        return (
+            False,
+            f"Dataset `{dataset_id}` domains {sorted(ds_doms)} do not overlap `{vkey}` allowed domains {sorted(allowed_doms)}.",
+        )
+    return True, "ok"
+
+
+def filter_datasets_for_venue(
+    datasets: Sequence[LocalDatasetEntry],
+    venue: str | None,
+    repo_root: str | Path,
+) -> list[LocalDatasetEntry]:
+    """Filter local datasets to those domain-compatible with `venue` (preferring registered Tier-1 contracts)."""
+    if not venue:
+        return list(datasets)
+    compatible = [
+        d for d in datasets
+        if validate_venue_dataset_compatibility(venue, d.dataset_id, repo_root)[0]
+        and d.structure != "unregistered_local"
+    ]
+    return compatible or list(datasets)
+
+
+def select_default_dataset_for_venue(
+    venue: str | None,
+    datasets: Sequence[LocalDatasetEntry],
+    repo_root: str | Path,
+) -> str:
+    """Choose a domain-valid default dataset for `venue` (preventing fallback to `hsls09_public` in biostatistics)."""
+    from src.research.venue_parity import _normalize_venue_key
+
+    vkey = _normalize_venue_key(venue) if venue else ""
+    preferred_by_venue: dict[str, tuple[str, ...]] = {
+        "STATISTICS_IN_MEDICINE": ("nhanes_clinical_survey", "pbc_clinical_trial", "colon_clinical_trial"),
+        "BIOMETRICAL_JOURNAL": ("pbc_clinical_trial", "nhanes_clinical_survey", "colon_clinical_trial"),
+        "AJE_EPIDEMIOLOGY": ("nhanes_clinical_survey", "pbc_clinical_trial", "colon_clinical_trial"),
+        "PSYCHOMETRIKA": ("TIMSS_2023", "PISA_2022", "hsls09_public"),
+        "MBR": ("Leiden_COVID19_EMA", "TIMSS_2023", "els_2002"),
+        "JEBS": ("Project_STAR", "els_2002", "hsls09_public", "TIMSS_2023"),
+        "PSYCHOLOGICAL_METHODS": ("Leiden_COVID19_EMA", "hsls09_public", "els_2002"),
+        "BRM": ("els_2002", "Leiden_COVID19_EMA", "Project_STAR"),
+        "SMR_SOCIOLOGY": ("ESS_Round_6_2012", "did_els_hsls_panel", "els_2002"),
+        "AERA_OPEN": ("hsls09_public", "els_2002", "Project_STAR"),
+    }
+    valid = filter_datasets_for_venue(datasets, vkey or None, repo_root)
+    valid_ids = {d.dataset_id for d in valid}
+    for pref in preferred_by_venue.get(vkey, ()):
+        if pref in valid_ids:
+            return pref
+    if valid:
+        return valid[0].dataset_id
+    return "hsls09_public"

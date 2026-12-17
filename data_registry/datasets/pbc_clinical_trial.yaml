@@ -1,0 +1,42 @@
+name: pbc_clinical_trial
+full_name: Mayo Clinic Primary Biliary Cirrhosis Double-Blind Randomized Controlled Trial and Observational Cohort
+source: Fleming and Harrington (1991, Counting Processes and Survival Analysis; CRAN survival::pbc)
+access: public_use
+access_tier: public_use
+allowed_domains: [biostatistics, clinical_medicine, epidemiology, survival_analysis, causal_inference]
+data_structure: randomized clinical trial (n=312 D-penicillamine vs placebo) plus non-randomized registry patients (N=418) with right-censored survival and hepatic biomarkers
+levels: {patient: 418, histologic_stage: 4}
+temporal_order: [baseline_hepatic_biomarkers_and_randomization, longitudinal_followup_survival]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+experimental_design:
+  type: double_blind_clinical_rct_plus_registry
+  treatment_variable: trt
+  randomized_subset_condition: "trt in {1, 2} (n = 312 randomized; trt is NA for 106 non-randomized registry patients)"
+  survival_time_variable: time
+  event_status_variable: status
+  event_coding: "0 = censored, 1 = liver transplant, 2 = death (standard mortality endpoint: status == 2; composite transplant-free survival: status > 0)"
+missingness:
+  mechanism_assumption: MAR-within-rct-vs-registry-cohort
+  sentinel_codes_or_labels: []
+  note: distinguish clearly between the n=312 randomized trial cohort (complete trt) and the 106 observational supplemental patients (missing trt and selected baseline labs).
+variables:
+  outcomes:
+  - {name: event_death, label: all-cause mortality indicator (status == 2) paired with follow-up days (time), type: time_to_event, wave: longitudinal_followup_survival, pct_missing: 0.0}
+  - {name: log_bili, label: log serum bilirubin concentration (mg/dL), type: continuous, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: trt, label: randomized treatment arm (1=D-penicillamine, 2=Placebo; NA=non-randomized registry), type: binary, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 25.4}
+    - {name: time, label: follow-up time in days from registration to death, transplant, or censoring, type: continuous, wave: longitudinal_followup_survival, pct_missing: 0.0}
+    - {name: status, label: endpoint status at follow-up (0=censored, 1=transplant, 2=dead), type: categorical, wave: longitudinal_followup_survival, pct_missing: 0.0}
+    covariates:
+    - {name: age, label: patient age in years at registration, type: continuous, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.0}
+    - {name: sex, label: patient sex (m/f), type: binary, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.0, protected_attribute: true}
+    - {name: bili, label: serum bilirubin (mg/dL), type: continuous, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.0}
+    - {name: albumin, label: serum albumin (g/dL), type: continuous, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.0}
+    - {name: protime, label: standardized blood clotting prothrombin time (seconds), type: continuous, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.5}
+    - {name: edema, label: edema severity score (0, 0.5, 1), type: ordinal_scale, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 0.0}
+    - {name: stage, label: histologic stage of disease (1-4), type: ordinal_scale, wave: baseline_hepatic_biomarkers_and_randomization, pct_missing: 1.4}
+common_pitfalls:
+- {id: ignoring_right_censoring_or_competing_transplant, description: modeling raw status == 2 via naive logistic regression without accounting for unequal censoring follow-up times or competing liver transplantation (status == 1), check: use Cox proportional hazards, Kaplan-Meier / IPCW, or restricted mean survival time (RMST) and state how status == 1 is handled, severity: critical}
+- {id: conflating_rct_and_registry_patients, description: treating non-randomized registry patients (is.na(trt)) as randomized controls, check: restrict causal trt comparisons to the n=312 randomized cohort or model trial-participation selection explicitly, severity: critical}

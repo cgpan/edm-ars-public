@@ -1,0 +1,40 @@
+name: TIMSS_2023
+full_name: IEA TIMSS 2023 International Mathematics and Science Assessment (Public-Use SPSS Release)
+source: International Association for the Evaluation of Educational Achievement (IEA)
+access: public_use
+access_tier: public_use
+allowed_domains: [education, psychometrics, behavioral_statistics, survey_methodology, general_methodology]
+data_structure: multilevel international large-scale assessment with 5 plausible values and jackknife replicate weights
+levels: {student: 8074, school: 209}
+temporal_order: [student_background_and_context, assessment_administration]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+survey_design:
+  cluster: IDSCHOOL
+  stratum: JKZONE
+  replicate_indicator: JKREP
+  replicate_method: JRR
+  weights:
+    available: true
+    total_student_weight: TOTWGT
+plausible_values:
+  count: 5
+  mathematics: [BSMMAT01, BSMMAT02, BSMMAT03, BSMMAT04, BSMMAT05]
+  science: [BSSSCI01, BSSSCI02, BSSSCI03, BSSSCI04, BSSSCI05]
+  pre_averaging_forbidden: true
+  pooling_rule: rubin_1987_multiple_imputation_combining_rules
+missingness:
+  mechanism_assumption: MAR-within-school
+  sentinel_codes_or_labels: [9, 99, 999, 999999, -9]
+  note: user-missing SPSS codes must be converted to NA prior to psychometric calibration or plausible-value pooling.
+variables:
+  outcomes:
+  - {name: BSMMAT01_05, label: Grade 8 mathematics achievement plausible values (5 draws, Rubin-pooled), type: plausible_values, wave: assessment_administration, pct_missing: 0.0}
+  predictors:
+    covariates:
+    - {name: BSBGSCM, label: students confident in mathematics scale / ordinal items BSBG16A-I, type: ordinal_scale, wave: student_background_and_context, pct_missing: 4.5}
+    - {name: BSBGHER, label: home educational resources scale, type: continuous, wave: student_background_and_context, pct_missing: 3.2}
+    - {name: ITSEX, label: student sex indicator, type: binary, wave: student_background_and_context, pct_missing: 0.2, protected_attribute: true}
+common_pitfalls:
+- {id: pre_averaging_plausible_values, description: averaging BSMMAT01-BSMMAT05 prior to fitting regression or factor models shrinks posterior variance and biases SEs, check: fit the model separately to each plausible value draw m=1..5 and combine point and variance estimates via Rubin (1987) rules, severity: critical}
+- {id: ignoring_school_clustering_and_weights, description: treating clustered TIMSS student records as i.i.d. without IDSCHOOL clustering or JRR replicate weights, check: apply JRR jackknife replicate weights or cluster-robust SEs on IDSCHOOL and state weight scope explicitly, severity: major}

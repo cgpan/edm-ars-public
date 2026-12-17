@@ -1,0 +1,32 @@
+name: Leiden_COVID19_EMA
+full_name: Leiden University COVID-19 Mental Health and Social Contact Ecological Momentary Assessment Panel
+source: Fried, Papanikolaou, and Epskamp (2022, Clinical Psychological Science; OSF mvdpe, CC BY 4.0)
+access: public_use
+access_tier: public_use
+allowed_domains: [psychology, intensive_longitudinal, psychometrics, behavioral_statistics, general_methodology]
+data_structure: intensive longitudinal ecological momentary assessment (4 beeps/day over 14 days nested within 79 students)
+levels: {beep: 4372, person: 79}
+temporal_order: [baseline_pre, ema_repeated_beeps_t1_to_t56, post_study]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+psychometric_scales:
+  mixed_valence_raw_mean_forbidden: true
+  negative_affect_distress_items: [Q2, Q3, Q4, Q6, Q7, Q8]
+  positive_or_reverse_valenced_items: [Q1, Q5]
+  contextual_covid_and_social_items: [Q9, Q10, Q11, Q12, Q13, Q14, Q15, Q16, Q17, Q18]
+  note: Q1 (difficulty relaxing / relaxation polarity) and social-contact count/duration items Q9-Q18 must NEVER be averaged raw into a single unreversed Q1-Q18 row mean; analyze validated single-domain negative-affect composites (e.g., Q2-Q4+Q6-Q8) or individual symptom trajectories with overnight lag breaks handled explicitly.
+missingness:
+  mechanism_assumption: intermittent_beep_nonresponse_MAR_given_person_and_time
+  sentinel_codes_or_labels: []
+  note: preserve unequal beep counts (12-72 per participant) and do not treat overnight Day transitions as 3-hour within-day lags without checking Day/beepvar continuity.
+variables:
+  outcomes:
+  - {name: negative_affect_composite, label: momentary negative-affect distress composite (irritable, worry, nervous, anhedonia, tired, lonely), type: continuous, wave: ema_repeated_beeps_t1_to_t56, pct_missing: 6.2}
+  predictors:
+    design:
+    - {name: ID, label: participant cluster identifier, type: cluster_id, wave: baseline_pre, pct_missing: 0.0}
+    - {name: Day, label: study day index (1-14), type: integer, wave: ema_repeated_beeps_t1_to_t56, pct_missing: 0.0}
+    - {name: beepvar, label: within-day scheduled beep index (1-4), type: integer, wave: ema_repeated_beeps_t1_to_t56, pct_missing: 0.0}
+common_pitfalls:
+- {id: unreversed_mixed_valence_q1_q18_mean, description: computing a raw row mean across Q1-Q18 mixes opposite-valence affect items with social-contact and COVID behavior items into an invalid composite, check: construct domain-consistent negative-affect subscale or analyze coherent symptom items with explicit polarity verification, severity: critical}
+- {id: ignoring_overnight_lag_gaps, description: regressing morning beep 1 directly on previous-evening beep 4 as if equidistant with 3-hour daytime lags, check: restrict AR(1) lag pairs to contiguous within-day transitions or model unequal time intervals delta_t explicitly, severity: major}

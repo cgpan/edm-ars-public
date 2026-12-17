@@ -73,7 +73,8 @@ RUN R -e "remotes::install_version('mgcv', version='1.8-42', repos='https://clou
 
 RUN R -e "remotes::install_version('lavaan', version='0.6.14', repos='https://cloud.r-project.org', upgrade='never')" && \
     R -e "remotes::install_version('mirt', version='1.40', repos='https://cloud.r-project.org', upgrade='never')" && \
-    R -e "remotes::install_version('CDM', version='8.2-6', repos='https://cloud.r-project.org', upgrade='never')"
+    R -e "remotes::install_version('CDM', version='8.2-6', repos='https://cloud.r-project.org', upgrade='never')" && \
+    R -e "install.packages(c('survival', 'lme4', 'sandwich', 'clubSandwich', 'mice', 'survey', 'semTools'), repos='https://cloud.r-project.org')"
 
 # The R half of the derived import list: the library() calls of r_helpers/*.R,
 # written by the Python scan above and executed here.

@@ -27,16 +27,18 @@ PYTHON_CANDIDATES: tuple[tuple[str, str, str], ...] = (
 )
 
 CRAN_CANDIDATES: tuple[tuple[str, str], ...] = (
-    ("lavaan", "Structural equation modeling, CFA, multigroup invariance (`cfa_fit.R`, `invariance_ladder.R`)"),
+    ("lavaan", "Structural equation modeling, CFA, Local-SAM/Croon two-step, multigroup invariance (`cfa_fit.R`, `invariance_ladder.R`)"),
     ("mirt", "Multidimensional & Graded Response IRT calibration (`irt_grm.R`)"),
     ("psych", "Classical psychometric reliability, omega, parallel analysis"),
     ("CDM", "Cognitive Diagnosis Models (`cdm_fit.R`)"),
     ("semTools", "Extended SEM invariance & plausible-value utilities"),
     ("difR", "Differential item functioning utilities"),
-    ("lme4", "Generalized linear mixed-effects models"),
-    ("sandwich", "Heteroskedasticity- and cluster-robust covariance estimators"),
-    ("mice", "Multivariate imputation by chained equations"),
-    ("survey", "Design-based complex survey & replicate-weight inference"),
+    ("lme4", "Generalized linear mixed-effects models (`lmer`, `glmer`)"),
+    ("sandwich", "Heteroskedasticity- and cluster-robust covariance estimators (`vcovHC`, `vcovCL`)"),
+    ("clubSandwich", "Small-sample bias-reduced linearization CR2 variance & Satterthwaite df (`vcovCR`, `coef_test`)"),
+    ("mice", "Multivariate imputation by chained equations & Barnard-Rubin pooling (`mice`, `pool`)"),
+    ("survey", "Design-based complex survey Taylor linearization & replicate-weight inference (`svydesign`, `svyglm`)"),
+    ("survival", "Clinical right-censored survival, Cox PH, and Kaplan-Meier estimation (`coxph`, `survfit`)"),
 )
 
 _CACHED_CATALOG: dict[str, Any] | None = None
@@ -140,10 +142,11 @@ def format_reference_packages_prompt_block(catalog: Mapping[str, Any] | None = N
             "`cluster_robust_ols_se`, `generate_clustered_panel`, `apply_missingness_mechanism`, `generate_likert_irt_responses`."
         ),
         (
-            "- **Canonical Python Reference-Package Adapters (`from src.research.reference_packages import ...`):** "
-            "`ref_ols_cluster_robust` (statsmodels OLS + HC3/cluster SEs), `ref_mixedlm_random_intercept` "
-            "(statsmodels REML MixedLM), `ref_gee_exchangeable` (statsmodels Exchangeable GEE), "
-            "`ref_mice_rubin_pool` (stochastic IterativeImputer + Barnard-Rubin 1999 pooling)."
+            "- **Canonical Python & CRAN R Reference-Package Adapters (`from src.research.reference_packages import ...`):** "
+            "`ref_ols_cluster_robust`, `ref_mixedlm_random_intercept`, `ref_gee_exchangeable`, `ref_mice_rubin_pool`, "
+            "`ref_cran_survey_glm` (`survey::svyglm`), `ref_cran_lme4_cr2` (`lme4::lmer` + `clubSandwich` CR2), "
+            "`ref_cran_mice_pool` (`mice::mice` + `mice::pool`), `ref_cran_lavaan_sam_croon` (`lavaan::sam` Local-SAM/Croon), "
+            "`ref_cran_survival_cox` (`survival::coxph`)."
         ),
     ]
     if cat.get("r_runtime_available") and cran_yes:
@@ -377,3 +380,227 @@ def ref_mice_rubin_pool(
         "m_imputations": m,
         "params": pooled,
     }
+
+
+# ---------------------------------------------------------------------------
+# V10 M1: Canonical CRAN R Reference-Package Adapters (Decision D5)
+# ---------------------------------------------------------------------------
+def _run_inline_r_json(
+    r_code: str,
+    df: Any,
+    *,
+    timeout_s: int = 120,
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Serialize `df` to a temporary CSV, run `r_code` via `Rscript --vanilla`, and parse JSON output."""
+    import json
+    import tempfile
+
+    resolved = find_rscript(rscript_path)
+    with tempfile.TemporaryDirectory(prefix="qmars_cran_") as tmpd:
+        tmp_path = Path(tmpd)
+        in_csv = tmp_path / "input.csv"
+        out_json = tmp_path / "output.json"
+        df.to_csv(in_csv, index=False)
+        script_file = tmp_path / "run.R"
+        in_str = str(in_csv).replace("\\", "/")
+        out_str = str(out_json).replace("\\", "/")
+        wrapped = (
+            "suppressPackageStartupMessages(library(jsonlite))\n"
+            f"IN_CSV <- '{in_str}'\n"
+            f"OUT_JSON <- '{out_str}'\n"
+            "df <- read.csv(IN_CSV, stringsAsFactors = FALSE)\n"
+            f"{r_code}\n"
+            "writeLines(jsonlite::toJSON(res, auto_unbox = TRUE, digits = 10), OUT_JSON)\n"
+        )
+        script_file.write_text(wrapped, encoding="utf-8")
+        proc = subprocess.run(
+            [resolved, "--vanilla", str(script_file)],
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+        )
+        if proc.returncode != 0 or not out_json.is_file():
+            raise RBridgeError(f"CRAN R adapter failed (rc={proc.returncode}): {proc.stderr or proc.stdout}")
+        return json.loads(out_json.read_text(encoding="utf-8"))
+
+
+def ref_cran_survey_glm(
+    df: Any,
+    *,
+    outcome_col: str,
+    predictor_cols: Sequence[str],
+    psu_col: str,
+    strata_col: str | None = None,
+    weight_col: str | None = None,
+    nest: bool = True,
+    family: str = "gaussian",
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Canonical CRAN `survey::svydesign` + `survey::svyglm` Taylor-linearized complex-survey estimator."""
+    rhs = " + ".join(predictor_cols) if predictor_cols else "1"
+    formula_str = f"{outcome_col} ~ {rhs}"
+    strata_arg = f"~{strata_col}" if strata_col else "NULL"
+    weight_arg = f"~{weight_col}" if weight_col else "NULL"
+    nest_str = "TRUE" if (nest and strata_col) else "FALSE"
+    fam_expr = " quasibinomial()" if family == "binomial" else "gaussian()"
+    r_code = f"""
+suppressPackageStartupMessages(library(survey))
+options(survey.lonely.psu = "adjust")
+des <- svydesign(ids = ~{psu_col}, strata = {strata_arg}, weights = {weight_arg}, data = df, nest = {nest_str})
+fit <- svyglm({formula_str}, design = des, family = {fam_expr})
+cf <- coef(fit)
+se <- SE(fit)
+ci <- confint(fit)
+res <- list(
+  engine = "CRAN:survey::svyglm",
+  version = as.character(packageVersion("survey")),
+  df_degf = as.numeric(degf(des)),
+  params = as.list(setNames(as.numeric(cf), names(cf))),
+  bse = as.list(setNames(as.numeric(se), names(cf))),
+  ci_lower = as.list(setNames(as.numeric(ci[, 1]), names(cf))),
+  ci_upper = as.list(setNames(as.numeric(ci[, 2]), names(cf)))
+)
+"""
+    return _run_inline_r_json(r_code, df, rscript_path=rscript_path)
+
+
+def ref_cran_lme4_cr2(
+    df: Any,
+    *,
+    outcome_col: str,
+    predictor_cols: Sequence[str],
+    cluster_col: str,
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Canonical CRAN `lme4::lmer` + `clubSandwich::vcovCR(..., type='CR2')` with Satterthwaite df."""
+    rhs = " + ".join(predictor_cols) if predictor_cols else "1"
+    r_code = f"""
+suppressPackageStartupMessages(library(lme4))
+suppressPackageStartupMessages(library(clubSandwich))
+fit <- lmer({outcome_col} ~ {rhs} + (1 | {cluster_col}), data = df, REML = TRUE)
+vc <- vcovCR(fit, cluster = df${cluster_col}, type = "CR2")
+ct <- coef_test(fit, vcov = vc, test = "Satterthwaite")
+nms <- rownames(ct)
+tcrit <- qt(0.975, df = pmax(ct$df_Satt, 1.0))
+res <- list(
+  engine = "CRAN:lme4::lmer+clubSandwich::CR2",
+  version = paste0("lme4=", packageVersion("lme4"), ";clubSandwich=", packageVersion("clubSandwich")),
+  params = as.list(setNames(as.numeric(ct$beta), nms)),
+  bse = as.list(setNames(as.numeric(ct$SE), nms)),
+  df_satt = as.list(setNames(as.numeric(ct$df_Satt), nms)),
+  pvalues = as.list(setNames(as.numeric(ct$p_Satt), nms)),
+  ci_lower = as.list(setNames(as.numeric(ct$beta - tcrit * ct$SE), nms)),
+  ci_upper = as.list(setNames(as.numeric(ct$beta + tcrit * ct$SE), nms))
+)
+"""
+    return _run_inline_r_json(r_code, df, rscript_path=rscript_path)
+
+
+def ref_cran_mice_pool(
+    df: Any,
+    *,
+    outcome_col: str,
+    predictor_cols: Sequence[str],
+    m: int = 5,
+    maxit: int = 5,
+    seed: int = 42,
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Canonical CRAN `mice::mice` + `mice::pool` multiple imputation with Barnard-Rubin df."""
+    cols = [outcome_col, *list(predictor_cols)]
+    rhs = " + ".join(predictor_cols)
+    r_code = f"""
+suppressPackageStartupMessages(library(mice))
+sub_df <- df[, c({", ".join(repr(c) for c in cols)}), drop = FALSE]
+imp <- mice(sub_df, m = {int(m)}, maxit = {int(maxit)}, seed = {int(seed)}, printFlag = FALSE)
+fit <- with(imp, lm({outcome_col} ~ {rhs}))
+pl <- summary(pool(fit), conf.int = TRUE)
+nms <- as.character(pl$term)
+tcrit <- qt(0.975, df = pmax(as.numeric(pl$df), 1.0))
+est_v <- as.numeric(pl$estimate)
+se_v <- as.numeric(pl$std.error)
+res <- list(
+  engine = "CRAN:mice::mice+pool",
+  version = as.character(packageVersion("mice")),
+  m_imputations = {int(m)},
+  params = as.list(setNames(est_v, nms)),
+  bse = as.list(setNames(se_v, nms)),
+  df = as.list(setNames(as.numeric(pl$df), nms)),
+  pvalues = as.list(setNames(as.numeric(pl$p.value), nms)),
+  ci_lower = as.list(setNames(est_v - tcrit * se_v, nms)),
+  ci_upper = as.list(setNames(est_v + tcrit * se_v, nms))
+)
+"""
+    return _run_inline_r_json(r_code, df, rscript_path=rscript_path)
+
+
+def ref_cran_lavaan_sam_croon(
+    df: Any,
+    *,
+    x_items: Sequence[str],
+    y_items: Sequence[str],
+    ordered: bool = False,
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Canonical CRAN `lavaan::sam(..., sam.method='local')` Local-SAM / Croon bias-corrected two-step estimator."""
+    x_rhs = " + ".join(x_items)
+    y_rhs = " + ".join(y_items)
+    ord_vec = ", ".join(repr(c) for c in [*list(x_items), *list(y_items)])
+    ord_arg = f", ordered = c({ord_vec})" if ordered else ""
+    r_code = f"""
+suppressPackageStartupMessages(library(lavaan))
+model_syn <- "
+  eta_x =~ {x_rhs}
+  eta_y =~ {y_rhs}
+  eta_y ~ eta_x
+"
+fit <- sam(model_syn, data = df, sam.method = "local"{ord_arg})
+pe <- parameterEstimates(fit, ci = TRUE)
+row_b <- pe[pe$lhs == "eta_y" & pe$op == "~" & pe$rhs == "eta_x", , drop = FALSE]
+res <- list(
+  engine = "CRAN:lavaan::sam(local)",
+  version = as.character(packageVersion("lavaan")),
+  slope_estimate = as.numeric(row_b$est[1]),
+  slope_se = as.numeric(row_b$se[1]),
+  ci_lower = as.numeric(row_b$ci.lower[1]),
+  ci_upper = as.numeric(row_b$ci.upper[1]),
+  pvalue = as.numeric(row_b$pvalue[1])
+)
+"""
+    return _run_inline_r_json(r_code, df, rscript_path=rscript_path)
+
+
+def ref_cran_survival_cox(
+    df: Any,
+    *,
+    time_col: str,
+    status_col: str,
+    predictor_cols: Sequence[str],
+    cluster_col: str | None = None,
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Canonical CRAN `survival::coxph` proportional-hazards estimator with robust Lin-Wei SEs."""
+    rhs = " + ".join(predictor_cols) if predictor_cols else "1"
+    cl_arg = f", cluster = {cluster_col}" if cluster_col else ", robust = TRUE"
+    r_code = f"""
+suppressPackageStartupMessages(library(survival))
+fit <- coxph(Surv({time_col}, {status_col}) ~ {rhs}, data = df{cl_arg})
+s <- summary(fit)
+cf <- s$coefficients
+ci <- confint(fit)
+nms <- rownames(cf)
+se_col <- if ("robust se" %in% colnames(cf)) "robust se" else "se(coef)"
+res <- list(
+  engine = "CRAN:survival::coxph",
+  version = as.character(packageVersion("survival")),
+  n = as.integer(fit$n),
+  nevent = as.integer(fit$nevent),
+  log_hr = as.list(setNames(as.numeric(cf[, "coef"]), nms)),
+  bse = as.list(setNames(as.numeric(cf[, se_col]), nms)),
+  ci_lower = as.list(setNames(as.numeric(ci[, 1]), nms)),
+  ci_upper = as.list(setNames(as.numeric(ci[, 2]), nms))
+)
+"""
+    return _run_inline_r_json(r_code, df, rscript_path=rscript_path)

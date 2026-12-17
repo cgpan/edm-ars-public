@@ -449,6 +449,17 @@ def discover_empirical_gaps(
     venue_prof: VenueProfile | None = None
     if target_venue:
         venue_prof = load_venue(target_venue, root / "data_registry" / "venues")
+        from src.research.live_scan import validate_venue_dataset_compatibility
+
+        ds_ok, ds_reason = validate_venue_dataset_compatibility(
+            venue_prof.name,
+            schema_card["dataset_name"],
+            root,
+        )
+        if not ds_ok:
+            raise ValueError(
+                f"Incompatible venue-dataset pairing for `{venue_prof.name}` and `{schema_card['dataset_name']}`: {ds_reason}"
+            )
 
     kg_summary = ""
     kg_p = Path(findings_memory_path) if findings_memory_path else (root / "findings_memory" / "memory.yaml")

@@ -1,0 +1,38 @@
+name: Project_STAR
+full_name: Tennessee Student/Teacher Achievement Ratio (Project STAR) Randomized Class-Size Trial (mlmRev Release)
+source: Tennessee State Department of Education / HEROS / CRAN mlmRev 1.0-9
+access: public_use
+access_tier: public_use
+allowed_domains: [education, behavioral_statistics, causal_inference, general_methodology]
+data_structure: multi-site randomized block trial of students nested within classrooms and schools across grades K-3
+levels: {student_wave: 26796, school: 80}
+temporal_order: [school_grade_entry_randomization, classroom_exposure, end_of_grade_achievement]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+experimental_design:
+  type: multisite_randomized_block_trial
+  randomization_block_variables: [sch, gr]
+  cluster_variable: sch
+  classroom_variable: tch
+  treatment_variable: cltype
+  treatment_arms: [small, reg, reg+A]
+missingness:
+  mechanism_assumption: MAR-within-school-grade-block
+  sentinel_codes_or_labels: []
+  note: document exact participant flow from raw student-grade rows to single-grade or complete-outcome analytic sample.
+variables:
+  outcomes:
+  - {name: math, label: Stanford Achievement Test mathematics scale score, type: continuous, wave: end_of_grade_achievement, pct_missing: 8.8}
+  - {name: read, label: Stanford Achievement Test reading scale score, type: continuous, wave: end_of_grade_achievement, pct_missing: 9.5}
+  predictors:
+    design:
+    - {name: cltype, label: randomized class-size type (small vs regular / regular+aide), type: categorical, wave: school_grade_entry_randomization, pct_missing: 0.0}
+    - {name: sch, label: school site identifier, type: cluster_id, wave: school_grade_entry_randomization, pct_missing: 0.0}
+    - {name: gr, label: grade level (K, 1, 2, 3), type: categorical, wave: school_grade_entry_randomization, pct_missing: 0.0}
+    covariates:
+    - {name: lunch, label: free or reduced-price lunch eligibility, type: binary, wave: school_grade_entry_randomization, pct_missing: 3.1}
+    - {name: sex, label: student sex, type: binary, wave: school_grade_entry_randomization, pct_missing: 0.1, protected_attribute: true}
+    - {name: eth, label: student race/ethnicity category, type: categorical, wave: school_grade_entry_randomization, pct_missing: 0.3, protected_attribute: true}
+common_pitfalls:
+- {id: omitting_school_by_grade_blocks, description: pooling grades K-3 without conditioning on school-by-grade randomization blocks violates the experimental randomization design (Krueger 1999), check: restrict to a single grade with school fixed effects or include school-by-grade block indicators and cluster SEs at the school level, severity: critical}
+- {id: unexplained_sample_attrition, description: dropping student-grade rows without explaining grade restriction and missing-outcome filtering, check: report exact stage-by-stage sample flow from raw records to analytic sample, severity: major}

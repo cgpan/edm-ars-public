@@ -1,0 +1,37 @@
+name: ESS_Round_6_2012
+full_name: European Social Survey Round 6 Multilevel Release (Edition 2.4, 2012)
+source: European Social Survey ERIC (ESS6MDWe02.4)
+access: public_use
+access_tier: public_use
+allowed_domains: [sociology, political_science, survey_methodology, social_stratification, cross_cultural_psychology, general_methodology]
+disallowed_venues: [STATISTICS_IN_MEDICINE, BIOMETRICAL_JOURNAL, AJE_EPIDEMIOLOGY]
+data_structure: cross-national stratified multi-stage probability survey across 29 European countries
+levels: {respondent: 54673, country: 29}
+temporal_order: [demographics, attitudes_and_wellbeing]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+survey_design:
+  cluster: cntry
+  weights:
+    available: true
+    design_weight: dweight
+    post_stratification_weight: pspwght
+    population_size_weight: pweight
+    note: pooled cross-national population estimates require combining design/post-stratification weights with pweight; clustering on 29 countries requires small-sample CR2 / jackknife df adjustments.
+missingness:
+  mechanism_assumption: MAR-within-country
+  sentinel_codes_or_labels: [77, 88, 99, 66, 7, 8, 9]
+  note: recode ESS refusal/dont-know/no-answer sentinel codes before estimation.
+variables:
+  outcomes:
+  - {name: stflife, label: satisfaction with life as a whole (0-10), type: continuous, wave: attitudes_and_wellbeing, pct_missing: 0.6}
+  - {name: trstprl, label: trust in country parliament (0-10; social/political science venues only), type: continuous, wave: attitudes_and_wellbeing, pct_missing: 1.9}
+  predictors:
+    covariates:
+    - {name: agea, label: respondent age in years, type: continuous, wave: demographics, pct_missing: 0.3}
+    - {name: eduyrs, label: years of full-time education completed, type: continuous, wave: demographics, pct_missing: 1.1}
+    - {name: gndr, label: respondent gender, type: binary, wave: demographics, pct_missing: 0.1, protected_attribute: true}
+    - {name: hinctnta, label: household total net income decile, type: ordinal_scale, wave: demographics, pct_missing: 18.4}
+common_pitfalls:
+- {id: off_domain_biostatistics_venue_pairing, description: using ESS political-attitude regressions (e.g. trstprl on age) as empirical applications in medical/biostatistics journals like Statistics in Medicine, check: restrict ESS_Round_6_2012 to survey-methodology or social-science venues and use clinical/NHANES/survival datasets for biostatistics venues, severity: critical}
+- {id: bivariate_toy_specification, description: fitting a 1-covariate bivariate regression without socio-economic controls or small-G cluster df corrections across 29 countries, check: include substantive covariates (education, gender, income/country context) and CR2/jackknife variance adjustments for G=29, severity: major}

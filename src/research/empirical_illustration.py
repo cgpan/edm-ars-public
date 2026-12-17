@@ -19,17 +19,16 @@ import ast
 import csv
 import json
 import math
-import os
 import re
-import subprocess
-import sys
 import textwrap
 import time
-from dataclasses import dataclass, field
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Mapping, Sequence
+from typing import Any
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -276,7 +275,7 @@ def resolve_local_dataset_file(
     if reg_yaml.is_file():
         try:
             reg_meta = yaml.safe_load(reg_yaml.read_text(encoding="utf-8")) or reg_meta
-        except Exception:  # noqa: BLE001
+        except (OSError, yaml.YAMLError):
             pass
 
     raw_file_hint = str(reg_meta.get("raw_file") or reg_meta.get("filename") or "").strip()
@@ -374,7 +373,7 @@ def inspect_dataset_profile(
             )
     elif suffix == ".parquet":
         df_head = pd.read_parquet(data_file)
-        raw_n = int(len(df_head))
+        raw_n = len(df_head)
         all_col_names = [str(c) for c in df_head.columns]
         n_total_cols = len(all_col_names)
         preview_cols, clusters, weights = _select_substantive_preview_columns(
@@ -434,9 +433,8 @@ def validate_generated_empirical_ast(code: str) -> list[str]:
             for alias in node.names:
                 if alias.name.split(".")[0] in _FORBIDDEN_IMPORTS:
                     errors.append(f"Forbidden import in empirical code: {alias.name!r}")
-        elif isinstance(node, ast.ImportFrom):
-            if (node.module or "").split(".")[0] in _FORBIDDEN_IMPORTS:
-                errors.append(f"Forbidden import-from in empirical code: {node.module!r}")
+        elif isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] in _FORBIDDEN_IMPORTS:
+            errors.append(f"Forbidden import-from in empirical code: {node.module!r}")
 
     if "verify_frozen" not in code:
         errors.append("Generated empirical script must verify frozen protocol SHA-256 via verify_frozen().")
@@ -445,6 +443,83 @@ def validate_generated_empirical_ast(code: str) -> list[str]:
             "Generated empirical script must define entrypoint run_empirical(frozen_protocol_path, data_path, output_json_path)."
         )
     return errors
+
+
+def load_dataset_contract_rules(dataset_id: str, repo_root: Path) -> dict[str, Any]:
+    """Load Tier-1 dataset contract metadata (`data_registry/datasets/<id>.yaml`) if registered."""
+    reg_dir = Path(repo_root) / "data_registry" / "datasets"
+    for cand in (reg_dir / f"{dataset_id}.yaml", reg_dir / f"{dataset_id.lower()}.yaml"):
+        if cand.is_file():
+            try:
+                data = yaml.safe_load(cand.read_text(encoding="utf-8")) or {}
+            except (OSError, yaml.YAMLError):
+                continue
+            if isinstance(data, dict):
+                return data
+    return {}
+
+
+def format_dataset_contract_prompt_block(dataset_id: str, repo_root: Path) -> str:
+    """Format mandatory Tier-1 dataset psychometric, survey, and experimental design rules for codegen/writing."""
+    cfg = load_dataset_contract_rules(dataset_id, repo_root)
+    if not cfg:
+        return ""
+    lines = [
+        f"## MANDATORY TIER-1 DATASET CONTRACT FOR `{cfg.get('name', dataset_id)}`",
+        f"- **Full Name:** {cfg.get('full_name', dataset_id)}",
+        f"- **Access Tier:** `{cfg.get('access_tier', cfg.get('access', 'public_use'))}` (NEVER describe public-use data as restricted-use!)",
+    ]
+    pv = cfg.get("plausible_values")
+    if isinstance(pv, Mapping) and pv.get("pre_averaging_forbidden"):
+        lines.append(
+            "- **CRITICAL PLAUSIBLE-VALUES RULE:** NEVER pre-average plausible values (`BSMMAT01..05`) before fitting! "
+            "Fit the model separately to each plausible-value draw m=1..M and combine via Rubin (1987) pooling rules."
+        )
+    ps = cfg.get("psychometric_scales")
+    if isinstance(ps, Mapping) and ps.get("mixed_valence_raw_mean_forbidden"):
+        lines.append(
+            f"- **CRITICAL PSYCHOMETRIC VALENCE RULE:** {ps.get('note', 'Do NOT average opposite-valence items raw.')} "
+            f"Valid negative-affect items: {ps.get('negative_affect_distress_items', [])}."
+        )
+    ed = cfg.get("experimental_design")
+    if isinstance(ed, Mapping):
+        lines.append(
+            f"- **EXPERIMENTAL DESIGN CONTRACT (`{ed.get('type')}`):** Condition on randomization blocks "
+            f"`{ed.get('randomization_block_variables', [])}` and document exact participant flow."
+        )
+    sd = cfg.get("survey_design")
+    if isinstance(sd, Mapping):
+        lines.append(
+            f"- **SURVEY DESIGN CONTRACT:** cluster=`{sd.get('cluster')}`, stratum=`{sd.get('stratum')}`, "
+            f"weights=`{sd.get('weights')}`."
+        )
+    for pf in cfg.get("common_pitfalls") or []:
+        if isinstance(pf, Mapping):
+            lines.append(f"- **Pitfall Guard (`{pf.get('id')}` [{pf.get('severity')}]):** {pf.get('check')}")
+    return "\n".join(lines)
+
+
+def validate_empirical_code_against_dataset_contract(code: str, dataset_id: str, repo_root: Path) -> list[str]:
+    """Deterministic pre-execution check blocking dataset-specific psychometric/experimental felonies."""
+    cfg = load_dataset_contract_rules(dataset_id, repo_root)
+    if not cfg:
+        return []
+    errs: list[str] = []
+    pv = cfg.get("plausible_values")
+    if (
+        isinstance(pv, Mapping)
+        and pv.get("pre_averaging_forbidden")
+        and re.search(r"BSMMAT01.*BSMMAT05.*\.mean\s*\(\s*axis\s*=\s*1", code, re.DOTALL)
+    ):
+        errs.append("Forbidden pre-averaging of TIMSS plausible values (`BSMMAT01..05.mean(axis=1)`) detected.")
+    ps = cfg.get("psychometric_scales")
+    if (
+        isinstance(ps, Mapping)
+        and ps.get("mixed_valence_raw_mean_forbidden")
+        and re.search(r"Q1.*Q18.*\.mean\s*\(\s*axis\s*=\s*1|mean_Q1_to_Q18", code, re.DOTALL)
+    ):
+        errs.append("Forbidden unreversed raw row-mean across mixed-valence `Q1..Q18` EMA items detected.")
+    return errs
 
 
 def _load_clean_dataframe_for_fallback(profile: DatasetIllustrationProfile, max_rows: int = 60000) -> pd.DataFrame:
@@ -495,7 +570,6 @@ def run_deterministic_empirical_comparison(
     if not verify_frozen(protocol, protocol_sha256):
         raise RuntimeError("Frozen protocol SHA-256 verification failed in empirical illustration.")
 
-    t_start = time.time()
     df_raw = _load_clean_dataframe_for_fallback(profile)
     raw_n = int(profile.raw_n if profile.raw_n > 0 else len(df_raw))
 
@@ -542,7 +616,7 @@ def run_deterministic_empirical_comparison(
             if 2 <= len(vc) <= 5 and len(s_str) >= max(40, int(0.25 * len(df_raw))):
                 pos_val = next((k for k in vc.index if "small" in k.lower() or "treat" in k.lower()), vc.index[0])
                 enc = df_raw[col].where(df_raw[col].notna()).map(
-                    lambda v: np.nan if pd.isna(v) else (1.0 if str(v).strip() == pos_val else 0.0)
+                    lambda v, _pv=pos_val: np.nan if pd.isna(v) else (1.0 if str(v).strip() == _pv else 0.0)
                 )
                 work[str(col)] = pd.to_numeric(enc, errors="coerce")
                 num_cols.append(str(col))
@@ -664,7 +738,6 @@ def run_deterministic_empirical_comparison(
     # Outcome on SD-scaled metric without forcing unweighted mean to 0 when `_mu` mean arms are evaluated
     has_mean_arms = any(m.lower().endswith(("_mu", "_mean")) for m in active_arms)
     is_conformal_arms = any(any(k in m.lower() for k in ("scp", "mcp", "hcp", "conformal")) for m in active_arms)
-    y_scale_mean = (y_vec / max(y_sd, 1e-8)) if y_sd > 1e-8 else y_vec.copy()
     # Observe full baseline covariates/group on rows with valid focal + covariates to model real outcome nonresponse R_obs
     obs_base_mask = analysis_df["focal"].notna()
     if "_cluster" in analysis_df.columns and int(analysis_df["_cluster"].notna().sum()) >= 30:
@@ -981,7 +1054,7 @@ def run_deterministic_empirical_comparison(
         "dataset_id": profile.dataset_id,
         "dataset_full_name": profile.full_name,
         "raw_n": raw_n,
-        "analytic_n": int(len(df_cc)),
+        "analytic_n": len(df_cc),
         "n_clusters": n_clusters,
         "cluster_column": cluster_col or "none",
         "cluster_spec": cluster_spec,
@@ -1148,8 +1221,8 @@ def build_empirical_displays(
         if is_conf_scale
         else ("Standardized Point Estimate (95% CI)" if is_std_scale else "Point Estimate (95% CI)")
     )
-    raw_full_ds = str(empirical_result.get("dataset_full_name") or "").split(" - ")[0].split(" (")[0].strip()
-    ds_disp = raw_full_ds[:38] if raw_full_ds else _humanize_arm_label(str(empirical_result.get("dataset_id") or "Real Data"))
+    raw_full_ds = str(empirical_result.get("dataset_full_name") or "").replace("_", " ").split(" - ")[0].split(" (")[0].strip()
+    ds_disp = raw_full_ds[:42] if raw_full_ds else _humanize_arm_label(str(empirical_result.get("dataset_id") or "Real Data"))
     ax1.set_title(f"A. Real-Data Estimates ({ds_disp})", fontweight="bold")
 
     bars = ax2.barh(
@@ -1165,11 +1238,12 @@ def build_empirical_displays(
     ax2.xaxis.set_major_locator(MaxNLocator(nbins=5))
     ax2.set_xlabel("Estimated Standard Error")
     ax2.set_title("B. Uncertainty / SE Sensitivity Across Estimators", fontweight="bold")
+    se_fmt = ".4f" if (ses and max(ses) < 0.01) else ".3f"
     for bar, se_v in zip(bars, ses):
         ax2.text(
             bar.get_width() * 1.02,
             bar.get_y() + bar.get_height() / 2.0,
-            f"{se_v:.3f}",
+            f"{se_v:{se_fmt}}",
             va="center",
             fontsize=8.0,
         )
@@ -1256,10 +1330,13 @@ def run_empirical_illustration(
             "`max_arm_divergence` (float), `max_se_ratio` (float), `runtime_sec` (float).\n"
             "6. Return ONLY raw valid Python source code."
         )
+        contract_block = format_dataset_contract_prompt_block(dataset_id, root)
         usr_emp_base = (
             f"FROZEN PROTOCOL (SHA-256={protocol_sha256}):\n{json.dumps(protocol.to_dict(), indent=2)}\n\n"
             f"SCHEMA-ONLY DATASET PROFILE (ZERO RAW ROWS):\n{json.dumps(profile.to_prompt_dict(), indent=2)}\n"
         )
+        if contract_block:
+            usr_emp_base += f"\n{contract_block}\n"
         if sim_code_ref:
             usr_emp_base += f"\nVERIFIED SIMULATION ESTIMATORS (`generated_sim.py` — match estimator math directly!):\n{sim_code_ref}\n"
 
@@ -1282,6 +1359,7 @@ def run_empirical_illustration(
                         txt = re.sub(r"\s*```.*$", "", txt, flags=re.DOTALL)
                 code_txt = txt.strip() + "\n"
                 ast_errs = validate_generated_empirical_ast(code_txt)
+                ast_errs.extend(validate_empirical_code_against_dataset_contract(code_txt, dataset_id, root))
                 if ast_errs:
                     emp_last_err = "AST validation failed:\n- " + "\n- ".join(ast_errs)
                     print(f"[empirical_codegen] attempt {emp_attempt}: {emp_last_err}", flush=True)
@@ -1365,6 +1443,11 @@ def run_empirical_illustration(
             encoding="utf-8",
         )
 
+    cfg_contract = load_dataset_contract_rules(dataset_id, root)
+    if cfg_contract.get("full_name") and (
+        not emp_result.get("dataset_full_name") or "_" in str(emp_result.get("dataset_full_name"))
+    ):
+        emp_result["dataset_full_name"] = str(cfg_contract["full_name"])
     prereg_flag = bool(protocol.extra.get("preregister", False))
     emp_result["preregister"] = prereg_flag
     t2_path, f2_path = build_empirical_displays(emp_result, protocol_sha256, cdir, preregister=prereg_flag)
