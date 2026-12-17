@@ -1,0 +1,34 @@
+# Venue profile: Sociological Methods & Research (SAGE)
+name: SMR_SOCIOLOGY
+full_name: "Sociological Methods & Research"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: SMR_SOCIOLOGY
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant
+  version: "current"
+  note: Quantitative social-science standards requiring clear estimand definition, institutional/contextual grounding, complex-survey or multilevel variance accounting, and replication transparency.
+structure:
+  - {section: Introduction, words: 1400}
+  - {section: Theoretical and Institutional Context, words: 1300}
+  - {section: Data, Measures, and Identification Strategy, words: 2200}
+  - {section: Empirical Findings, words: 2200}
+  - {section: Robustness Checks and Heterogeneity, words: 1100}
+  - {section: Discussion and Conclusion, words: 1200}
+length:
+  body_words_target: 9400
+  body_words_min: 7000
+  body_words_max: 12500
+  abstract_words_max: 200
+  source: "SAGE Sociological Methods & Research submission guidelines (abstract <= 200 words; standard research articles 8,000-11,000 words)"
+guidelines:
+  url: "https://journals.sagepub.com/author-instructions/SMR"
+  retrieved_at: "2026-12-17"
+  verified: true
+  reference_style: "ASA / APA 7"
+  review: "double-anonymized"
+  notes: >-
+    Flagship quantitative sociology and applied social-science methodology journal
+    bridging rigorous causal/multilevel/survey estimation with substantive social
+    stratification, institutional, and longitudinal panel questions.

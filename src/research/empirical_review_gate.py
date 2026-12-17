@@ -1,0 +1,224 @@
+"""Calibrated 7-Dimension Empirical Research Peer-Review Gate (`src/research/empirical_review_gate.py` — V9 M3).
+
+Evaluates empirical manuscripts and run directories across 7 domain-general quantitative dimensions
+(`pass_threshold = 6.2`, `dimension_floor = 4.5`) with deterministic ceiling caps for:
+  - Tampered cryptographic design locks (`frozen_empirical_design.json` / `research_spec.json`)
+  - Observational causal overclaiming on predictive/correlational tasks
+  - Unresolved `[MISSING:...]` macros or broken `macro_lineage.json` bindings
+  - Zero penalty when standard non-preregistered social-science framing (`preregister=False`) is used.
+"""
+from __future__ import annotations
+
+import json
+import re
+import statistics
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from qmars.empirical_design import verify_frozen_empirical_design
+from qmars.kernel.contracts import utc_now_iso
+from qmars.provenance_dag import verify_pipeline_bundle
+from src.pdf_falsifier_repair import extract_pdf_pages_text
+from src.research.llm_router import Phase2LLMRouter
+
+SCHEMA_VERSION = "v9-empirical-review-gate/1"
+
+EMPIRICAL_DIMENSIONS: tuple[str, ...] = (
+    "identification_and_estimand_clarity",
+    "design_fidelity_and_exploratory_transparency",
+    "measurement_and_missingness_rigor",
+    "diagnostic_and_sensitivity_honesty",
+    "substantive_domain_contribution",
+    "display_and_reporting_quality",
+    "reproducibility_and_lineage",
+)
+
+DEFAULT_PASS_THRESHOLD = 6.2
+DEFAULT_DIMENSION_FLOOR = 4.5
+DEFAULT_ANCHOR_MANIFEST = (
+    Path(__file__).resolve().parents[2]
+    / "data_registry"
+    / "calibration"
+    / "anchors_empirical_v9.yaml"
+)
+
+_PRED_CAUSAL_OVERCLAIM_RE = re.compile(
+    r"\b(?:proves?\s+a?\s*causal\s+effect|definitively\s+causes?|establishes\s+causal\s+impact)\b",
+    re.IGNORECASE,
+)
+
+
+@dataclass(frozen=True)
+class EmpiricalReviewResult:
+    passed: bool
+    overall_median: float
+    pass_threshold: float
+    dimension_floor: float
+    dimension_medians: dict[str, float]
+    failed_dimensions: tuple[str, ...]
+    deterministic_caps: dict[str, float]
+    deterministic_flags: tuple[str, ...]
+    individual_reviews: tuple[dict[str, Any], ...]
+    reviewer_stage: str
+    reviewer_model: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "timestamp": utc_now_iso(),
+            "passed": self.passed,
+            "overall_median": round(self.overall_median, 3),
+            "pass_threshold": self.pass_threshold,
+            "dimension_floor": self.dimension_floor,
+            "dimension_medians": {k: round(v, 3) for k, v in self.dimension_medians.items()},
+            "failed_dimensions": list(self.failed_dimensions),
+            "deterministic_caps": {k: round(v, 2) for k, v in self.deterministic_caps.items()},
+            "deterministic_flags": list(self.deterministic_flags),
+            "n_reviews": len(self.individual_reviews),
+            "reviewer_stage": self.reviewer_stage,
+            "reviewer_model": self.reviewer_model,
+            "individual_reviews": list(self.individual_reviews),
+        }
+
+    def save(self, path: str | Path) -> Path:
+        p = Path(path)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(json.dumps(self.to_dict(), indent=2) + "\n", encoding="utf-8")
+        return p
+
+
+def load_empirical_anchor_manifest(path: str | Path | None = None) -> dict[str, Any]:
+    p = Path(path) if path is not None else DEFAULT_ANCHOR_MANIFEST
+    return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+
+
+def compute_empirical_deterministic_caps(run_dir: str | Path) -> tuple[dict[str, float], list[str]]:
+    """Compute fail-closed dimension ceilings from deterministic empirical artifact checks."""
+    rdir = Path(run_dir)
+    caps: dict[str, float] = {d: 10.0 for d in EMPIRICAL_DIMENSIONS}
+    flags: list[str] = []
+
+    spec_obj: dict[str, Any] = {}
+    if (rdir / "research_spec.json").is_file():
+        spec_obj = json.loads((rdir / "research_spec.json").read_text(encoding="utf-8"))
+
+    # 1. Design lock integrity
+    if (rdir / "frozen_empirical_design.json").is_file():
+        _, _, ok_lock = verify_frozen_empirical_design(rdir / "frozen_empirical_design.json")
+        if not ok_lock:
+            caps["design_fidelity_and_exploratory_transparency"] = min(
+                caps["design_fidelity_and_exploratory_transparency"], 3.0
+            )
+            caps["reproducibility_and_lineage"] = min(caps["reproducibility_and_lineage"], 3.0)
+            flags.append("TAMPERED_FROZEN_EMPIRICAL_DESIGN")
+
+    # 2. Manuscript text checks (causal overclaim in prediction/psychometrics + unresolved macros)
+    manuscript_txt = ""
+    if (rdir / "paper.tex").is_file():
+        manuscript_txt = (rdir / "paper.tex").read_text(encoding="utf-8", errors="replace")
+    elif (rdir / "paper.pdf").is_file():
+        manuscript_txt = "\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))
+
+    if "[MISSING:" in manuscript_txt:
+        caps["display_and_reporting_quality"] = min(caps["display_and_reporting_quality"], 3.5)
+        caps["reproducibility_and_lineage"] = min(caps["reproducibility_and_lineage"], 3.5)
+        flags.append("UNRESOLVED_VAL_MACRO_IN_MANUSCRIPT")
+
+    task_type = str(spec_obj.get("task_type") or "").lower()
+    if task_type in ("prediction", "psychometrics") and _PRED_CAUSAL_OVERCLAIM_RE.search(manuscript_txt):
+        caps["identification_and_estimand_clarity"] = min(caps["identification_and_estimand_clarity"], 3.8)
+        flags.append("CAUSAL_OVERCLAIM_IN_NON_CAUSAL_DESIGN")
+
+    # 3. Provenance & macro lineage check if provenance bundle exists
+    if (rdir / "provenance_manifest.json").is_file():
+        vrep = verify_pipeline_bundle(rdir)
+        if not vrep["verified"]:
+            caps["reproducibility_and_lineage"] = min(caps["reproducibility_and_lineage"], 3.5)
+            flags.append("PROVENANCE_BUNDLE_VERIFICATION_FAILED")
+
+    return caps, flags
+
+
+def _parse_review_scores(raw_text: str) -> dict[str, float]:
+    cleaned = raw_text.strip()
+    fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.DOTALL)
+    if fence:
+        cleaned = fence.group(1).strip()
+    obj = json.loads(cleaned)
+    scores_src = obj.get("scores") if isinstance(obj, Mapping) and isinstance(obj.get("scores"), Mapping) else obj
+    out: dict[str, float] = {}
+    for dim in EMPIRICAL_DIMENSIONS:
+        val = float((scores_src or {}).get(dim, 7.0))
+        out[dim] = max(1.0, min(10.0, val))
+    return out
+
+
+def score_empirical_study(
+    run_dir: str | Path,
+    *,
+    router: Phase2LLMRouter,
+    n_reviews: int = 3,
+    pass_threshold: float = DEFAULT_PASS_THRESHOLD,
+    dimension_floor: float = DEFAULT_DIMENSION_FLOOR,
+) -> EmpiricalReviewResult:
+    """Run median-of-`n_reviews` calibrated 7-D empirical peer review + deterministic caps."""
+    rdir = Path(run_dir)
+    manifest = load_empirical_anchor_manifest()
+    caps, flags = compute_empirical_deterministic_caps(rdir)
+
+    spec_txt = (rdir / "research_spec.json").read_text(encoding="utf-8") if (rdir / "research_spec.json").is_file() else "{}"
+    dr_txt = (rdir / "data_report.json").read_text(encoding="utf-8")[:6000] if (rdir / "data_report.json").is_file() else "{}"
+    res_txt = (rdir / "results.json").read_text(encoding="utf-8")[:10000] if (rdir / "results.json").is_file() else "{}"
+    paper_txt = (rdir / "paper.tex").read_text(encoding="utf-8")[:24000] if (rdir / "paper.tex").is_file() else ""
+
+    stage_name = "methods_reviewer"
+    route = router.resolve_route(stage_name)
+    sys_p = (
+        "You are a calibrated quantitative empirical journal reviewer scoring a manuscript across 7 dimensions "
+        "(1.0 to 10.0 scale). Do NOT penalize standard non-preregistered social-science framing; evaluate "
+        "identification clarity, honest primary-vs-exploratory separation, measurement/missingness rigor, "
+        "diagnostic honesty, domain contribution, display quality, and lineage. Return ONLY JSON: "
+        "{\"scores\": {<dim>: <float>, ...}, \"strengths\": [...], \"weaknesses\": [...]}."
+    )
+    usr_p = (
+        f"CALIBRATION ANCHORS:\n{json.dumps(manifest, indent=2)}\n\n"
+        f"RESEARCH SPEC:\n{spec_txt}\n\n"
+        f"DATA REPORT EXCERPT:\n{dr_txt}\n\n"
+        f"RESULTS EXCERPT:\n{res_txt}\n\n"
+        f"MANUSCRIPT EXCERPT:\n{paper_txt}\n"
+    )
+
+    reviews: list[dict[str, Any]] = []
+    for i in range(max(1, n_reviews)):
+        call_res = router.call(stage_name, sys_p, f"[Reviewer #{i + 1}]\n{usr_p}")
+        raw_scores = _parse_review_scores(call_res.text)
+        capped = {d: min(raw_scores[d], caps[d]) for d in EMPIRICAL_DIMENSIONS}
+        reviews.append({"reviewer_index": i + 1, "raw_scores": raw_scores, "capped_scores": capped})
+
+    dim_medians = {
+        d: float(statistics.median(r["capped_scores"][d] for r in reviews))
+        for d in EMPIRICAL_DIMENSIONS
+    }
+    overall_med = float(statistics.median(dim_medians.values()))
+    failed_dims = tuple(d for d, val in dim_medians.items() if val < dimension_floor)
+    passed = bool(overall_med >= pass_threshold and len(failed_dims) == 0)
+
+    result = EmpiricalReviewResult(
+        passed=passed,
+        overall_median=overall_med,
+        pass_threshold=pass_threshold,
+        dimension_floor=dimension_floor,
+        dimension_medians=dim_medians,
+        failed_dimensions=failed_dims,
+        deterministic_caps=caps,
+        deterministic_flags=tuple(flags),
+        individual_reviews=tuple(reviews),
+        reviewer_stage=stage_name,
+        reviewer_model=route.model,
+    )
+    result.save(rdir / "v9_empirical_review_gate.json")
+    return result

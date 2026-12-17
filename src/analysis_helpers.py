@@ -7428,3 +7428,11 @@ def weighted_prediction_metrics(
         "spec declares otherwise"
     )
     return out
+
+
+# V9 M3: Certified empirical causal designs (Staggered DiD, RD, IV/2SLS)
+from src.empirical_causal_designs import (  # noqa: E402, F401
+    iv_2sls_battery,
+    rd_local_linear_battery,
+    staggered_did_att_gt,
+)

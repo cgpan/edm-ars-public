@@ -1,0 +1,36 @@
+name: academic_probation_rd
+full_name: GPA Cutoff Academic Probation Regression Discontinuity Benchmark (Lindo-Sanders-Oreopoulos Schema)
+source: public benchmark administrative cutoff schema
+access: public-benchmark
+data_structure: cross-sectional student cohort with continuous running variable and sharp/fuzzy threshold
+levels: {student: 8000, campus: 40}
+temporal_order: [first_year_gpa_determination, probation_status, next_term_outcome]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+missingness:
+  mechanism_assumption: MAR-within-campus
+  sentinel_codes_or_labels: []
+  note: attrition into follow-up GPA must be checked symmetrically at the cutoff alongside density continuity.
+variables:
+  outcomes:
+  - {name: next_term_gpa, label: subsequent-term grade point average, type: continuous, wave: next_term_outcome, pct_missing: 4.0, range: [0.0, 4.0]}
+  - {name: left_university, label: immediate attrition indicator after first year, type: binary, wave: next_term_outcome, pct_missing: 0.0, range: [0.0, 1.0]}
+  predictors:
+    design:
+    - {name: dist_from_cutoff, label: first-year GPA centered at probation threshold (running variable), type: continuous, wave: first_year_gpa_determination, pct_missing: 0.0}
+    - {name: on_probation, label: academic probation assignment indicator, type: binary, wave: probation_status, pct_missing: 0.0}
+    covariates:
+    - {name: hs_percentile, label: pre-college high-school grade percentile, type: continuous, wave: first_year_gpa_determination, pct_missing: 0.0}
+    - {name: credits_attempted_y1, label: first-year attempted credit load, type: continuous, wave: first_year_gpa_determination, pct_missing: 0.0}
+    - {name: female, label: female student indicator, type: binary, wave: first_year_gpa_determination, pct_missing: 0.0, protected_attribute: true}
+design_feasibility:
+  running_variables: [dist_from_cutoff]
+  candidate_instruments: []
+  policy_timing_variables: []
+  itr_ready: false
+canonical_research_questions:
+  causal:
+  - What is the local causal effect at the GPA probation threshold on subsequent persistence and academic performance?
+common_pitfalls:
+- {id: global_polynomial_extrapolation, description: fitting high-order global polynomials across the running variable instead of local linear kernel regression, check: use MSE-optimal local linear estimation with bias-corrected robust CIs and bandwidth sensitivity, severity: critical}
+- {id: missing_density_and_covariate_checks, description: omitting running-variable manipulation density test and baseline covariate continuity placebo tests at the cutoff, check: report local density test and covariate continuity p-values, severity: major}

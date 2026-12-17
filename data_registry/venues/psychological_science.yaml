@@ -1,0 +1,33 @@
+# Venue profile: Psychological Science (APS)
+name: PSYCHOLOGICAL_SCIENCE
+full_name: "Psychological Science"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: PSYCHOLOGICAL_SCIENCE
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant
+  version: "current"
+  note: APS Research Transparency and APA JARS-Quant reporting of effect sizes, exact confidence intervals, sample-size justification, and confirmatory versus exploratory distinction.
+structure:
+  - {section: Introduction, words: 1100}
+  - {section: Method, words: 1600}
+  - {section: Results, words: 1800}
+  - {section: Robustness and Exploratory Analyses, words: 800}
+  - {section: Discussion, words: 1200}
+length:
+  body_words_target: 6500
+  body_words_min: 4500
+  body_words_max: 8500
+  abstract_words_max: 150
+  source: "APS Psychological Science submission guidelines (abstract <= 150 words; concise introduction and discussion)"
+guidelines:
+  url: "https://www.psychologicalscience.org/publications/psychological_science/ps-submissions"
+  retrieved_at: "2026-12-17"
+  verified: true
+  reference_style: "APA 7"
+  review: "masked optional"
+  notes: >-
+    General empirical psychology flagship emphasizing concise theoretical framing,
+    transparent separation of primary and exploratory analyses, exact effect sizes
+    with 95% confidence intervals, and measurement validity.

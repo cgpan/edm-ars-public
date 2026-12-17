@@ -18,6 +18,7 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from dotenv import load_dotenv
 
@@ -30,8 +31,14 @@ if str(REPO_ROOT) not in sys.path:
 
 load_dotenv(REPO_ROOT / ".env")
 
+from qmars.empirical_design import (
+    confirm_empirical_candidates,
+    discover_empirical_gaps,
+    freeze_empirical_design,
+    reconcile_empirical_deviations,
+)
 from qmars.kernel.llm import UnifiedLLMRouter
-from qmars.provenance_dag import verify_pipeline_bundle
+from qmars.provenance_dag import emit_provenance_bundle, verify_pipeline_bundle
 from src.research.auto_gap_discovery import (
     confirm_gap_candidates,
     discover_methodological_gaps,
@@ -80,6 +87,32 @@ def _cmd_discover(
 ) -> int:
     work_dir = Path(args.work_dir)
     rt = _build_router(args, work_dir, router)
+    track = str(getattr(args, "track", "methodology") or "methodology").strip().lower()
+    if track == "empirical":
+        ds_name = getattr(args, "dataset", None)
+        if not ds_name:
+            raise ValueError("`qmars discover --track empirical` requires `--dataset <dataset_id>`.")
+        emp_res = discover_empirical_gaps(
+            researcher_prompt=args.prompt,
+            dataset_name=str(ds_name),
+            work_dir=work_dir,
+            router=rt,
+            transport=transport,
+            max_candidates=args.n_candidates,
+            domain=args.domain,
+            target_venue=args.venue,
+            preregister=bool(getattr(args, "preregister", False)),
+            repo_root=REPO_ROOT,
+        )
+        if getattr(args, "hands_off", False):
+            confirm_empirical_candidates(
+                work_dir=work_dir,
+                selected_ids=[1],
+                note="Auto-confirmed top-ranked empirical candidate via --hands-off mode",
+            )
+        print(json.dumps(emp_res, indent=2))
+        return 0
+
     print(f"[{SYSTEM_NAME} Discover] Prompt: {args.prompt}")
     print(
         f"[{SYSTEM_NAME} Discover] Domain: {args.domain} | Venue: {args.venue or 'auto'} | "
@@ -133,6 +166,15 @@ def _cmd_discover(
 
 def _cmd_confirm(args: argparse.Namespace) -> int:
     work_dir = Path(args.work_dir)
+    st_peek = load_session_state(work_dir)
+    if st_peek.get("track") == "empirical":
+        emp_conf = confirm_empirical_candidates(
+            work_dir=work_dir,
+            selected_ids=args.select,
+            note=args.note,
+        )
+        print(json.dumps(emp_conf, indent=2))
+        return 0
     res = confirm_gap_candidates(
         work_dir=work_dir,
         selected_ids=args.select,
@@ -156,14 +198,60 @@ def _cmd_run(
 ) -> int:
     work_dir = Path(args.work_dir)
     rt = _build_router(args, work_dir, router)
-    if getattr(args, "hands_off", False):
-        st_cur = load_session_state(work_dir)
-        if not (st_cur.get("confirmed_candidate_ids") or []):
-            confirm_gap_candidates(
+    st_cur = load_session_state(work_dir)
+    if st_cur.get("track") == "empirical":
+        from src.research.v7_bridge import HumanSignOffRequiredError
+
+        if getattr(args, "hands_off", False) and not (st_cur.get("confirmed_candidate_ids") or []):
+            confirm_empirical_candidates(
                 work_dir=work_dir,
                 selected_ids=args.select or [1],
-                sign_off_note="Auto-confirmed via qmars run --hands-off mode",
+                note="Auto-confirmed via qmars run --hands-off mode",
             )
+            st_cur = load_session_state(work_dir)
+        confirmed_ids = [int(x) for x in (st_cur.get("confirmed_candidate_ids") or [])]
+        if not confirmed_ids:
+            raise HumanSignOffRequiredError(
+                f"Empirical session at {work_dir} has 0 confirmed candidates. Run `qmars confirm` first."
+            )
+        targets = [int(i) for i in args.select] if args.select else confirmed_ids
+        stages = [s.strip() for s in args.stages.split(",") if s.strip()]
+        eff_prereg = bool(st_cur.get("preregister", False) or getattr(args, "preregister", False))
+        eff_venue = args.venue or st_cur.get("target_venue")
+        out_by_cid: dict[str, Any] = {}
+        for cid in targets:
+            cdir = Path(st_cur["candidate_dirs"][str(cid)])
+            c_summary: dict[str, Any] = {"candidate_dir": str(cdir)}
+            if "freeze" in stages:
+                c_summary["freeze"] = freeze_empirical_design(
+                    candidate_dir=cdir,
+                    router=rt,
+                    target_venue=eff_venue,
+                    preregister=eff_prereg,
+                    repo_root=REPO_ROOT,
+                )
+            if "reconcile" in stages or (cdir / "results.json").is_file():
+                c_summary["deviations"] = reconcile_empirical_deviations(cdir)
+            if "audit" in stages and (cdir / "results.json").is_file():
+                from src.research.empirical_review_gate import score_empirical_study
+
+                emit_provenance_bundle(cdir, track="empirical")
+                gate = score_empirical_study(cdir, router=rt)
+                emit_provenance_bundle(cdir, track="empirical")
+                c_summary["empirical_review_gate"] = gate.to_dict()
+            out_by_cid[str(cid)] = c_summary
+        st_cur["status"] = "empirical_downstream_completed"
+        save_session_state(work_dir, st_cur)
+        rt.budget.save(work_dir / "budget_ledger.json")
+        print(json.dumps({"track": "empirical", "work_dir": str(work_dir), "candidates": out_by_cid}, indent=2))
+        return 0
+
+    if getattr(args, "hands_off", False) and not (st_cur.get("confirmed_candidate_ids") or []):
+        confirm_gap_candidates(
+            work_dir=work_dir,
+            selected_ids=args.select or [1],
+            sign_off_note="Auto-confirmed via qmars run --hands-off mode",
+        )
     stages = [s.strip() for s in args.stages.split(",") if s.strip()]
     prereg_arg = True if getattr(args, "preregister", False) else None
     ademp_arg = True if getattr(args, "ademp", False) else None
@@ -278,8 +366,19 @@ def build_parser() -> argparse.ArgumentParser:
         "discover",
         help="Phase A (methodology default): multi-source scan + local datasets -> ranked pending GapMemos",
     )
-    p_disc.add_argument("--prompt", required=True, help="Free-text methodological research prompt")
+    p_disc.add_argument("--prompt", required=True, help="Free-text research prompt")
     p_disc.add_argument("--work-dir", required=True, help="Output directory for this discovery session")
+    p_disc.add_argument(
+        "--track",
+        default="methodology",
+        choices=["methodology", "empirical"],
+        help="Study track: 'methodology' (default) or 'empirical' (requires --dataset)",
+    )
+    p_disc.add_argument(
+        "--dataset",
+        default=None,
+        help="Dataset registry ID for `--track empirical` (schema-only discovery, zero raw row peeking)",
+    )
     p_disc.add_argument(
         "--venue",
         default=None,

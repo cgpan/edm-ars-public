@@ -1,0 +1,36 @@
+name: staggered_policy_panel
+full_name: Multi-Cohort Staggered Policy Adoption Panel (Callaway-Sant'Anna Event-Study Benchmark)
+source: public benchmark panel (state/district cohort rollout schema)
+access: public-benchmark
+data_structure: unit-by-period longitudinal panel with staggered first-treatment cohort g
+levels: {unit: 1200, cluster: 60}
+temporal_order: [period_1, period_2, period_3, period_4, period_5, period_6]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+missingness:
+  mechanism_assumption: MAR-conditional-on-baseline-covariates
+  sentinel_codes_or_labels: []
+  note: balanced or unbalanced unit-period panel with cohort=0 denoting never-treated units.
+variables:
+  outcomes:
+  - {name: outcome_y, label: period-level outcome index, type: continuous, wave: panel, pct_missing: 0.0, range: [-5.0, 105.0]}
+  predictors:
+    design:
+    - {name: unit_id, label: panel unit identifier, type: identifier, wave: base, pct_missing: 0.0}
+    - {name: cluster_id, label: policy cluster identifier (district/state), type: identifier, wave: base, pct_missing: 0.0}
+    - {name: period, label: calendar period t, type: integer, wave: panel, pct_missing: 0.0}
+    - {name: cohort_g, label: first treatment period g (0 for never-treated units), type: integer, wave: base, pct_missing: 0.0}
+    covariates:
+    - {name: baseline_x1, label: pre-treatment baseline covariate 1, type: continuous, wave: base, pct_missing: 0.0}
+    - {name: baseline_x2, label: pre-treatment binary indicator 2, type: binary, wave: base, pct_missing: 0.0}
+design_feasibility:
+  running_variables: []
+  candidate_instruments: []
+  policy_timing_variables: [cohort_g, period]
+  itr_ready: false
+canonical_research_questions:
+  causal:
+  - What are the group-time and dynamic event-study effects of staggered policy adoption when early and late adopters have heterogeneous treatment trajectories?
+common_pitfalls:
+- {id: forbidden_twfe_comparison, description: using static two-way fixed effects with already-treated units as controls under heterogeneous dynamic effects, check: use group-time ATT(g,t) with never-treated or not-yet-treated clean controls, severity: critical}
+- {id: untested_pretrends, description: claiming parallel trends without reporting event-time leads and joint pre-trend equivalence diagnostics, check: report joint pre-trend Wald p-value and pre-treatment lead estimates, severity: major}

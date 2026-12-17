@@ -54,6 +54,10 @@ SUPPORTED_DOMAINS: tuple[str, ...] = (
     "biostatistics",
     "econometrics",
     "social_science",
+    "epidemiology",
+    "sociology",
+    "economics",
+    "public_policy",
 )
 
 # Verified print/electronic ISSNs for flagship quantitative-methods journals by domain

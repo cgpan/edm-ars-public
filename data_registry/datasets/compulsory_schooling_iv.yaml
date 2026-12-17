@@ -1,0 +1,35 @@
+name: compulsory_schooling_iv
+full_name: Compulsory Schooling Instrumental Variables Benchmark (Angrist-Krueger / Acemoglu-Angrist Schema)
+source: public benchmark instrumental-variables cross-section
+access: public-benchmark
+data_structure: individual cross-section clustered by state-by-birth-cohort
+levels: {individual: 10000, state_cohort: 100}
+temporal_order: [birth_quarter_and_state_law, years_of_schooling, adult_log_earnings]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+missingness:
+  mechanism_assumption: complete-case-census-extract
+  sentinel_codes_or_labels: []
+  note: standard census extract with zero sentinel codes.
+variables:
+  outcomes:
+  - {name: log_weekly_wage, label: log weekly wage in adulthood, type: continuous, wave: adult_log_earnings, pct_missing: 0.0, range: [2.0, 9.0]}
+  predictors:
+    design:
+    - {name: years_schooling, label: completed years of formal schooling (endogenous treatment), type: continuous, wave: years_of_schooling, pct_missing: 0.0}
+    - {name: compulsory_law_z, label: state compulsory-attendance / quarter-of-birth instrument, type: binary, wave: birth_quarter_and_state_law, pct_missing: 0.0}
+    - {name: state_cohort_id, label: state-by-birth-cohort cluster identifier, type: identifier, wave: birth_quarter_and_state_law, pct_missing: 0.0}
+    covariates:
+    - {name: age_at_census, label: age at survey enumeration, type: continuous, wave: birth_quarter_and_state_law, pct_missing: 0.0}
+    - {name: urban_birth, label: metropolitan birth-region indicator, type: binary, wave: birth_quarter_and_state_law, pct_missing: 0.0}
+design_feasibility:
+  running_variables: []
+  candidate_instruments: [compulsory_law_z]
+  policy_timing_variables: []
+  itr_ready: false
+canonical_research_questions:
+  causal:
+  - What is the local average treatment effect (LATE) of an additional year of compulsory schooling on adult log earnings?
+common_pitfalls:
+- {id: weak_instrument_inference, description: relying solely on conventional 2SLS normal-theory confidence intervals without reporting first-stage effective F and weak-IV-robust Anderson-Rubin intervals, check: report first-stage F and Anderson-Rubin 95% confidence set, severity: critical}
+- {id: ate_vs_late_overclaim, description: interpreting the 2SLS estimate as a population ATE rather than a complier LATE under monotonicity and exclusion, check: frame estimand explicitly as complier LATE, severity: major}

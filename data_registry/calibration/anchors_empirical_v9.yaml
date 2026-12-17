@@ -1,0 +1,31 @@
+schema_version: v9-empirical-anchors/1
+pass_threshold: 6.2
+dimension_floor: 4.5
+dimensions:
+  - id: identification_and_estimand_clarity
+    description: Formal target estimand (ATT, ATE, complier LATE, cutoff RD effect, group-time ATT(g,t), predictive AUC/Brier, or psychometric invariance level) and explicit identification assumptions.
+  - id: design_fidelity_and_exploratory_transparency
+    description: Fidelity to the confirmed study design specification, with honest distinction between primary design analyses and post-diagnostic sensitivity or exploratory probes (without penalizing standard non-preregistered social-science framing).
+  - id: measurement_and_missingness_rigor
+    description: Validated construct operationalization, sentinel/missingness protocol, sample attrition accounting, and survey weight or cluster variance handling.
+  - id: diagnostic_and_sensitivity_honesty
+    description: Complete reporting of design-appropriate diagnostics (overlap/balance, pre-trend equivalence, RD density/placebos, first-stage F & Anderson-Rubin CI, E-values, calibration, or invariance fit) including negative or ambiguous findings.
+  - id: substantive_domain_contribution
+    description: Domain-grounded theoretical or policy relevance, accurate citation integration, and practical magnitude interpretation.
+  - id: display_and_reporting_quality
+    description: Reader-facing tables and figures with clear variable labels, uncertainty intervals, and zero raw code tokens or unresolved LaTeX macros.
+  - id: reproducibility_and_lineage
+    description: Intact cryptographic pipeline lineage (design lock, macro_lineage.json, W3C PROV-O manifest) verifying 100% of reported numbers.
+anchors:
+  - id: anchor_high_causal_panel
+    archetype: causal_soo_or_staggered_did
+    expected_band: [7.6, 8.8]
+    notes: Clear target estimand, Doubly Robust + sensitivity battery, honest overlap/pre-trend reporting, and complete macro lineage.
+  - id: anchor_borderline_observational
+    archetype: prediction_or_descriptive
+    expected_band: [6.2, 7.0]
+    notes: Sound train-only preprocessing, calibration, and subgroup CIs with appropriately cautious non-causal interpretation.
+  - id: anchor_reject_causal_overclaim
+    archetype: flawed_observational
+    expected_band: [3.0, 4.4]
+    notes: Claims definitive causal proof from unadjusted or poorly identified observational correlations or hides failed diagnostics.

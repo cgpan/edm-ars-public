@@ -316,7 +316,7 @@ def detect_study_track(run_dir: str | Path) -> StudyTrack:
     rdir = Path(run_dir)
     if (rdir / "frozen_protocol.json").is_file():
         return "methodology"
-    if (rdir / "research_spec.json").is_file():
+    if (rdir / "frozen_empirical_design.json").is_file() or (rdir / "research_spec.json").is_file():
         return "empirical"
     return "methodology"
 
@@ -394,6 +394,22 @@ def _inspect_design_lock(run_dir: Path, track: StudyTrack) -> dict[str, Any]:
             "gap_memo_sha256": proto.gap_memo_sha256,
             "title": proto.title,
             "preregister": bool(proto.extra.get("preregister", False)),
+        }
+    if (run_dir / "frozen_empirical_design.json").is_file():
+        from qmars.empirical_design import verify_frozen_empirical_design
+
+        fep = run_dir / "frozen_empirical_design.json"
+        emp_design, emp_sha, emp_ok = verify_frozen_empirical_design(fep)
+        return {
+            "kind": "frozen_empirical_design",
+            "artifact": "frozen_empirical_design.json",
+            "file_sha256": sha256_file(fep),
+            "canonical_sha256": emp_sha,
+            "frozen_valid": emp_ok,
+            "gap_candidate_sha256": emp_design.gap_candidate_sha256,
+            "title": emp_design.title,
+            "dataset": emp_design.dataset_name,
+            "preregister": emp_design.preregister,
         }
     if (run_dir / "research_spec.json").is_file():
         sp = run_dir / "research_spec.json"
@@ -561,7 +577,9 @@ def _encoding_format_for(rel_path: str) -> str:
 def _role_for_artifact(rel_path: str) -> str:
     exact_roles = {
         "gap_memo.json": "confirmed_gap_memo",
+        "empirical_gap_memo.json": "confirmed_gap_memo",
         "frozen_protocol.json": "design_lock",
+        "frozen_empirical_design.json": "design_lock",
         "research_spec.json": "design_lock",
         "generated_sim.py": "simulation_code",
         "generated_empirical.py": "empirical_illustration_code",
@@ -598,7 +616,9 @@ def collect_pipeline_artifacts(run_dir: Path) -> dict[str, dict[str, Any]]:
     """Collect deterministic SHA-256 checksums for key research artifacts in `run_dir`."""
     candidates: list[str] = [
         "gap_memo.json",
+        "empirical_gap_memo.json",
         "frozen_protocol.json",
+        "frozen_empirical_design.json",
         "research_spec.json",
         "generated_sim.py",
         "generated_empirical.py",
@@ -999,6 +1019,21 @@ def _verify_single_run_dir(
                     )
         except Exception as exc:  # noqa: BLE001
             errors.append(f"frozen_protocol.json cryptographic verification failed: {exc}")
+    elif (rdir / "frozen_empirical_design.json").is_file():
+        from qmars.empirical_design import verify_frozen_empirical_design
+
+        _, live_emp_sha, emp_ok = verify_frozen_empirical_design(rdir / "frozen_empirical_design.json")
+        if not emp_ok:
+            errors.append("frozen_empirical_design.json failed verify_frozen_empirical_design() SHA-256 check")
+        if dlock.get("canonical_sha256") and dlock["canonical_sha256"] != live_emp_sha:
+            errors.append("frozen_empirical_design.json canonical SHA-256 mismatch against sealed design_lock")
+        if (rdir / "research_spec.json").is_file():
+            try:
+                rspec = json.loads((rdir / "research_spec.json").read_text(encoding="utf-8"))
+                if rspec.get("design_lock_sha256") and rspec["design_lock_sha256"] != live_emp_sha:
+                    errors.append("research_spec.json design_lock_sha256 does not match frozen_empirical_design.json")
+            except (OSError, ValueError) as exc:
+                errors.append(f"research_spec.json parse failure: {exc}")
     elif (rdir / "research_spec.json").is_file():
         live_spec_file_sha = sha256_file(rdir / "research_spec.json")
         if dlock.get("file_sha256") and dlock["file_sha256"] != live_spec_file_sha:

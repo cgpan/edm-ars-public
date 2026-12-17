@@ -1,0 +1,34 @@
+# Venue profile: Journal of the American Statistical Association (Applications and Case Studies)
+name: JASA_APPLICATIONS
+full_name: "Journal of the American Statistical Association (Applications and Case Studies)"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: JASA_APPLICATIONS
+lsar_calibrated: false
+reporting_standard:
+  name: ASA_Reproducible_Applications
+  version: "2024"
+  note: ASA Applications and Case Studies reproducibility and substantive domain-question guidelines with explicit estimand, uncertainty quantification, and code/data provenance.
+structure:
+  - {section: Introduction and Substantive Motivation, words: 1400}
+  - {section: Data Structure and Study Context, words: 1200}
+  - {section: Statistical Model and Identification Strategy, words: 2000}
+  - {section: Empirical Analysis and Primary Findings, words: 2200}
+  - {section: Sensitivity Analyses and Diagnostics, words: 1300}
+  - {section: Discussion and Concluding Remarks, words: 1100}
+length:
+  body_words_target: 9200
+  body_words_min: 7000
+  body_words_max: 12000
+  abstract_words_max: 200
+  source: "ASA JASA Applications and Case Studies author guidelines (abstract <= 200 words; <= 35 double-spaced manuscript pages)"
+guidelines:
+  url: "https://www.tandfonline.com/action/authorSubmission?journalCode=uasa20"
+  retrieved_at: "2026-12-17"
+  verified: true
+  reference_style: "ASA / APA author-date"
+  review: "double-anonymized"
+  notes: >-
+    Flagship applied statistics venue requiring substantive domain problem motivation,
+    rigorous statistical identification, diagnostic transparency, and reproducible
+    computational workflows.

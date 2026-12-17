@@ -1,0 +1,33 @@
+# Venue profile: American Journal of Epidemiology (Oxford)
+name: AJE_EPIDEMIOLOGY
+full_name: "American Journal of Epidemiology"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: AJE_EPIDEMIOLOGY
+lsar_calibrated: false
+reporting_standard:
+  name: STROBE
+  version: "current"
+  note: STROBE observational epidemiology reporting standards with explicit target trial or causal DAG assumptions, positivity/overlap diagnostics, and bias/sensitivity quantification.
+structure:
+  - {section: Introduction, words: 900}
+  - {section: Methods, words: 1800}
+  - {section: Results, words: 1700}
+  - {section: Sensitivity and Bias Analyses, words: 900}
+  - {section: Discussion, words: 1400}
+length:
+  body_words_target: 6700
+  body_words_min: 4000
+  body_words_max: 8000
+  abstract_words_max: 200
+  source: "American Journal of Epidemiology Original Contribution author instructions (abstract <= 200 words; main text typically <= 4,000-6,500 words)"
+guidelines:
+  url: "https://academic.oup.com/aje/pages/General_Instructions"
+  retrieved_at: "2026-12-17"
+  verified: true
+  reference_style: "APA / AMA structured"
+  review: "single-anonymized"
+  notes: >-
+    Leading observational epidemiology journal emphasizing target estimands,
+    directed acyclic graph adjustment justification, missing-data handling, and
+    quantitative unmeasured-confounding sensitivity analyses (E-values, negative controls).
