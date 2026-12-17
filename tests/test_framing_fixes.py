@@ -112,11 +112,10 @@ class TestSkillAmendments:
         library grows.
         """
         n = len(list(SKILLS_ROOT.glob("*/*/SKILL.md")))
-        # Phase 1e adds three owner-approved skills: the vendored humanizer
-        # (AIScientists-Dev/academic-humanizer adaptation), the phase1e
-        # manuscript contract, and the nature-figure audit adaptation. The pin
-        # is updated together with every other count pin when the library grows.
-        assert n == 78, f"expected 78 SKILL.md files, got {n}"
+        # Phase 1e (78) -> V8 methodology (+3 = 81) -> V9 M1 (+6 modular
+        # methodology subfield skills = 87). Updated together with every other
+        # count pin when the library grows.
+        assert n == 87, f"expected 87 SKILL.md files, got {n}"
 
 
 # ---------------------------------------------------------------------------

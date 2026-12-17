@@ -621,32 +621,26 @@ def run_sanity_oracle_subprocess(
     work_large.mkdir(parents=True, exist_ok=True)
 
     try:
+        from qmars.kernel.sandbox_runner import UnifiedSandboxRunner
+
+        sb_runner = UnifiedSandboxRunner(root)
         results_by_scale: dict[str, dict[str, Any]] = {}
         for label, scale, wdir in (("small", "1.0", work_small), ("large", "2.0", work_large)):
-            env = dict(os.environ)
-            env["PYTHONPATH"] = str(root)
-            env["QMARS_SAMPLE_SIZE_SCALE"] = scale
-            try:
-                proc = subprocess.run(
-                    [
-                        sys.executable,
-                        str(sim_script),
-                        "--frozen-protocol",
-                        str(frozen_protocol_path),
-                        "--output-dir",
-                        str(wdir),
-                        "--replications",
-                        str(sanity_reps),
-                    ],
-                    cwd=str(root),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    timeout=timeout_s,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
+            run_res = sb_runner.run_python_script(
+                sim_script,
+                [
+                    "--frozen-protocol",
+                    str(frozen_protocol_path),
+                    "--output-dir",
+                    str(wdir),
+                    "--replications",
+                    str(sanity_reps),
+                ],
+                work_dir=wdir,
+                timeout_s=timeout_s,
+                extra_env={"QMARS_SAMPLE_SIZE_SCALE": scale},
+            )
+            if run_res.timed_out:
                 rep = SanityOracleReport(
                     passed=False,
                     replications_sanity=sanity_reps,
@@ -672,7 +666,7 @@ def run_sanity_oracle_subprocess(
                 rep.save(cdir / "sanity_oracle_report.json")
                 return rep
             res_p = wdir / "results.json"
-            if proc.returncode != 0 or not res_p.is_file():
+            if run_res.returncode != 0 or not res_p.is_file():
                 rep = SanityOracleReport(
                     passed=False,
                     replications_sanity=sanity_reps,
@@ -685,7 +679,7 @@ def run_sanity_oracle_subprocess(
                             method="<all>",
                             message=(
                                 f"generated_sim.py failed during R={sanity_reps} sanity run (scale={scale}, "
-                                f"rc={proc.returncode}): {proc.stderr[-800:]}"
+                                f"rc={run_res.returncode}): {run_res.stderr[-800:]}"
                             ),
                             remediation="Fix runtime exception in generated_sim.py across sample size scales.",
                         ),

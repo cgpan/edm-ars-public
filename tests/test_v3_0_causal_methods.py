@@ -160,9 +160,20 @@ def test_full_composition_graph_is_acyclic(registry: SkillRegistry) -> None:
         "phase1e-manuscript-contract",
         "nature-figure-audit",
     }
+    _V9_SUBFIELD_SKILLS = {
+        "ordinal-two-step-croon-pv",
+        "clustered-cate-ics-aipw",
+        "longitudinal-attrition-rubin-aipw",
+        "hierarchical-conformal-coverage",
+        "complex-survey-dagjk-linearization",
+        "intensive-longitudinal-dsem-nickell",
+    }
     assert _PHASE1D_METHOD_SKILLS <= set(skills)
     assert _PHASE1E_SKILLS <= set(skills)
-    assert len(skills) == 78, f"expected 78 skills, got {len(skills)}"
+    assert _V9_SUBFIELD_SKILLS <= set(skills)
+    # 78 (Phase 1e) -> 81 (V8 methodology: ademp-preregistration, monte-carlo-se,
+    # neutral-comparison) -> 87 (V9 M1: +6 modular methodology subfield skills).
+    assert len(skills) == 87, f"expected 87 skills, got {len(skills)}"
 
     WHITE, GRAY, BLACK = 0, 1, 2
     color: dict[str, int] = {n: WHITE for n in skills}

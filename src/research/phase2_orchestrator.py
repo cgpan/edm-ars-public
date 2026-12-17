@@ -39,6 +39,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from qmars.env import get_env
+from qmars.kernel.dag import DAGNode, ResearchDAG
+from qmars.kernel.sandbox_runner import UnifiedSandboxRunner
+from qmars.kernel.skill_bridge import compose_methodology_skills_for_stage
 from src.claim_ledger import (
     compile_claim_ledger,
     format_claim_ledger_overview,
@@ -954,6 +957,12 @@ def execute_frozen_candidate(
     t0 = time.time()
     sanity_report_dict: dict[str, Any] = {}
 
+    prereg_flag = bool(protocol.extra.get("preregister", False))
+    ademp_flag = bool(protocol.extra.get("ademp_framing", prereg_flag))
+    matched_analyst_skills: list[str] = []
+    exec_backend_used = "custom_runner"
+    sim_script_sha: str | None = None
+
     if custom_runner is not None:
         contract = custom_runner(protocol, proto_sha, cdir)
         contract.validate_against_protocol(protocol)
@@ -968,10 +977,24 @@ def execute_frozen_candidate(
     else:
         sim_script = cdir / "generated_sim.py"
         ref_pkg_block = format_reference_packages_prompt_block()
+        sb_cfg = router.config.get("sandbox") if isinstance(router.config, Mapping) else None
+        sb_runner = UnifiedSandboxRunner(REPO_ROOT, sandbox_config=sb_cfg)
+        analyst_skill_block, matched_analyst_skills = compose_methodology_skills_for_stage(
+            "Analyst",
+            title=protocol.title,
+            aims=protocol.aims,
+            estimands=protocol.estimands,
+            methods=protocol.methods,
+            dgp=protocol.data_generating_mechanism,
+            dataset=str(protocol.extra.get("recommended_dataset") or ""),
+            preregister=prereg_flag,
+            ademp_framing=ademp_flag,
+        )
         sys_code = (
             "You are a senior statistical computing engineer writing a fast, self-contained, "
-            "vectorized Python 3.12 simulation script strictly implementing a frozen ADEMP protocol.\n\n"
-            "STRICT REQUIREMENTS:\n"
+            "vectorized Python 3.12 simulation script strictly implementing a locked study protocol.\n\n"
+            + (f"{analyst_skill_block}\n\n" if analyst_skill_block else "")
+            + "STRICT REQUIREMENTS:\n"
             "1. Use ONLY standard library + numpy, scipy, pandas, sklearn, statsmodels, plus QMARS's tested "
             "primitives `from src.research.sim_primitives import compute_cell_metrics_with_mcse, "
             "compute_conformal_cell_metrics_with_mcse, compute_pairwise_contrasts, calibrate_logistic_intercept, "
@@ -995,68 +1018,21 @@ def execute_frozen_candidate(
             "     - For point/interval parameter-estimation studies: `cell_res: SimulationCellResult = "
             "compute_cell_metrics_with_mcse(estimates, model_ses, true_estimand, dgp_id=..., dgp_label=..., "
             "method=..., nominal_coverage=0.95)` (RETURNS `SimulationCellResult` directly — DO NOT re-wrap!).\n"
-            "     - For conformal / prediction-interval studies (where each replication produces test-set empirical "
-            "predictive coverage `c_r in [0,1]` and mean interval width `w_r > 0`): USE `cell_res: SimulationCellResult = "
+            "     - For conformal / prediction-interval studies: USE `cell_res: SimulationCellResult = "
             "compute_conformal_cell_metrics_with_mcse(rep_coverages, rep_widths, target_coverage=nom_cov, dgp_id=..., "
-            "dgp_label=..., method=...)` where `nom_cov` is ONE uniform nominal coverage level across all cells "
-            "(matching `1 - alpha` used to construct the conformal quantiles AND passed as `nominal_coverage=nom_cov` to "
-            "`SimulationResultsContract` — NEVER build 90% intervals while scoring against `target_coverage=0.95`!) "
-            "and Oracle uses the TRUE conditional mean `mu_true` + TRUE total marginal/conditional SD `sqrt(tau^2 + sigma^2)`.\n"
+            "dgp_label=..., method=...)` with ONE uniform `nom_cov` across all cells.\n"
             "     - `contrasts_dict: dict = compute_pairwise_contrasts(estimates_by_method, true_estimand, "
             "model_ses_by_method=..., nominal_coverage=0.95, dgp_id=...)` (store per cell under `results_obj['paired_contrasts'][dgp_id]`).\n"
-            "     - `se_vec: np.ndarray = cluster_robust_ols_se(X, residuals, cluster_id)` "
-            "(takes ONLY 3 args `(X, residuals, cluster_id)` and returns a 1-D vector of SEs for all columns of `X`, e.g. `float(se_vec[-1])`). "
-            "CRITICAL FOR WEIGHTED LEAST SQUARES (WLS): `cluster_robust_ols_se` uses bread `(X'X)^{-1}`, so for WLS with weights `w` "
-            "you MUST pass `Xw = X * np.sqrt(w)[:, None]` and `rw = resid * np.sqrt(w)` into `cluster_robust_ols_se(Xw, rw, cluster_id)` "
-            "(passing unweighted `X` with `w * resid` corrupts the bread and inflates SE by 2x-4x!).\n"
+            "     - `se_vec: np.ndarray = cluster_robust_ols_se(X, residuals, cluster_id)` (for WLS with weights `w`, pass `X * np.sqrt(w)[:, None]` and `resid * np.sqrt(w)`).\n"
             "     - `alpha: float = calibrate_logistic_intercept(linear_predictor, target_rate)`.\n"
-            "   MATHEMATICAL & VARIANCE FIDELITY RULES (enforced by R=30 Pre-Run Sanity Oracle):\n"
+            "   MATHEMATICAL & VARIANCE FIDELITY RULES (enforced by Pre-Run Sanity Oracle):\n"
             "     - In the baseline validity cell (`null_baseline` / `mcar`), every non-naive competing arm MUST achieve "
             "nominal coverage (`>= 0.85`), near-zero bias (`|bias| <= 1.5 * empirical_se`), and `model_se_mean` within `1.35x` "
-            "of `empirical_se`! Check: (a) ALL arms estimate the EXACT same population parameter `true_estimand` (e.g. marginal "
-            "mean `E[Y]` vs group-0 intercept `E[Y|G=0]` — never confuse regression intercept with marginal mean!), and use "
-            "EXACTLY ONE `dgp_id = cell.lower()` per entry in `dgp_cells` (never split `dgp_id` into `_mu`/`_gap` suffixes); "
-            "(b) Multiple imputation (`MICE`) Rubin's rules total variance MUST include within-imputation variance `bar_U + (1 + 1/M)*B` "
-            "(never between-imputation `B` alone!); (c) Delete-a-group jackknife with `G` groups (`G <= 30`) across `H` strata of `m_h` PSUs "
-            "MUST assign PSUs across strata using a global running counter `(global_psu_idx % G)` (NEVER reset `k=0..m_h-1` inside each stratum, "
-            "which leaves `G - m_h` groups empty when `m_h < G`!) AND multiply jackknife SE by "
-            "`scipy.stats.t.ppf(1 - (1 - nominal_coverage)/2, df=G - 1) / 1.959964` so normal `1.96 * SE` intervals reflect `t_{G-1}` degrees of freedom; "
-            "(d) Psychometric Croon / plausible-value latent regression `zeta = beta * eta + u`: when BOTH `eta` and `zeta` "
-            "are latent variables measured by ordinal probit indicators `Y* = sqrt(rho)*latent + sqrt(1-rho)*eps` against `N(0,1)` "
-            "thresholds, scale identification requires `Var(eta) = 1` AND `Var(zeta) = 1` in the DGP (`zeta = beta*eta + sqrt(1 - beta**2)*(v + w)` "
-            "where `Var(v + w) = 1`). In Stage-1 ordinal CFA, map observed categories `Y[:,k] in 1..C` to empirical normal-ogive scores "
-            "`m_c = (phi(alp_{c-1}) - phi(alp_c)) / p_c` with attenuation `a1_k = sum_c p_c * m_c**2`, invert the 3-term Mehler-Hermite "
-            "covariance `a1_k*a1_l*r + a2_k*a2_l*r^2 + a3_k*a3_l*r^3 = cov_M[k,l]` via 5 vectorized Newton steps to estimate polychoric "
-            "`R_poly`, form ULS regression factor scores `f_hat = (M - M.mean(0)) @ solve(cov_M + 1e-6*I, a1*lam)` (`r2 = clip((a1*lam) @ w, 0.05, 0.999)`) "
-            "standardized to unit SD `fe, fz`, and use ALL exact arm names from `protocol.extra['arms']`: uncorrected FSR regresses `fz ~ 1 + fe`; "
-            "Croon divides by BOTH construct reliabilities `atten = sqrt(r2e * r2z)` (`b_croon = b_fsr / atten`, propagating reliability variance via "
-            "`se_croon = sqrt((se_fsr / atten)**2 + (b_croon**2 / (2*G))*((1 - r2e)**2 + (1 - r2z)**2)) * t_scale`); and Rubin-proper bivariate "
-            "Plausible Values (`M >= 5`) draw `b_m ~ N(b_croon, se_croon)` per imputation `m`, form `Sig_lat = [[1, b_m], [b_m, 1]]` and "
-            "`C_mat = [[sqrt(r2e), b_m*sqrt(r2z)], [b_m*sqrt(r2e), sqrt(r2z)]]`, draw `(eta_m, zeta_m)` from conditional Gaussian posterior "
-            "`mu = [fe, fz] @ (C_mat @ inv(Sig_obs)).T` with `Sig_post = Sig_lat - Gain @ C_mat.T`, fit cluster-robust OLS `zeta_m ~ 1 + eta_m`, "
-            "and pool via Rubin's rules `sqrt(mean(u_m) + (1 + 1/M)*var(q_m, ddof=1)) * t_scale`, ALWAYS including the `oracle` arm in `cells`; "
-            "(e) For cluster-level AIPW comparing individual-weighted `iATE` vs equal-cluster-weighted `cATE`: once per-cluster AIPW treatment-effect "
-            "score `psi_cl[j] = (mu1_j - mu0_j) + A_j*(ybar_j - mu1_j)/e_j - (1 - A_j)*(ybar_j - mu0_j)/(1 - e_j)` is computed on the outcome scale, "
-            "equal-cluster `cATE` is simply `cate = np.mean(psi_cl)` with `se_cate = (np.std(psi_cl, ddof=1) / np.sqrt(J)) * t_scale` "
-            "(NEVER divide `psi_cl[j]` by cluster size `S[j]` when computing `cATE`!), and individual-weighted `iATE` is "
-            "`iate = np.sum(S * psi_cl) / np.sum(S)` with `infl_j = (S / np.mean(S)) * (psi_cl - iate)` and `se_iate = (np.std(infl_j, ddof=1) / np.sqrt(J)) * t_scale`. "
-            "For random-intercept LMM / Empirical-Bayes cluster shrinkage (`EB-LMM`), estimate between/within variance components `(tau2_hat, sigma2_hat)` "
-            "in closed form via one-way ANOVA on cluster means (NEVER call `statsmodels.MixedLM.from_formula` inside replication loops!) "
-            "and fit precision-weighted GLS `w_j = 1.0 / np.maximum(tau2_hat + sigma2_hat / S_j, 1e-6)` on cluster-level design `[1, A, Sc, A*Sc]` "
-            "with cluster sandwich SEs (times `t_scale` using `df = max(J - 1, 2)`, NEVER `folds - 1`!); when `iate = b_A + b_AS * Sbar_w` and "
-            "`cate = b_A + b_AS * Sbar_c`, propagate interaction variance via `sqrt(se_A**2 + Sbar**2 * se_AS**2)`; and in cross-fitted AIPW, "
-            "ALWAYS guard every fold fit against rare single-arm folds (`if (train & (A == a_val)).sum() >= 2: ... else: ybar[train].mean()`, "
-            "`if np.unique(A[train]).size >= 2: ... else: 0.5`, and `pe = np.clip(pe, 0.05, 0.95)`).\n"
+            "of `empirical_se`, with ALL arms targeting the exact population parameter `true_estimand` and ONE `dgp_id = cell.lower()` per entry in `dgp_cells`.\n"
             "   NEVER wrap estimator calls in a broad `except Exception: est, se = np.nan, np.nan` that hides "
             "`TypeError`/`ValueError`/`KeyError`; only catch `np.linalg.LinAlgError`!\n"
             "   CPU SPEED REQUIREMENT: Vectorize across observations/items so R=20 finishes in <4s and full R (>=1,600) "
-            "finishes in <120s on local CPU. NEVER call `scipy.stats.multivariate_normal.cdf` inside nested `minimize_scalar` "
-            "item-pair loops, NEVER run inner bootstrap loops inside replications, and NEVER construct per-cluster pandas "
-            "DataFrames inside the replication loop; for ordinal polychoric/IRT/CFA simulations use closed-form normal-quantile / "
-            "Pearson-attenuation / vectorized Gauss-Hermite NumPy operations.\n"
-            "   For cluster-weighted individual-average estimators `sum_j sum_i psi_{ji} / sum_j N_j`, the cluster "
-            "influence score is `infl_j = (psi_c_j - est * N_j) / np.mean(N_j)` with `SE = np.std(infl_j, ddof=1) / np.sqrt(J)` "
-            "(NEVER divide by `N_tot` AND `sqrt(J)`, which understates SE by `J`!).\n"
+            "finishes in <120s on local CPU (no inner bootstrap loops or per-cluster DataFrame allocations inside replications).\n"
             "   Exact SimulationResultsContract fields: protocol_sha256=proto_sha, "
             "gap_memo_sha256=protocol.gap_memo_sha256, title=protocol.title, gap_type=protocol.gap_type, "
             "estimand=protocol.estimands, replications_executed=R, cells=tuple(...), nominal_coverage=0.95, "
@@ -1106,39 +1082,31 @@ def execute_frozen_candidate(
                 arms=list(protocol.extra.get("arms") or ()),
                 methods_description=protocol.methods,
             )
+            ast_errs.extend(sb_runner.preflight_code_checks(code_txt))
             if ast_errs:
                 last_err = "Static AST validation failed:\n- " + "\n- ".join(ast_errs)
                 print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
                 continue
             sim_script.write_text(code_txt, encoding="utf-8")
 
-            # Smoke test at small R inside isolated subprocess
+            # Smoke test at small R inside UnifiedSandboxRunner
             print(f"[sim_codegen] attempt {attempt}: running smoke test (R={smoke_reps})...", flush=True)
             smoke_dir = cdir / "_smoke_check"
             smoke_dir.mkdir(parents=True, exist_ok=True)
-            env = dict(os.environ)
-            env["PYTHONPATH"] = str(REPO_ROOT)
-            try:
-                proc = subprocess.run(
-                    [
-                        sys.executable,
-                        str(sim_script),
-                        "--frozen-protocol",
-                        str(frozen_path),
-                        "--output-dir",
-                        str(smoke_dir),
-                        "--replications",
-                        str(smoke_reps),
-                    ],
-                    cwd=str(REPO_ROOT),
-                    env=env,
-                    capture_output=True,
-                    text=True,
-                    errors="replace",
-                    timeout=45,
-                    check=False,
-                )
-            except subprocess.TimeoutExpired:
+            proc = sb_runner.run_python_script(
+                sim_script,
+                [
+                    "--frozen-protocol",
+                    str(frozen_path),
+                    "--output-dir",
+                    str(smoke_dir),
+                    "--replications",
+                    str(smoke_reps),
+                ],
+                work_dir=smoke_dir,
+                timeout_s=45,
+            )
+            if proc.timed_out:
                 shutil.rmtree(smoke_dir, ignore_errors=True)
                 last_err = (
                     f"Smoke test TIMED OUT after 45s at R={smoke_reps}! Your script is >50x too slow for "
@@ -1174,10 +1142,9 @@ def execute_frozen_candidate(
                                 f"(baseline={sanity_rep.baseline_dgp_id})! Running full R={target_reps}...",
                                 flush=True,
                             )
-                            full_proc = subprocess.run(
+                            full_proc = sb_runner.run_python_script(
+                                sim_script,
                                 [
-                                    sys.executable,
-                                    str(sim_script),
                                     "--frozen-protocol",
                                     str(frozen_path),
                                     "--output-dir",
@@ -1185,15 +1152,12 @@ def execute_frozen_candidate(
                                     "--replications",
                                     str(target_reps),
                                 ],
-                                cwd=str(REPO_ROOT),
-                                env=env,
-                                capture_output=True,
-                                text=True,
-                                errors="replace",
-                                timeout=900,
-                                check=False,
+                                work_dir=cdir,
+                                timeout_s=900,
                             )
                             if full_proc.returncode == 0:
+                                exec_backend_used = full_proc.backend
+                                sim_script_sha = full_proc.script_sha256
                                 break
                             last_err = (
                                 f"Full simulation execution at R={target_reps} failed (rc={full_proc.returncode}) "
@@ -1260,8 +1224,6 @@ def execute_frozen_candidate(
         )
         contract.validate_against_protocol(protocol)
 
-    prereg_flag = bool(protocol.extra.get("preregister", False))
-    ademp_flag = bool(protocol.extra.get("ademp_framing", prereg_flag))
     tables, figures = _build_generic_displays(contract, cdir, preregister=prereg_flag)
 
     # Stage 4: Automated Sandboxed Real-Data Empirical Illustration (Table 2 & Figure 2)
@@ -1294,6 +1256,11 @@ def execute_frozen_candidate(
     results_obj["target_replications"] = int(protocol.replications)
     results_obj["preregister"] = prereg_flag
     results_obj["ademp_framing"] = ademp_flag
+    results_obj["execution_backend"] = exec_backend_used
+    if sim_script_sha:
+        results_obj["generated_sim_sha256"] = sim_script_sha
+    if matched_analyst_skills:
+        results_obj["matched_skills"] = matched_analyst_skills
     spec_obj["preregister"] = prereg_flag
     spec_obj["ademp_framing"] = ademp_flag
     _populate_named_contrasts_and_reconcile(results_obj)
@@ -1656,8 +1623,20 @@ def draft_and_compile_candidate_manuscript(
             "like exploratory_deviation = TRUE, simulation_cells, or results.json).\n"
         )
     )
+    ademp_sub = protocol_dict.get("ademp") if isinstance(protocol_dict.get("ademp"), Mapping) else protocol_dict
+    writer_skill_block, matched_writer_skills = compose_methodology_skills_for_stage(
+        "Writer",
+        title=str(protocol_dict.get("title") or ""),
+        aims=str(ademp_sub.get("aims") or ""),
+        estimands=str(ademp_sub.get("estimands") or ""),
+        methods=str(ademp_sub.get("methods") or ""),
+        dataset=str(dr_obj.get("empirical_illustration_dataset") or ""),
+        preregister=eff_prereg,
+        ademp_framing=eff_ademp,
+    )
     sys_writer = (
         framing_lead
+        + (f"\n{writer_skill_block}\n\n" if writer_skill_block else "")
         + "STRICT RULES:\n"
         "1. NEVER fabricate or type ANY literal decimal simulation/empirical result (such as 0.196, 2.367, or 0.038) "
         "in prose. Cite EVERY simulation cell metric, MCSE, pairwise difference, 2xMCSE threshold, and empirical "
@@ -1674,16 +1653,7 @@ def draft_and_compile_candidate_manuscript(
         + rule_5_provenance
         + "6. Obey every PROHIBITION in the Claim Cards, Section Contract, and Frozen Display Schemas (never claim uncomputed metrics like "
         "Spearman rank correlation, never state all Table 1 columns carry MCSEs, never claim an Oracle arm was "
-        "excluded from Table 1 if Table 1 includes it, NEVER claim 'all arms share the same point estimator' when an "
-        "unweighted baseline arm is evaluated alongside weighted arms, NEVER present unexecuted DGP factor levels or "
-        "sensitivity grids as executed unless present in EXECUTED ARMS & PER-CELL TRUE ESTIMANDS IN results.json, "
-        "in multi-wave DGPs distinguish a direct equation slope from the reduced-form total population estimand in results.json, "
-        "and in variance-estimation comparisons note that when non-informative DGP cells use constant inclusion probabilities "
-        "(gamma = 0, constant design weights), weighted WLS and unweighted OLS point estimators coincide algebraically in those "
-        "cells and diverge only in informative-sampling cells where unequal weights introduce Kish weight-variance inflation, "
-        "that any small finite-sample ratio-weight bias is shared across arms using the same weighted point estimator, explain "
-        "conservative random-group jackknife SEs vs stratified linearization, and explain clustered/replicate vs unclustered "
-        "individual-HC3 design-effect SE ratios in real-data survey illustrations).\n"
+        "excluded from Table 1 if Table 1 includes it, and never present unexecuted DGP factor levels or sensitivity grids as executed).\n"
         "7. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
     )
     has_emp_displays = (
@@ -2409,8 +2379,9 @@ def run_downstream_for_confirmed(
     venue: str | None = None,
     preregister: bool | None = None,
     ademp_framing: bool | None = None,
+    resume: bool = False,
 ) -> dict[str, Any]:
-    """Execute downstream Phase 2 stages for every human-confirmed candidate."""
+    """Execute downstream Phase 2 stages via the typed `ResearchDAG` kernel for confirmed candidate(s)."""
     out = Path(work_dir)
     state = load_session_state(out)
     eff_prereg = bool(state.get("preregister", False) if preregister is None else preregister)
@@ -2442,67 +2413,70 @@ def run_downstream_for_confirmed(
         c_stages = state["candidate_stages"].setdefault(str(cid), {})
         c_out: dict[str, Any] = {"candidate_dir": str(cdir)}
 
-        if "freeze" in stages:
-            print(f"[Phase 2] Candidate {cid}: Stage 1/4 freeze (design draft -> Haiku red-team -> SHA-256 lock)...", flush=True)
+        def _h_freeze(wdir: Path, _ctx: dict[str, Any], _cid: int = cid, _cs: dict[str, Any] = c_stages, _co: dict[str, Any] = c_out) -> Mapping[str, Any]:
+            print(f"[Phase 2] Candidate {_cid}: Stage 1/4 freeze (design draft -> Haiku red-team -> SHA-256 lock)...", flush=True)
             fr = freeze_confirmed_candidate(
-                candidate_dir=cdir,
+                candidate_dir=wdir,
                 router=router,
                 preregister=eff_prereg,
                 ademp_framing=eff_ademp,
             )
-            c_stages["frozen"] = True
-            c_stages["protocol_sha256"] = fr["protocol_sha256"]
-            c_out["freeze"] = fr
+            _cs["frozen"] = True
+            _cs["protocol_sha256"] = fr["protocol_sha256"]
+            _co["freeze"] = fr
             router.budget.save(out / "budget_ledger.json")
             save_session_state(out, state)
             print(
-                f"[Phase 2] Candidate {cid}: freeze DONE | sha256={fr['protocol_sha256'][:16]}... "
+                f"[Phase 2] Candidate {_cid}: freeze DONE | sha256={fr['protocol_sha256'][:16]}... "
                 f"| verdict={fr['verdict']} | patched={fr['patched_pre_freeze']} "
                 f"| spend=${router.budget.total_spend_usd:.4f}",
                 flush=True,
             )
+            return fr
 
-        if "execute" in stages:
-            print(f"[Phase 2] Candidate {cid}: Stage 2/4 execute (sim codegen/smoke + local CPU run)...", flush=True)
+        def _h_execute(wdir: Path, _ctx: dict[str, Any], _cid: int = cid, _cs: dict[str, Any] = c_stages, _co: dict[str, Any] = c_out) -> Mapping[str, Any]:
+            print(f"[Phase 2] Candidate {_cid}: Stage 2/4 execute (sim codegen/smoke + local CPU run)...", flush=True)
             ex = execute_frozen_candidate(
-                candidate_dir=cdir,
+                candidate_dir=wdir,
                 router=router,
                 custom_runner=custom_runner,
                 dry_run_reps=dry_run_reps,
             )
-            c_stages["executed"] = True
-            c_out["execute"] = ex
+            _cs["executed"] = True
+            _co["execute"] = ex
             router.budget.save(out / "budget_ledger.json")
             save_session_state(out, state)
             print(
-                f"[Phase 2] Candidate {cid}: execute DONE | cells={ex['n_cells']} | "
+                f"[Phase 2] Candidate {_cid}: execute DONE | cells={ex['n_cells']} | "
                 f"macros={ex['numbers_tex_keys']} | elapsed={ex['elapsed_sec']}s | "
                 f"spend=${router.budget.total_spend_usd:.4f}",
                 flush=True,
             )
+            return ex
 
-        if "manuscript" in stages:
-            print(f"[Phase 2] Candidate {cid}: Stage 3/4 manuscript (3-way parallel draft + MicroFalsifier + pdflatex)...", flush=True)
+        def _h_manuscript(wdir: Path, _ctx: dict[str, Any], _cid: int = cid, _cs: dict[str, Any] = c_stages, _co: dict[str, Any] = c_out) -> Mapping[str, Any]:
+            print(f"[Phase 2] Candidate {_cid}: Stage 3/4 manuscript (3-way parallel draft + MicroFalsifier + pdflatex)...", flush=True)
             ms = draft_and_compile_candidate_manuscript(
-                candidate_dir=cdir,
+                candidate_dir=wdir,
                 router=router,
                 compile_pdf=compile_pdf,
                 venue=eff_venue,
                 preregister=eff_prereg,
                 ademp_framing=eff_ademp,
             )
-            c_stages["manuscript"] = bool(ms["pdf_compiled"])
-            c_out["manuscript"] = ms
+            _cs["manuscript"] = bool(ms["pdf_compiled"])
+            _co["manuscript"] = ms
             router.budget.save(out / "budget_ledger.json")
             save_session_state(out, state)
             print(
-                f"[Phase 2] Candidate {cid}: manuscript DONE | pdf_compiled={ms['pdf_compiled']} | "
+                f"[Phase 2] Candidate {_cid}: manuscript DONE | pdf_compiled={ms['pdf_compiled']} | "
                 f"unresolved_val={len(ms['unresolved_val_keys'])} | spend=${router.budget.total_spend_usd:.4f}",
                 flush=True,
             )
+            return ms
 
-        if "audit" in stages:
-            print(f"[Phase 2] Candidate {cid}: Stage 4/4 audit (post-hoc PDF falsifier + 7-D Methods Gate + KG v2)...", flush=True)
+        def _h_audit(wdir: Path, _ctx: dict[str, Any], _cid: int = cid, _cs: dict[str, Any] = c_stages, _co: dict[str, Any] = c_out) -> Mapping[str, Any]:
+            print(f"[Phase 2] Candidate {_cid}: Stage 4/4 audit (post-hoc PDF falsifier + 7-D Methods Gate + KG v2)...", flush=True)
             env_kg = get_env("QMARS_FINDINGS_MEMORY")
             if env_kg:
                 eff_kg_path: Path = Path(env_kg)
@@ -2511,26 +2485,80 @@ def run_downstream_for_confirmed(
             else:
                 eff_kg_path = out / "findings_memory.yaml"
             au = audit_candidate_pdf(
-                candidate_dir=cdir,
+                candidate_dir=wdir,
                 router=router,
                 certify_sonnet=certify_sonnet,
                 findings_memory_path=eff_kg_path,
             )
-            c_stages["audited"] = bool(au["deepseek_clean"])
-            c_stages["methods_gate_passed"] = au.get("methods_gate_passed")
-            c_stages["methods_gate_median"] = au.get("methods_gate_median")
-            c_stages["kg_admitted"] = au.get("kg_admitted")
-            c_out["audit"] = au
+            _cs["audited"] = bool(au["deepseek_clean"])
+            _cs["methods_gate_passed"] = au.get("methods_gate_passed")
+            _cs["methods_gate_median"] = au.get("methods_gate_median")
+            _cs["kg_admitted"] = au.get("kg_admitted")
+            _co["audit"] = au
             router.budget.save(out / "budget_ledger.json")
             save_session_state(out, state)
             print(
-                f"[Phase 2] Candidate {cid}: audit DONE | deepseek_clean={au['deepseek_clean']} "
+                f"[Phase 2] Candidate {_cid}: audit DONE | deepseek_clean={au['deepseek_clean']} "
                 f"(errors={au['deepseek_errors']}) | methods_gate={au['methods_gate_passed']} "
                 f"(median={au['methods_gate_median']}) | kg_admitted={au['kg_admitted']} | "
                 f"sonnet_certified={au['sonnet_certified']}",
                 flush=True,
             )
+            return au
 
+        dag = ResearchDAG(dag_id="qmars-methodology-v9", track="methodology")
+        dag.add_node(
+            DAGNode(
+                node_id="freeze",
+                track="methodology",
+                handler=_h_freeze,
+                required_inputs=("gap_memo.json",),
+                expected_outputs=("frozen_protocol.json",),
+                description="Draft study design, run cross-family red-team, and lock SHA-256",
+            )
+        )
+        dag.add_node(
+            DAGNode(
+                node_id="execute",
+                track="methodology",
+                handler=_h_execute,
+                depends_on=("freeze",),
+                required_inputs=("frozen_protocol.json",),
+                expected_outputs=("results.json", "numbers.tex", "claim_ledger.json"),
+                description="Run Sanity Oracle, CPU simulation, empirical illustration, displays & Claim Cards",
+            )
+        )
+        dag.add_node(
+            DAGNode(
+                node_id="manuscript",
+                track="methodology",
+                handler=_h_manuscript,
+                depends_on=("execute",),
+                required_inputs=("results.json", "numbers.tex", "claim_ledger.json"),
+                expected_outputs=("paper.tex",) + (("paper.pdf",) if compile_pdf else ()),
+                description="Draft locked-\\val{} sections, Cross-Section Sync, Step (d3) & release gate",
+            )
+        )
+        dag.add_node(
+            DAGNode(
+                node_id="audit",
+                track="methodology",
+                handler=_h_audit,
+                depends_on=("manuscript",),
+                required_inputs=("paper.pdf",),
+                expected_outputs=("v8_methods_review_gate.json",),
+                description="Run post-hoc PDF falsifier, 7-D Methods Review Gate, and Scientific KG admission",
+            )
+        )
+        dag_rep = dag.execute(
+            cdir,
+            selected_nodes=list(stages),
+            resume=resume,
+        )
+        for st_k, rec in dag_rep.records.items():
+            if st_k not in c_out and rec.summary:
+                c_out[st_k] = dict(rec.summary)
+        c_out["dag_checkpoint"] = dag_rep.checkpoint_path
         results_by_cid[str(cid)] = c_out
 
     state["budget_summary"] = {

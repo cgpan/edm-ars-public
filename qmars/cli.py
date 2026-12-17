@@ -35,6 +35,7 @@ from src.research.auto_gap_discovery import (  # noqa: E402
     discover_methodological_gaps,
 )
 from src.research.live_scan import SUPPORTED_DOMAINS  # noqa: E402
+from qmars.kernel.llm import UnifiedLLMRouter  # noqa: E402
 from src.research.llm_router import (  # noqa: E402
     V8_DEFAULT_PROFILE_PATH,
     Phase2BudgetTracker,
@@ -62,10 +63,11 @@ def _build_router(
         anthropic_cap_usd=float(getattr(args, "anthropic_cap", 2.50)),
         deepseek_cap_usd=float(getattr(args, "deepseek_cap", 2.50)),
     )
-    return Phase2LLMRouter(
+    return UnifiedLLMRouter(
         profile_path=Path(getattr(args, "profile", V8_DEFAULT_PROFILE_PATH)),
         budget=budget,
         deepseek_only=bool(getattr(args, "deepseek_only", False)),
+        token_usage_jsonl_path=work_dir / "token_usage.jsonl",
     )
 
 
@@ -176,6 +178,7 @@ def _cmd_run(
         venue=args.venue,
         preregister=prereg_arg,
         ademp_framing=ademp_arg,
+        resume=bool(getattr(args, "resume", False)),
     )
     print(json.dumps(res, indent=2))
     return 0
@@ -347,6 +350,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--hands-off",
         action="store_true",
         help="Opt-in hands-off mode: auto-confirm candidate #1 if awaiting human confirmation",
+    )
+    p_run.add_argument(
+        "--resume",
+        action="store_true",
+        help="Resume downstream DAG execution from intact hash-verified dag_checkpoint.json nodes",
     )
 
     # status

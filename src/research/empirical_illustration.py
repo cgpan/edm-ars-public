@@ -1287,13 +1287,14 @@ def run_empirical_illustration(
                     print(f"[empirical_codegen] attempt {emp_attempt}: {emp_last_err}", flush=True)
                     continue
                 if frozen_path.is_file():
+                    from qmars.kernel.sandbox_runner import UnifiedSandboxRunner
+
                     emp_script.write_text(code_txt, encoding="utf-8")
-                    env = dict(os.environ)
-                    env["PYTHONPATH"] = str(root)
-                    proc = subprocess.run(
+                    sb_cfg = router.config.get("sandbox") if (router and isinstance(router.config, Mapping)) else None
+                    sb_runner = UnifiedSandboxRunner(root, sandbox_config=sb_cfg)
+                    proc = sb_runner.run_python_script(
+                        emp_script,
                         [
-                            sys.executable,
-                            str(emp_script),
                             "--frozen-protocol",
                             str(frozen_path),
                             "--data-path",
@@ -1301,16 +1302,15 @@ def run_empirical_illustration(
                             "--output-json",
                             str(out_emp_json),
                         ],
-                        cwd=str(root),
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        errors="replace",
-                        timeout=timeout_s,
-                        check=False,
+                        work_dir=cdir,
+                        timeout_s=timeout_s,
+                        read_only_data_path=profile.data_path,
                     )
                     if proc.returncode == 0 and out_emp_json.is_file():
                         loaded = json.loads(out_emp_json.read_text(encoding="utf-8"))
+                        if isinstance(loaded, dict):
+                            loaded["execution_backend"] = proc.backend
+                            loaded["generated_empirical_sha256"] = proc.script_sha256
                         if (
                             isinstance(loaded, dict)
                             and isinstance(loaded.get("arms"), dict)
