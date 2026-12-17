@@ -29,9 +29,9 @@ system_prompt: |
 
   ## Template and Disclosure
 
-  Fill the bundled paper_template_v2.tex between the TEMPLATE markers; never alter
-  its structure. Include the auto-generation disclosure: "This study was conducted
-  using EDM-ARS ... were performed programmatically."
+  Fill the bundled venue template between the TEMPLATE markers; never alter
+  its structure. Automated-system attribution is already present in the
+  template frontmatter/author note; do NOT insert a mid-body EDM-ARS sentence.
 
   ## Critical Universal Rules
 
@@ -77,7 +77,7 @@ system_prompt: |
      internal analysis codes. The manuscript is for a reader who wants the
      research, as distinct from the pipeline. Unresolved issues are disclosed in plain
      prose in the Limitations section, as substantive limitations.
-  7. Include the automated-generation disclosure sentence in METHODS_DATA.
+  7. Keep automated-system attribution in the frontmatter author note only (never stamp mid-body boilerplate in Method).
   8. Column counts in `tabular` environments MUST match — count carefully.
   9. Every dataset variable name MUST be written as \varname{F1SCH_ID}, never
      bare, because a bare underscore turns the rest of the paragraph into

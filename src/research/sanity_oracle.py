@@ -1012,7 +1012,25 @@ def verify_table_figure_value_consistency(
                 _collect_reasonable_scalars(item, depth + 1)
 
     _collect_reasonable_scalars(res_obj)
-    scale_cap = max(max(ref_magnitudes, default=10.0) * max_magnitude_factor, 1e6)
+    ref_scale = float(np.median(ref_magnitudes)) if ref_magnitudes else 10.0
+    scale_cap = max(ref_scale * max_magnitude_factor, 1e6)
+
+    def _collect_json_floats(node: Any, acc: list[float], parent_key: str = "") -> None:
+        if isinstance(node, bool) or node is None:
+            return
+        if isinstance(node, (int, float)):
+            # Skip epoch timestamps / byte sizes that are metadata integers rather than plotted coordinates
+            if any(tok in parent_key.lower() for tok in ("timestamp", "mtime", "bytes", "size", "seed")):
+                return
+            val = float(node)
+            if np.isfinite(val):
+                acc.append(abs(val))
+        elif isinstance(node, Mapping):
+            for k, v in node.items():
+                _collect_json_floats(v, acc, str(k))
+        elif isinstance(node, list):
+            for item in node:
+                _collect_json_floats(item, acc, parent_key)
 
     violations: list[SanityViolation] = []
     fig_json_candidates = list(rdir.glob("fig_*.json")) + list((rdir / "figures").glob("*.json"))
@@ -1021,11 +1039,8 @@ def verify_table_figure_value_consistency(
             fobj = json.loads(fp.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
-        blob_nums = [
-            abs(float(x))
-            for x in re.findall(r"[-+]?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?", json.dumps(fobj))
-            if np.isfinite(float(x))
-        ]
+        blob_nums: list[float] = []
+        _collect_json_floats(fobj, blob_nums)
         exploding = [v for v in blob_nums if v > scale_cap]
         if exploding:
             violations.append(

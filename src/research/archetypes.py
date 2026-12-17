@@ -482,16 +482,26 @@ def build_adaptive_methodology_displays(
     appendix_table_path: str | None = None
     if total_rows > max_main_table_rows:
         scen_adj = "Preregistered" if preregister else "Evaluated"
+        cap_str = f"Complete Factorial Monte Carlo Performance Grid Across All {scen_adj} Scenarios and Arms"
         lines = [
-            r"\begin{table}[htbp]",
-            r"\centering",
-            r"\small",
-            f"\\caption{{Complete Factorial Monte Carlo Performance Grid Across All {scen_adj} Scenarios and Arms}}",
-            r"\label{tab:sim_tab_a1_full_grid}",
-            r"\begin{tabular}{llrrrr}",
+            r"{\scriptsize",
+            r"\setlength{\tabcolsep}{4pt}",
+            r"\begin{longtable}{p{2.10in}p{1.90in}rrrr}",
+            f"\\caption{{{cap_str}}}\\label{{tab:sim_tab_a1_full_grid}} \\\\",
             r"\toprule",
             r"Scenario & Estimator Arm & Bias & Emp.\ SE & RMSE & 95\% Cov. \\",
             r"\midrule",
+            r"\endfirsthead",
+            r"\multicolumn{6}{l}{\scriptsize\textit{Table~\ref{tab:sim_tab_a1_full_grid} (continued)}} \\",
+            r"\toprule",
+            r"Scenario & Estimator Arm & Bias & Emp.\ SE & RMSE & 95\% Cov. \\",
+            r"\midrule",
+            r"\endhead",
+            r"\midrule",
+            r"\multicolumn{6}{r}{\scriptsize\textit{Continued on next page}} \\",
+            r"\endfoot",
+            r"\bottomrule",
+            r"\endlastfoot",
         ]
         scen_items = list(sim_cells.items())
         for s_idx, (scen_id, arm_map) in enumerate(scen_items):
@@ -508,12 +518,11 @@ def build_adaptive_methodology_displays(
                     f"\\val{{{p}.rmse}} & \\val{{{p}.coverage}} \\\\"
                 )
             if s_idx < len(scen_items) - 1:
-                lines.append(r"\addlinespace")
+                lines.append(r"\addlinespace[2pt]")
         lines.extend(
             [
-                r"\bottomrule",
-                r"\end{tabular}",
-                r"\end{table}",
+                r"\end{longtable}",
+                r"}",
                 "",
             ]
         )

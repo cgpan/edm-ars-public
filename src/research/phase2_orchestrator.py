@@ -613,7 +613,7 @@ def _build_generic_displays(
     })
     palette = ["#D55E00", "#E69F00", "#56B4E9", "#009E73", "#0072B2", "#333333", "#CC79A7"]
     markers = ["o", "s", "^", "D", "P", "X", "*"]
-    plot_dgps = dgp_order[:8]
+    plot_dgps = focal_dgp_order[:8]
     x = np.arange(len(plot_dgps))
     offs = np.linspace(-0.26, 0.26, max(len(methods_order), 2)) if len(methods_order) > 1 else [0.0]
 
@@ -1788,53 +1788,67 @@ def draft_and_compile_candidate_manuscript(
     sections_spec = [
         (
             "abstract",
-            f"Write a crisp 150-{abs_max} word Abstract (STRICT HARD CAP: <= {abs_max} words!) stating the methodological gap, {abs_design_txt} "
-            "(R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
-            "macros, real-data empirical illustration takeaway, and practical guidance. Output ONLY abstract text.",
+            (
+                f"Write a crisp 150-{abs_max} word Abstract (STRICT HARD CAP: <= {abs_max} words!) stating the methodological gap, {abs_design_txt} "
+                "(R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
+                "macros, real-data empirical illustration takeaway, and practical guidance. Output ONLY abstract text."
+            ),
         ),
         (
             "introduction",
-            f"Write \\section{{{headings['introduction']}}}\\label{{sec:intro}} (1100-1400 words): motivate the methodological gap in substantive and statistical literature, "
-            "cite at least 10-15 foundational and contemporary works from the verified BibTeX catalog, preview the target estimand, and state neutral-comparison questions.",
+            (
+                f"Write \\section{{{headings['introduction']}}}\\label{{sec:intro}} (1350-1650 words across 6-8 substantive paragraphs): motivate the methodological gap in substantive and statistical literature, "
+                "cite at least 14-18 distinct foundational and contemporary works from the verified BibTeX catalog, preview the target estimand, and state neutral-comparison questions."
+            ),
         ),
         (
             "theory",
-            f"Write \\section{{{headings['theory']}}}\\label{{sec:theory}} (1300-1700 words): formalize the probability model, target estimand, identification assumptions "
-            "(using \\begin{assumption}...\\end{assumption} or \\begin{proposition}...\\end{proposition}), exact estimating equations for each competing arm, "
-            "and analytical/sandwich/Rubin variance estimators using 6-10 numbered display equations (\\begin{equation}...\\end{equation} or \\begin{align}...\\end{align}) "
-            "with clean unescaped LaTeX math subscripts (NEVER write \\_ inside math mode!). Do NOT invent empirical or simulation result numbers here.",
+            (
+                f"Write \\section{{{headings['theory']}}}\\label{{sec:theory}} (1550-1950 words across 3-4 subsections): formalize the probability model, target estimand, identification assumptions "
+                "(using \\begin{assumption}...\\end{assumption} or \\begin{proposition}...\\end{proposition}), exact estimating equations for each competing arm, "
+                "and analytical/sandwich/Rubin variance estimators using 7-10 numbered display equations (\\begin{equation}...\\end{equation} or \\begin{align}...\\end{align}) "
+                "with clean unescaped LaTeX math subscripts (NEVER write \\_ inside math mode!), citing 10-14 distinct classical and theoretical works from the verified BibTeX catalog. Do NOT invent empirical or simulation result numbers here."
+            ),
         ),
         (
             "methods",
-            f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (1150-1450 words): cover study objectives, "
-            "crossed factorial data-generating mechanisms, target estimands, competing estimators under strict neutrality (\\citet{boulesteix2013neutral}), "
-            f"and evaluation metrics with \\citet{{morris2019ademp}} MCSEs{meth_digest_txt}",
+            (
+                f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (1350-1650 words across 5-7 paragraphs): cover study objectives, "
+                "crossed factorial data-generating mechanisms, target estimands, competing estimators under strict neutrality (\\citet{boulesteix2013neutral}), "
+                f"and evaluation metrics with \\citet{{morris2019ademp}} MCSEs, citing 8-12 methodological design and variance works from the verified BibTeX catalog{meth_digest_txt}"
+            ),
         ),
         (
             "results",
-            f"Write \\section{{{headings['results']}}}\\label{{sec:results}} (1450-1850 words): report performance across "
-            f"all {scen_adj} scenarios referencing Table~\\ref{{tab:sim_tab1_performance}}, "
-            f"Figure~\\ref{{fig:sim_fig1_performance}}{fig3_clause}{app_clause} using ONLY verified \\val{{}} macros and strict 2xMCSE discipline.",
+            (
+                f"Write \\section{{{headings['results']}}}\\label{{sec:results}} (1650-2050 words across structured factor-effect subsections): synthesize main effects and interactions across "
+                f"all {scen_adj} scenarios referencing Table~\\ref{{tab:sim_tab1_performance}}, "
+                f"Figure~\\ref{{fig:sim_fig1_performance}}{fig3_clause}{app_clause} using ONLY verified \\val{{}} macros and strict 2xMCSE discipline."
+            ),
         ),
     ]
     if has_emp_displays:
         sections_spec.append(
             (
                 "empirical",
-                f"Write \\section{{{headings['empirical']}}}\\label{{sec:empirical}} (950-1250 words): report the real-data method "
-                "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
-                "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
-                "macros, stating raw and analytic sample sizes, clustering/weight handling, dataset contract adherence, and honest "
-                "non-causal scope where population truth is unobserved.",
+                (
+                    f"Write \\section{{{headings['empirical']}}}\\label{{sec:empirical}} (1150-1450 words across 4-6 paragraphs): report the real-data method "
+                    "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
+                    "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
+                    "macros, citing 4-6 substantive/survey design references, stating raw and analytic sample sizes, clustering/weight handling, dataset contract adherence, and honest "
+                    "non-causal scope where population truth is unobserved."
+                ),
             )
         )
     sections_spec.append(
         (
             "discussion",
-            f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (1150-1450 words): provide "
-            "neutral practitioner decision rules in structured prose (showing where each method shines and fails "
-            "strictly consistent with the paired 2xMCSE ledger; do NOT emit an inline \\begin{tabular} table inside Discussion), "
-            "connect to verified foundational and contemporary literature, and state limitations transparently.",
+            (
+                f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (1350-1650 words across 5-7 paragraphs): provide "
+                "neutral practitioner decision rules in structured prose (showing where each method shines and fails "
+                "strictly consistent with the paired 2xMCSE ledger; do NOT emit an inline \\begin{tabular} table inside Discussion), "
+                "connect to at least 10-14 verified foundational and contemporary works so total unique cited references across the paper exceeds 36, and state limitations transparently."
+            ),
         )
     )
 
@@ -2118,7 +2132,7 @@ def draft_and_compile_candidate_manuscript(
             r"\usepackage[utf8]{inputenc}",
             r"\usepackage[margin=1in]{geometry}",
             r"\usepackage{amsmath,amssymb,amsthm}",
-            r"\usepackage{booktabs,threeparttable}",
+            r"\usepackage{booktabs,threeparttable,longtable,array}",
             r"\usepackage{graphicx}",
             r"\usepackage{natbib}",
             r"\usepackage{hyperref}",
@@ -2296,6 +2310,12 @@ def draft_and_compile_candidate_manuscript(
     # and strip any legacy mid-body EDM-ARS branding stamp
     paper_tex = repair_corrupted_math_underscores(masked_tex)
     paper_tex = re.sub(r"\$([+-−]?\d+(?:\.\d+)?)\$", r"\1", paper_tex)
+    paper_tex = re.sub(
+        r"\\begin\{table\}\s*(?:\[[^\]]*\])?(?:(?!\\begin\{tabular|\\input\{|\\end\{table\}).)*\\end\{table\}",
+        "",
+        paper_tex,
+        flags=re.DOTALL,
+    )
     paper_tex = re.sub(
         r"[^.\n]*EDM-ARS,\s+an\s+automated\s+educational\s+data\s+mining\s+research\s+system[^.\n]*\.?",
         "",

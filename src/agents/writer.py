@@ -1024,10 +1024,27 @@ class Writer(BaseAgent):
             )
         if "method" in lowered:
             return (
-                "Cite methodological, estimator, and software sources "
-                "parenthetically with \\parencite{key} rather than narrative "
-                "\\textcite{key}, and attribute to each cited work only claims "
-                "stated in its abstract in the literature context."
+                "Cite at least 10-14 distinct methodological, estimator, and software sources "
+                "from the literature context parenthetically with \\parencite{key} rather than narrative "
+                "\\textcite{key}, attribute to each cited work only claims "
+                "stated in its abstract in the literature context, and include 2-4 numbered "
+                "display equations (\\begin{equation}...\\end{equation}) formally defining the target "
+                "estimand and the primary/comparator estimator with clean unescaped math subscripts."
+            )
+        if "literature" in lowered or "prior" in lowered or "related" in lowered:
+            return (
+                "Use \\parencite/\\textcite to synthesize at least 16-22 distinct empirical "
+                "and theoretical works from the literature context across thematic strands."
+            )
+        if "introduction" in lowered:
+            return (
+                "Use \\parencite/\\textcite to ground the problem in at least 12-16 distinct "
+                "foundational and contemporary works from the literature context."
+            )
+        if "discussion" in lowered or "framework" in lowered or "conceptual" in lowered:
+            return (
+                "Use \\parencite/\\textcite to connect arguments to at least 8-12 distinct "
+                "works from the literature context."
             )
         return "Use \\parencite/\\textcite for citations keyed to the literature context."
 
@@ -2255,6 +2272,7 @@ class Writer(BaseAgent):
             )
         else:
             _name_clause = ", and keep 'HSLS:09' exactly as written"
+        abs_prompt_hi = max(abs_lo + 10, abs_hi - 14) if abs_hi <= 165 else (abs_hi - 10)
         front_task = (
             "## TASK (front matter only)\n"
             "Write ONLY the manuscript front matter as LaTeX: a"
@@ -2263,7 +2281,7 @@ class Writer(BaseAgent):
             " genuine short title, NOT the first words of a longer full title"
             f"{_name_clause}), a"
             " \\begin{abstract}...\\end{abstract}"
-            f" block ({abs_lo}-{abs_hi} words, the venue's own limit), and a"
+            f" block ({abs_lo}-{abs_prompt_hi} words; STRICT HARD PORTAL CAP <= {abs_hi} words), and a"
             " \\keywords{...} line (4-6 keywords). Nothing else - no"
             " sections, no preamble. Every numeral in the abstract MUST be a "
             "\\val{<key>} from the Verified-numbers block (a four-digit year "
@@ -2278,7 +2296,9 @@ class Writer(BaseAgent):
             " \\val keys for the primary estimate and for both interval bounds);"
             " (5) the main secondary result, if there is one; (6) the scope of"
             " the conclusion. Do not describe the paper's own honesty or"
-            " contribution; report the finding. Use policy or intervention"
+            " contribution; report the finding. If mentioning an E-value, report"
+            " the point and interval E-value keys directly as sensitivity quantities"
+            " without calling the result 'fragile' or a 'fragility bound'. Use policy or intervention"
             " language ONLY if the research_spec declares a manipulable"
             " treatment. Never claim national representativeness unless a"
             " weighted estimate is reported."
@@ -2337,6 +2357,43 @@ class Writer(BaseAgent):
                 front = prefix + audited_abs + suffix
                 abstract_text = audited_abs
 
+        # V10 portal abstract hard-cap governor: ensure expanded abstract words <= abs_hi
+        if self._v7_enabled() and abstract_text.strip() and abs_hi:
+            def _count_abs_expanded(raw_abs: str) -> int:
+                exp_a = re.sub(
+                    r"\\val\{([^}]+)\}",
+                    lambda m: mf_macro_map.get(m.group(1).strip(), "0.00"),
+                    raw_abs,
+                )
+                exp_a = re.sub(r"\\(?:cite|citep|citet|parencite|textcite|autocite)[a-zA-Z*]*\{[^}]+\}", "AuthorYear", exp_a)
+                exp_a = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?", " ", exp_a)
+                exp_a = re.sub(r"[{}$~]", " ", exp_a)
+                return len(re.findall(r"\b[A-Za-z0-9][A-Za-z0-9.\-]*\b", exp_a))
+
+            cur_abs_w = _count_abs_expanded(abstract_text)
+            if cur_abs_w > abs_hi:
+                trim_prompt = (
+                    f"Tighten the LaTeX abstract body below from {cur_abs_w} words to strictly "
+                    f"{abs_lo}-{max(abs_lo, abs_hi - 8)} words (HARD CAP: <= {abs_hi - 5} words). "
+                    "PRESERVE EVERY \\val{...} macro for sample size n, primary estimate, and both confidence "
+                    "interval bounds verbatim, and do NOT use the words 'fragile' or 'fragility'. "
+                    "Return ONLY the tightened abstract body text (no \\begin{abstract} wrapper):\n\n"
+                    f"{abstract_text}"
+                )
+                trimmed_cand = self._extract_latex(_make_repair_call("writer_prose")(trim_prompt)).strip()
+                trimmed_cand = re.sub(r"^\\begin\{abstract\}|\\end\{abstract\}$", "", trimmed_cand).strip()
+                if trimmed_cand and "\\val{" in trimmed_cand and _count_abs_expanded(trimmed_cand) <= abs_hi:
+                    trimmed_cand = self._revise_until_valid(
+                        name="Abstract",
+                        body=trimmed_cand,
+                        allowed=entries,
+                        entries=entries,
+                        abstract=True,
+                    )
+                    if _count_abs_expanded(trimmed_cand) <= abs_hi:
+                        front = prefix + trimmed_cand + suffix
+                        abstract_text = trimmed_cand
+
         sections_tex: list[str] = []
         sections_by_name: dict[str, str] = {}
         section_order: list[str] = []
@@ -2370,6 +2427,17 @@ class Writer(BaseAgent):
                     "\n\nRUN-LOCAL LESSONS (do NOT repeat these errors caught in earlier sections):\n"
                     + "\n".join(f"- {lesson}" for lesson in run_local_lessons)
                 )
+            min_sec_words = int(words * 0.90)
+            max_sec_words = int(words * 1.15)
+            min_paras = max(4, words // 190)
+            v10_depth_clause = (
+                f"\n\nVENUE DEPTH & SENSITIVITY SEMANTICS: Develop this section to full publication depth "
+                f"({min_sec_words}-{max_sec_words} prose words across at least {min_paras} substantive paragraphs). "
+                "When reporting an E-value, state the minimum unmeasured-confounder risk-ratio association directly "
+                "without calling the result 'fragile' or 'fragility'."
+                if self._v7_enabled()
+                else ""
+            )
             section_task = (
                 f"## TASK (one section only)\n"
                 f"Write ONLY the \\section{{{name}}} of the journal "
@@ -2406,6 +2474,7 @@ class Writer(BaseAgent):
                 " first mentioned. Never invent a display id, never write a"
                 " display the context does not list, and do not describe a"
                 " figure beyond its recorded metadata."
+                + v10_depth_clause
                 + lessons_clause
             )
             section_claim_cards = _section_claim_cards_block(name)
@@ -2475,6 +2544,39 @@ class Writer(BaseAgent):
                 )
 
             # §2.1.5: validate BEFORE the section joins the manuscript.
+            if (
+                self._v7_enabled()
+                and getattr(profile, "body_words_min", 0)
+                and int(getattr(profile, "body_words_min", 0) or 0) >= 7500
+                and words >= 900
+            ):
+                plain_sec_w = len(re.findall(r"\b[A-Za-z]{2,}\b", re.sub(r"\\[a-zA-Z]+\*?(?:\{[^{}]*\})?", " ", body)))
+                if plain_sec_w < int(words * 0.78):
+                    expand_task = (
+                        f"## TASK (expand section depth to venue word floor)\n"
+                        f"The draft of \\section{{{name}}} below is only ~{plain_sec_w} prose words, below the venue's "
+                        f"{min_sec_words}-{max_sec_words} word target. Expand it to {min_sec_words}-{max_sec_words} substantive "
+                        "academic prose words while preserving ALL existing [[TABLE:...]] / [[FIGURE:...]] placeholders, "
+                        "display equations, and exact \\val{<key>} macros (do NOT invent unverified numerals, do NOT add "
+                        "duplicate section headings, and cite additional relevant works from the literature context where appropriate):\n\n"
+                        f"{body}"
+                    )
+                    exp_resp = self._call_role_recovering(
+                        role_key,
+                        [section_block, section_claim_cards, expand_task] if section_claim_cards else [section_block, expand_task],
+                        base_context=base_context,
+                        max_tokens=14000,
+                    )
+                    exp_body = self._extract_latex(exp_resp)
+                    if exp_body and exp_body != _MINIMAL_STUB_TEX:
+                        exp_body, _ = strip_scaffolding(exp_body)
+                        exp_body = self._sanitize_citation_commands(exp_body)
+                        if heading not in exp_body and f"\\section*{{{name}}}" not in exp_body:
+                            exp_body = heading + "\n" + exp_body.lstrip()
+                        exp_w = len(re.findall(r"\b[A-Za-z]{2,}\b", re.sub(r"\\[a-zA-Z]+\*?(?:\{[^{}]*\})?", " ", exp_body)))
+                        if exp_w > plain_sec_w:
+                            body = exp_body
+
             body = self._revise_until_valid(
                 name=name,
                 body=body,
@@ -2607,6 +2709,11 @@ class Writer(BaseAgent):
             max_tokens=12000,
         )
         bibtex = self._extract_bibtex(bib_resp) or fallback_bibtex
+        if fallback_bibtex and bibtex and bibtex != fallback_bibtex:
+            existing_bib_keys = set(re.findall(r"@\w+\s*\{\s*([^,\s]+)", bibtex))
+            for entry_m in re.finditer(r"(@\w+\s*\{\s*([^,\s]+).*?\n\})", fallback_bibtex, flags=re.DOTALL):
+                if entry_m.group(2).strip() not in existing_bib_keys:
+                    bibtex = bibtex.rstrip() + "\n\n" + entry_m.group(1) + "\n"
 
         synthetic = (
             front.strip()

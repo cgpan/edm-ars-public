@@ -69,12 +69,10 @@ and `--- TEMPLATE END ---` markers. Fill each `%%PLACEHOLDER:SLOT_NAME%%`
 marker with content; never modify structural LaTeX commands, never add
 `\usepackage` lines and never change author information.
 
-The Methods section (within METHODS_DATA or as a standalone paragraph at the
-end of that subsection) includes this exact sentence:
-
-> This study was conducted using EDM-ARS, an automated educational data mining
-> research system. All data preparation, model training, evaluation, and
-> manuscript generation were performed programmatically.
+The automated-system provenance note is already rendered in the frontmatter
+`\authornote` of the venue template by QMARS (Quantitative Methods Automated
+Research System); do NOT insert a legacy mid-body `"EDM-ARS, an automated
+educational data mining research system"` boilerplate sentence inside Method.
 
 ## Researcher prose (style card)
 

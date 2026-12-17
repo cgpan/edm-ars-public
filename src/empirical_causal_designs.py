@@ -940,6 +940,32 @@ def run_mi_rubin_causal_sensitivity(
     }
 
 
+def _coerce_empirical_series(s: pd.Series, *, is_binary_target: bool = False) -> pd.Series:
+    """Convert numeric or NCES string-labeled survey columns into float Series while preserving missingness as NaN."""
+    num = pd.to_numeric(s, errors="coerce")
+    if int(num.notna().sum()) >= max(15, int(0.25 * len(s))):
+        # Map negative NCES missingness codes (-9..-1) to NaN
+        return num.where(num >= -0.0001 if is_binary_target else ~num.isin([-9, -8, -7, -6, -5, -4, -3, -1]))
+    missing_tokens = {
+        "", "nan", "none", "null", "na", "n/a", "missing",
+        "unit non-response", "item legitimate skip/na", "component not applicable", "don't know",
+    }
+    cleaned = s.astype(str).str.strip()
+    is_miss = s.isna() | cleaned.str.lower().isin(missing_tokens)
+    low = cleaned.str.lower()
+    if is_binary_target:
+        pos_map = {"yes": 1.0, "true": 1.0, "1": 1.0, "1.0": 1.0, "attended": 1.0}
+        neg_map = {"no": 0.0, "false": 0.0, "0": 0.0, "0.0": 0.0, "did not attend": 0.0}
+        mapped = low.map({**pos_map, **neg_map})
+        if int(mapped.notna().sum()) >= 15:
+            return mapped.where(~is_miss)
+    codes, uniques = pd.factorize(cleaned.where(~is_miss), sort=True)
+    if len(uniques) == 0:
+        return pd.Series(np.nan, index=s.index, dtype=float)
+    out = pd.Series(np.where(codes >= 0, codes.astype(float), np.nan), index=s.index, dtype=float)
+    return out
+
+
 def execute_declared_empirical_sensitivities(
     df: pd.DataFrame,
     *,
@@ -958,12 +984,52 @@ def execute_declared_empirical_sensitivities(
     from pathlib import Path
 
     cov_list = [c for c in covariate_cols if c in df.columns and c not in (outcome_col, treatment_col)]
-    base_cols = [outcome_col, treatment_col, *cov_list]
-    work = pd.DataFrame({c: pd.to_numeric(df[c], errors="coerce") for c in base_cols})
+    work_dict: dict[str, pd.Series] = {
+        outcome_col: _coerce_empirical_series(df[outcome_col], is_binary_target=True),
+        treatment_col: _coerce_empirical_series(df[treatment_col], is_binary_target=False),
+    }
+    expanded_covs: list[str] = []
+    for c in cov_list:
+        num_c = pd.to_numeric(df[c], errors="coerce")
+        if int(num_c.notna().sum()) >= max(15, int(0.25 * len(df))):
+            work_dict[c] = num_c.where(~num_c.isin([-9, -8, -7, -6, -5, -4, -3, -1]))
+            expanded_covs.append(c)
+        else:
+            coerced = _coerce_empirical_series(df[c], is_binary_target=False)
+            n_lvls = int(coerced.dropna().nunique())
+            if 2 <= n_lvls <= 12:
+                dummies = pd.get_dummies(coerced, prefix=c, drop_first=True, dtype=float)
+                for dc in dummies.columns:
+                    work_dict[str(dc)] = dummies[dc].where(coerced.notna())
+                    expanded_covs.append(str(dc))
+            elif n_lvls > 12:
+                work_dict[c] = coerced
+                expanded_covs.append(c)
+    cov_list = expanded_covs
+    work = pd.DataFrame(work_dict)
+    # If treatment is continuous (many distinct levels) while target contrast is binary median split,
+    # preserve continuous unless > 2 levels and outcome is binary (aligning binary treatment contrast scale).
+    raw_t_series = work[treatment_col]
+    if int(raw_t_series.dropna().nunique()) > 2 and int(work[outcome_col].dropna().nunique()) == 2:
+        t_med = float(raw_t_series.median())
+        work[treatment_col] = pd.Series(
+            np.where(raw_t_series.notna(), (raw_t_series >= t_med).astype(float), np.nan),
+            index=work.index,
+            dtype=float,
+        )
+
     cc_mask = work.notna().all(axis=1)
     df_cc = work.loc[cc_mask].reset_index(drop=True)
     if len(df_cc) < 15:
         raise ValueError(f"Complete-case sample too small ({len(df_cc)}) for sensitivity battery.")
+
+    mi_keep = work[outcome_col].notna() & work[treatment_col].notna()
+    mi_input = work.loc[mi_keep].copy()
+    if cluster_col and cluster_col in df.columns:
+        mi_input[cluster_col] = df.loc[mi_keep, cluster_col]
+    if weight_col and weight_col in df.columns:
+        mi_input[weight_col] = df.loc[mi_keep, weight_col]
+    mi_input = mi_input.reset_index(drop=True)
 
     cl_cc = (
         df.loc[cc_mask, cluster_col].astype(str).to_numpy()
@@ -986,7 +1052,7 @@ def execute_declared_empirical_sensitivities(
 
     # 2. Stochastic Multiple Imputation (`M >= 5`) + Barnard-Rubin pooling
     mi_res = run_mi_rubin_causal_sensitivity(
-        df,
+        mi_input,
         outcome_col=outcome_col,
         treatment_col=treatment_col,
         covariate_cols=cov_list,

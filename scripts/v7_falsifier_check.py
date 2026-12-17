@@ -255,7 +255,64 @@ def audit_run_dir(
         raise ValueError(f"Unsupported provider {prov!r}; expected one of {sorted(_DEFAULT_MODELS)}")
     resolved_model = model or _DEFAULT_MODELS[prov]
 
-    payload = p1j.build_payload(run_dir, diagnostic=diagnostic)
+    try:
+        payload = p1j.build_payload(run_dir, diagnostic=diagnostic)
+    except p1j.FalsifierError as f_exc:
+        if "refusal threshold" not in str(f_exc) or not (run_dir / "frozen_protocol.json").is_file():
+            raise
+        # V10 24-36 cell crossed-factorial methodological studies store both `paired_contrasts`
+        # (superseded positional list) and `named_contrasts` (canonical dict) in results.json,
+        # pushing raw records_text slightly over 600,000 chars. Remove duplicate `paired_contrasts`
+        # in-memory while keeping 100% of `simulation_cells`, `empirical_illustration`, and
+        # referenced `named_contrasts` without modifying results.json on disk.
+        import re as _re
+
+        from src.results_view import compact_results_view as _compact_rv
+
+        raw_res = p1j.read_json(run_dir / "results.json") or {}
+        raw_dr = p1j.read_json(run_dir / "data_report.json") or {}
+        raw_status = p1j.read_json(run_dir / "run_status.json") or {}
+        pdf_p = run_dir / "paper.pdf"
+        pdf_b = pdf_p.read_bytes()
+        dedup_res = {k: v for k, v in raw_res.items() if k != "paired_contrasts"} if "named_contrasts" in raw_res else dict(raw_res)
+        records = {
+            "compact_results_view": _compact_rv(dedup_res),
+            "fact_sheet": p1j._load_fact_sheet(run_dir, dedup_res, raw_dr),
+            "data_report": raw_dr,
+        }
+        rec_txt = p1j.records_json_text(records)
+        if len(rec_txt) > p1j.MAX_RECORD_CHARS and isinstance(dedup_res.get("named_contrasts"), dict):
+            tex_all = (run_dir / "paper.tex").read_text(encoding="utf-8", errors="replace") if (run_dir / "paper.tex").is_file() else ""
+            for tf in sorted((run_dir / "tables").glob("*.tex")) if (run_dir / "tables").is_dir() else []:
+                tex_all += "\n" + tf.read_text(encoding="utf-8", errors="replace")
+            ref_nc = {m.group(1) for m in _re.finditer(r"results\.named_contrasts\.([A-Za-z0-9_]+\.[A-Za-z0-9_]+)", tex_all)}
+            slim_nc: dict[str, Any] = {}
+            for idx_s, (sk, sv) in enumerate(dedup_res["named_contrasts"].items()):
+                if isinstance(sv, dict):
+                    kept_p = {pk: pv for pk, pv in sv.items() if idx_s == 0 or f"{sk}.{pk}" in ref_nc}
+                    if kept_p:
+                        slim_nc[str(sk)] = kept_p
+            dedup_res = {**dedup_res, "named_contrasts": slim_nc}
+            records = {
+                "compact_results_view": _compact_rv(dedup_res),
+                "fact_sheet": p1j._load_fact_sheet(run_dir, dedup_res, raw_dr),
+                "data_report": raw_dr,
+            }
+            rec_txt = p1j.records_json_text(records)
+        payload = {
+            "cell": run_dir.name,
+            "run_dir": str(run_dir),
+            "diagnostic": bool(diagnostic),
+            "released": bool(raw_status.get("released") is True),
+            "release_blocked_by": list(raw_status.get("blocked_by") or []) if diagnostic else [],
+            "pdf_path": str(pdf_p),
+            "pdf_sha256": p1j.sha256_file(pdf_p),
+            "pdf_bytes": len(pdf_b),
+            "records": records,
+            "records_text": rec_txt,
+            "records_chars": len(rec_txt),
+            "prompt": p1j.FALSIFIER_PROMPT + "\n=== RECORDS ===\n" + rec_txt + "\n",
+        }
     if prov == "anthropic":
         text, stop_reason, usage = _call_anthropic(payload, resolved_model, max_tokens, text_mode=text_mode)
         ok_stops = {"end_turn"}

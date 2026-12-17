@@ -175,10 +175,38 @@ def build_pdf_audit_prompt(output_dir: str | Path) -> dict[str, Any]:
     if not isinstance(data_report, dict):
         data_report = {}
 
+    # V10 24-36 cell crossed-factorial grids emit 7,000+ pairwise contrasts (>1.2 MB),
+    # which would otherwise exceed MAX_RECORD_CHARS and truncate mid-JSON. Keep 100% of
+    # simulation_cells, empirical_illustration, and all named_contrasts referenced in paper.tex.
+    results_for_audit = results
+    sim_cells = results.get("simulation_cells")
+    if isinstance(sim_cells, Mapping) and len(sim_cells) > 8:
+        tex_src = (run_dir / "paper.tex").read_text(encoding="utf-8", errors="replace") if (run_dir / "paper.tex").is_file() else ""
+        ref_nc_prefixes = {
+            m.group(1)
+            for m in re.finditer(r"results\.named_contrasts\.([A-Za-z0-9_]+\.[A-Za-z0-9_]+)", tex_src)
+        }
+        pruned_res = {k: v for k, v in results.items() if k != "paired_contrasts"}
+        nc_all = results.get("named_contrasts")
+        if isinstance(nc_all, Mapping):
+            kept_nc: dict[str, Any] = {}
+            for idx_sc, (sc_k, sc_v) in enumerate(nc_all.items()):
+                if not isinstance(sc_v, Mapping):
+                    continue
+                sub_nc = {
+                    pair_k: pair_v
+                    for pair_k, pair_v in sc_v.items()
+                    if idx_sc == 0 or f"{sc_k}.{pair_k}" in ref_nc_prefixes
+                }
+                if sub_nc:
+                    kept_nc[str(sc_k)] = sub_nc
+            pruned_res["named_contrasts"] = kept_nc
+        results_for_audit = pruned_res
+
     from src.results_view import compact_results_view
 
-    compact_view = compact_results_view(results)
-    fact_sheet = _load_or_build_fact_sheet(run_dir, results, data_report)
+    compact_view = compact_results_view(results_for_audit)
+    fact_sheet = _load_or_build_fact_sheet(run_dir, results_for_audit, data_report)
 
     records_parts = [
         _compact_json("compact_results_view") + ":" + _compact_json(compact_view),

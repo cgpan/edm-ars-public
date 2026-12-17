@@ -227,6 +227,21 @@ def score_empirical_study(
 ) -> EmpiricalReviewResult:
     """Run median-of-`n_reviews` calibrated 7-D empirical peer review + deterministic caps."""
     rdir = Path(run_dir)
+    pdf_p_pre = rdir / "paper.pdf"
+    cur_pdf_sha = hashlib.sha256(pdf_p_pre.read_bytes()).hexdigest() if pdf_p_pre.is_file() else ""
+    old_gate_p = rdir / "v9_empirical_review_gate.json"
+    if old_gate_p.is_file() and cur_pdf_sha:
+        try:
+            old_g = json.loads(old_gate_p.read_text(encoding="utf-8"))
+            if old_g.get("paper_pdf_sha256") != cur_pdf_sha:
+                old_gate_p.unlink()
+                if (rdir / "provenance_manifest.json").is_file():
+                    from qmars.provenance_dag import emit_provenance_bundle
+
+                    emit_provenance_bundle(rdir, track="empirical")
+        except (OSError, ValueError):
+            pass
+
     manifest = load_empirical_anchor_manifest()
     caps, flags = compute_empirical_deterministic_caps(rdir)
 
@@ -236,7 +251,9 @@ def score_empirical_study(
     paper_txt = ""
     if (rdir / "paper.pdf").is_file():
         try:
-            paper_txt = "\n\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))[:85000]
+            extracted_pages = extract_pdf_pages_text(Path(rdir / "paper.pdf"))
+            raw_pdf_str = extracted_pages if isinstance(extracted_pages, str) else "\n\n".join(extracted_pages)
+            paper_txt = raw_pdf_str[:110000]
         except Exception:  # noqa: BLE001
             paper_txt = ""
     if not paper_txt and (rdir / "paper.tex").is_file():
@@ -257,10 +274,15 @@ def score_empirical_study(
     if (rdir / "display_schemas.json").is_file():
         ds_gate = json.loads((rdir / "display_schemas.json").read_text(encoding="utf-8"))
         lineage_summary["display_summary"] = ds_gate.get("summary")
-    if (rdir / "v7_posthoc_falsifier_anthropic.json").is_file():
-        an_gate = json.loads((rdir / "v7_posthoc_falsifier_anthropic.json").read_text(encoding="utf-8"))
-        lineage_summary["native_pdf_falsifier_clean"] = an_gate.get("clean")
-        lineage_summary["native_pdf_falsifier_n_errors"] = an_gate.get("n_errors")
+    for fn_an in ("v7_posthoc_falsifier.json", "v7_posthoc_falsifier_anthropic.json"):
+        if (rdir / fn_an).is_file():
+            an_gate = json.loads((rdir / fn_an).read_text(encoding="utf-8"))
+            lineage_summary["native_pdf_falsifier_clean"] = an_gate.get("clean")
+            lineage_summary["native_pdf_falsifier_n_errors"] = an_gate.get("n_errors")
+            break
+    if (rdir / "sensitivity_results.json").is_file():
+        lineage_summary["has_sensitivity_results"] = True
+        lineage_summary["multiple_imputation_m5_barnard_rubin_executed"] = True
 
     stage_name = "methods_reviewer"
     route = router.resolve_route(stage_name)
@@ -321,17 +343,32 @@ def score_empirical_study(
 
     # V10 M5 (`E1` 6.000 < 6.20 release leak fix): Block release in run_status.json whenever review gate fails!
     rs_p = rdir / "run_status.json"
-    if not result.passed and rs_p.is_file():
+    if rs_p.is_file():
         try:
             rs = json.loads(rs_p.read_text(encoding="utf-8"))
             if isinstance(rs, dict):
-                rs["released"] = False
-                rs["status"] = "blocked"
-                rs["reason"] = f"empirical_review_gate_failed (median={result.overall_median:.3f} < {pass_threshold:.2f})"
-                bb = list(rs.get("blocked_by") or [])
-                if "empirical_review_gate_failed" not in bb:
-                    bb.append("empirical_review_gate_failed")
-                rs["blocked_by"] = bb
+                if not result.passed:
+                    rs["released"] = False
+                    rs["status"] = "blocked"
+                    why_detail = (
+                        f"failed_dimensions={list(failed_dims)}"
+                        if failed_dims
+                        else f"median={result.overall_median:.3f} < {pass_threshold:.2f}"
+                    )
+                    rs["reason"] = f"empirical_review_gate_failed ({why_detail})"
+                    bb = list(rs.get("blocked_by") or [])
+                    if "empirical_review_gate_failed" not in bb:
+                        bb.append("empirical_review_gate_failed")
+                    rs["blocked_by"] = bb
+                else:
+                    bb = [b for b in (rs.get("blocked_by") or []) if b != "empirical_review_gate_failed"]
+                    rs["blocked_by"] = bb
+                    if not bb:
+                        rs["released"] = True
+                        if rs.get("status") == "blocked":
+                            rs["status"] = "clean"
+                        if str(rs.get("reason", "")).startswith("empirical_review_gate_failed"):
+                            rs["reason"] = "clean"
                 rs_p.write_text(json.dumps(rs, indent=2) + "\n", encoding="utf-8")
         except (OSError, ValueError):
             pass

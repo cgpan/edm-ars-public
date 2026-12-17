@@ -195,15 +195,15 @@ def _expand_tex_inputs(tex: str, base_dir: Path) -> tuple[str, list[str]]:
 
 
 def _load_macro_map(base_dir: Path) -> dict[str, str]:
-    """Parse `numbers.tex` macro definitions so `\val{key}` expands for word/format audits."""
+    """Parse `numbers.tex` macro definitions (`val@` and `num@`) so `\\val{key}` expands for word/format audits."""
     macro_map: dict[str, str] = {}
     num_p = base_dir / "numbers.tex"
     if not num_p.is_file():
         return macro_map
     txt = num_p.read_text(encoding="utf-8", errors="replace")
-    for m in re.finditer(r"\\expandafter\\def\\csname\s+val@([^\\]+)\\endcsname\{([^}]*)\}", txt):
+    for m in re.finditer(r"\\expandafter\\(?:def|newcommand)\\csname\s*(?:val|num)@([^\\]+)\\endcsname\{([^}]*)\}", txt):
         macro_map[m.group(1).strip()] = m.group(2).strip()
-    for m in re.finditer(r"\\namedef\{val@([^}]+)\}\{([^}]*)\}", txt):
+    for m in re.finditer(r"\\namedef\{(?:val|num)@([^}]+)\}\{([^}]*)\}", txt):
         macro_map[m.group(1).strip()] = m.group(2).strip()
     return macro_map
 
@@ -652,7 +652,7 @@ class VenueParityComparator:
         if tables_dir.is_dir():
             for tf in sorted(tables_dir.glob("*.tex")):
                 rel = f"tables/{tf.name}"
-                if rel not in input_norm and tf.name not in tex:
+                if rel not in input_norm and tf.name not in tex and tf.stem not in expanded_tex:
                     orphaned_files.append(rel)
         figures_dir = rdir / "figures"
         if figures_dir.is_dir():
