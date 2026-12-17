@@ -62,6 +62,7 @@ from src.research.reference_packages import format_reference_packages_prompt_blo
 from src.research.sanity_oracle import (
     evaluate_sanity_on_results,
     run_sanity_oracle_subprocess,
+    validate_estimator_semantics_ast,
 )
 from src.venues import VenueProfile, load_venue, structure_block
 from src.research.gap_discovery import GapMemo
@@ -148,8 +149,13 @@ def load_approved_memo(candidate_dir: str | Path) -> tuple[GapMemo, str]:
     )
 
 
-def validate_generated_sim_ast(code: str) -> list[str]:
-    """Static AST safety + provenance check on autonomously generated simulation scripts."""
+def validate_generated_sim_ast(
+    code: str,
+    *,
+    arms: Sequence[str] = (),
+    methods_description: str = "",
+) -> list[str]:
+    """Static AST safety + provenance + estimator semantic check on autonomously generated simulation scripts."""
     errors: list[str] = []
     if not (code or "").strip():
         return ["Generated simulation code is empty."]
@@ -176,6 +182,8 @@ def validate_generated_sim_ast(code: str) -> list[str]:
         errors.append("Generated simulation script must verify frozen protocol SHA-256 via verify_frozen().")
     if "run_study" not in code:
         errors.append("Generated simulation script must define entrypoint function run_study(frozen_protocol_path, output_dir, replications=None).")
+    if arms:
+        errors.extend(validate_estimator_semantics_ast(code, arms=arms, methods_description=methods_description))
     return errors
 
 
@@ -346,8 +354,12 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
 
 
 _DISPLAY_ACRONYMS = frozenset(
-    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "fpc", "se", "rct", "ema", "cc", "mice"}
+    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "glmm", "fpc", "se", "rct", "ema", "cc", "mice", "cv", "icc", "ate", "att", "atc", "brr", "fiml", "wlsmv", "mlr", "rmsea", "cfi", "srmr"}
 )
+_DISPLAY_MIXED_CASE: dict[str, str] = {
+    "iate": "iATE",
+    "cate": "cATE",
+}
 
 _COMPOUND_TOKEN_MAP: tuple[tuple[str, str], ...] = (
     ("personmeancentered", "Person-Mean-Centered"),
@@ -356,6 +368,7 @@ _COMPOUND_TOKEN_MAP: tuple[tuple[str, str], ...] = (
     ("structurednonresponse", "Structured Nonresponse"),
     ("clusterweighted", "Cluster-Weighted"),
     ("crossfitted", "Cross-Fitted"),
+    ("crosstted", "Cross-Fitted"),
     ("shortt", "Short-T"),
     ("longt", "Long-T"),
     ("highmiss", "High-Missingness"),
@@ -386,25 +399,30 @@ def _humanize_display_label(raw: str) -> str:
         head_clean = _humanize_display_label(head.strip())
         tail_clean = re.sub(r"\s+", " ", tail.strip())
         return f"{head_clean} ({tail_clean})".replace("%", r"\%").replace("&", r"\&")
-    if " " in txt and "_" not in txt:
-        return txt.replace("_", " ").replace("%", r"\%").replace("&", r"\&")
     parts = [p for p in re.split(r"[_\s]+", txt) if p]
     out: list[str] = []
     for p in parts:
-        low = p.lower()
-        if low in _DISPLAY_ACRONYMS:
-            out.append(low.upper())
-        elif len(p) == 1 and p.isalpha():
-            out.append(p.upper())
-        elif p.isupper() and len(p) <= 6:
+        clean_p = p.strip("(),;:")
+        prefix = p[: len(p) - len(p.lstrip("("))]
+        suffix = p[len(p.rstrip("),;:")) :]
+        low = clean_p.lower()
+        if low in _DISPLAY_MIXED_CASE:
+            out.append(f"{prefix}{_DISPLAY_MIXED_CASE[low]}{suffix}")
+        elif low in _DISPLAY_ACRONYMS:
+            out.append(f"{prefix}{low.upper()}{suffix}")
+        elif re.match(r"^[jntgm](\d+)$", low):
+            out.append(f"{prefix}{low[0].upper()}={low[1:]}{suffix}")
+        elif len(clean_p) == 1 and clean_p.isalpha():
+            out.append(f"{prefix}{clean_p.upper()}{suffix}")
+        elif clean_p.isupper() and len(clean_p) <= 6:
             out.append(p)
         else:
-            out.append(p[0].upper() + p[1:])
+            out.append(f"{prefix}{clean_p[0].upper() + clean_p[1:]}{suffix}" if clean_p else p)
     return " ".join(out).replace("%", r"\%").replace("&", r"\&")
 
 
 def _populate_named_contrasts_and_reconcile(results_obj: dict[str, Any]) -> None:
-    """Populate self-describing `results.named_contrasts.<dgp>.<armA>_vs_<armB>.<metric>.*` and drop inconsistent paired_contrasts."""
+    """Populate self-describing `results.named_contrasts.<dgp>.<armA>_vs_<armB>.<metric>.*` unifying replicate-paired & marginal contrasts."""
     sim_cells = results_obj.get("simulation_cells") or {}
     pc = results_obj.get("paired_contrasts")
     if isinstance(pc, Mapping) and pc:
@@ -452,7 +470,68 @@ def _populate_named_contrasts_and_reconcile(results_obj: dict[str, Any]) -> None
             "threshold_2mcse": round(thr_val, 6),
             "exceeds_2mcse": bool(item.get("exceeds_2mcse", False)),
             "winner": str(item.get("winner") or ""),
+            "contrast_mode": "unpaired",
         }
+
+    # Unify with replicate-paired contrasts whenever available so \val{results.named_contrasts.*}
+    # and CLM_METH_PAIRWISE_2XMCSE_MATRIX share the EXACT same paired 2xMCSE thresholds & verdicts!
+    valid_pc = results_obj.get("paired_contrasts")
+    if isinstance(valid_pc, Mapping) and valid_pc:
+        paired_lookup: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        for dgp_id, blk in valid_pc.items():
+            sd = re.sub(r"[^A-Za-z0-9_]", "_", str(dgp_id or "cell"))
+            c_list = blk.get("contrasts") if isinstance(blk, Mapping) else (blk if isinstance(blk, list) else [])
+            for c in c_list or []:
+                if not isinstance(c, Mapping):
+                    continue
+                raw_ma = str(c.get("method_a") or "arm_a")
+                raw_mb = str(c.get("method_b") or "arm_b")
+                ma = re.sub(r"[^A-Za-z0-9_]", "_", raw_ma)
+                mb = re.sub(r"[^A-Za-z0-9_]", "_", raw_mb)
+                pair_key = f"{ma}_vs_{mb}"
+                for m_tag, d_key, mcse_key, ex_key, win_key in (
+                    ("rmse", "delta_rmse", "mcse_delta_rmse", "rmse_exceeds_2x_mcse", "rmse_winner"),
+                    ("abs_bias", "delta_abs_bias", "mcse_delta_abs_bias", "abs_bias_exceeds_2x_mcse", "abs_bias_winner"),
+                    ("bias", "delta_bias", "mcse_delta_bias", "abs_bias_exceeds_2x_mcse", "abs_bias_winner"),
+                    ("coverage", "delta_coverage", "mcse_delta_coverage", "coverage_exceeds_2x_mcse", "coverage_winner"),
+                ):
+                    if d_key not in c or mcse_key not in c:
+                        continue
+                    diff_v = float(c.get(d_key) or 0.0)
+                    thr_v = 2.0 * float(c.get(mcse_key) or 0.0)
+                    ex_v = bool(c.get(ex_key, abs(diff_v) > thr_v))
+                    win_v = str(c.get(win_key) or ("tie_within_2mcse" if not ex_v else ""))
+                    rec_p = {
+                        "diff_a_minus_b": round(diff_v, 6),
+                        "abs_diff": round(abs(diff_v), 6),
+                        "threshold_2mcse": round(thr_v, 6),
+                        "exceeds_2mcse": ex_v,
+                        "winner": win_v,
+                        "contrast_mode": "paired",
+                    }
+                    named.setdefault(sd, {}).setdefault(pair_key, {})[m_tag] = rec_p
+                    paired_lookup[(str(dgp_id), raw_ma, raw_mb, m_tag)] = rec_p
+
+        # Synchronize pairwise_comparisons list entries with paired verdicts as well
+        pw_list = results_obj.get("pairwise_comparisons")
+        if isinstance(pw_list, list):
+            for item in pw_list:
+                if not isinstance(item, dict):
+                    continue
+                k_fwd = (
+                    str(item.get("dgp_id") or ""),
+                    str(item.get("method_a") or ""),
+                    str(item.get("method_b") or ""),
+                    str(item.get("metric") or ""),
+                )
+                if k_fwd in paired_lookup:
+                    pr = paired_lookup[k_fwd]
+                    item["difference_a_minus_b"] = pr["diff_a_minus_b"]
+                    item["threshold_2mcse"] = pr["threshold_2mcse"]
+                    item["exceeds_2mcse"] = pr["exceeds_2mcse"]
+                    item["winner"] = pr["winner"]
+                    item["contrast_mode"] = "paired"
+
     if named:
         results_obj["named_contrasts"] = named
     if any(
@@ -469,6 +548,8 @@ def _populate_named_contrasts_and_reconcile(results_obj: dict[str, Any]) -> None
 def _build_generic_displays(
     contract: SimulationResultsContract,
     candidate_dir: Path,
+    *,
+    preregister: bool = False,
 ) -> tuple[list[Path], list[Path]]:
     """Build APA booktabs Table 1 (100% \\val{} locked) and 2-panel PDF Figure 1 from any contract."""
     tables_dir = candidate_dir / "tables"
@@ -516,10 +597,11 @@ def _build_generic_displays(
             r"Model SE mean and Conv.\ (proportion of numerically converged replications) are summary diagnostics."
         )
     )
+    scen_word = "Preregistered" if preregister else "Evaluated"
     t1: list[str] = [
         r"\begin{table}[t]",
         r"\centering",
-        f"\\caption{{Monte Carlo Performance Across Preregistered Scenarios ($R = \\val{{results.replications_executed}}$ Replications; {nom_cap_txt})}}",
+        f"\\caption{{Monte Carlo Performance Across {scen_word} Scenarios ($R = \\val{{results.replications_executed}}$ Replications; {nom_cap_txt})}}",
         r"\label{tab:sim_tab1_performance}",
         r"\resizebox{\textwidth}{!}{%",
         r"\begin{tabular}{llrrrrrr}",
@@ -561,11 +643,16 @@ def _build_generic_displays(
             )
         if di < len(dgp_order) - 1:
             t1.append(r"\addlinespace[3pt]")
+    digest_note_prefix = (
+        r"Frozen ADEMP protocol digest \texttt{" + contract.protocol_sha256[:16] + r"}. "
+        if preregister
+        else ""
+    )
     t1 += [
         r"\bottomrule",
         r"\end{tabular}%",
         r"}",
-        r"\begin{flushleft}\scriptsize \textit{Note.} Frozen ADEMP protocol digest \texttt{" + contract.protocol_sha256[:16] + r"}. "
+        r"\begin{flushleft}\scriptsize \textit{Note.} " + digest_note_prefix
         + mod_note_txt
         + r"\end{flushleft}",
         r"\end{table}",
@@ -648,10 +735,16 @@ def freeze_confirmed_candidate(
     router: Phase2LLMRouter,
     target_mcse: float = 0.005,
     nominal_coverage: float = 0.95,
+    preregister: bool = False,
+    ademp_framing: bool = False,
 ) -> dict[str, Any]:
-    """Stage 1: Draft ADEMP protocol (DeepSeek Flash) -> Red-Team (Haiku 5.5) -> SHA-256 Freeze."""
+    """Stage 1: Draft structured study design / protocol -> Red-Team -> internal SHA-256 design lock."""
     cdir = Path(candidate_dir)
     memo, memo_sha = load_approved_memo(cdir)
+    memo_prereg = bool(memo.extra.get("preregister", False))
+    memo_ademp = bool(memo.extra.get("ademp_framing", False))
+    eff_prereg = bool(preregister or memo_prereg)
+    eff_ademp = bool(ademp_framing or memo_ademp or eff_prereg)
 
     sys_proto = (
         "You are a senior quantitative methodologist drafting a preregistered ADEMP simulation "
@@ -702,6 +795,8 @@ def freeze_confirmed_candidate(
             "recommended_dataset": str(memo.extra.get("recommended_dataset") or ""),
             "target_journal": str(memo.extra.get("target_journal") or ""),
             "nominal_coverage": nominal_coverage,
+            "preregister": eff_prereg,
+            "ademp_framing": eff_ademp,
         }
         if extra_updates:
             extra.update(extra_updates)
@@ -1006,7 +1101,11 @@ def execute_frozen_candidate(
                 f"({code_res.elapsed_sec:.1f}s, ${code_res.cost_usd:.4f})",
                 flush=True,
             )
-            ast_errs = validate_generated_sim_ast(code_txt)
+            ast_errs = validate_generated_sim_ast(
+                code_txt,
+                arms=list(protocol.extra.get("arms") or ()),
+                methods_description=protocol.methods,
+            )
             if ast_errs:
                 last_err = "Static AST validation failed:\n- " + "\n- ".join(ast_errs)
                 print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
@@ -1161,7 +1260,9 @@ def execute_frozen_candidate(
         )
         contract.validate_against_protocol(protocol)
 
-    tables, figures = _build_generic_displays(contract, cdir)
+    prereg_flag = bool(protocol.extra.get("preregister", False))
+    ademp_flag = bool(protocol.extra.get("ademp_framing", prereg_flag))
+    tables, figures = _build_generic_displays(contract, cdir, preregister=prereg_flag)
 
     # Stage 4: Automated Sandboxed Real-Data Empirical Illustration (Table 2 & Figure 2)
     empirical_summary: dict[str, Any] | None = None
@@ -1189,8 +1290,12 @@ def execute_frozen_candidate(
             if empirical_data_path is not None:
                 raise
 
-    # Ensure target_replications & self-describing named_contrasts are recorded in results.json & numbers.tex
+    # Ensure target_replications, framing flags & self-describing named_contrasts are recorded in results.json & numbers.tex
     results_obj["target_replications"] = int(protocol.replications)
+    results_obj["preregister"] = prereg_flag
+    results_obj["ademp_framing"] = ademp_flag
+    spec_obj["preregister"] = prereg_flag
+    spec_obj["ademp_framing"] = ademp_flag
     _populate_named_contrasts_and_reconcile(results_obj)
 
     # Persist standardized V7/V8 artifacts + numbers.tex
@@ -1264,11 +1369,17 @@ def _sanitize_val_keys(tex: str, valid_keys: set[str]) -> tuple[str, list[str]]:
     return tex, sorted(set(bad))
 
 
-def _resolve_venue_section_headings(profile: VenueProfile | None) -> dict[str, str]:
+def _resolve_venue_section_headings(
+    profile: VenueProfile | None,
+    *,
+    preregister: bool = False,
+    ademp_framing: bool = False,
+) -> dict[str, str]:
     """Map a VenueProfile's section plan onto QMARS's 5 methodological body slots."""
+    use_ademp = bool(preregister or ademp_framing)
     defaults = {
         "introduction": "Introduction",
-        "methods": "Preregistered ADEMP Simulation Design",
+        "methods": "Preregistered ADEMP Simulation Design" if use_ademp else "Simulation Study Design",
         "results": "Monte Carlo Simulation Results",
         "empirical": "Empirical Illustration",
         "discussion": "Discussion, Practical Guidance, and Limitations",
@@ -1282,7 +1393,12 @@ def _resolve_venue_section_headings(profile: VenueProfile | None) -> dict[str, s
         if "intro" in low:
             out["introduction"] = n
         elif any(k in low for k in ("ademp", "simulation design", "simulation study design", "simulation protocol")):
-            out["methods"] = n
+            if not use_ademp:
+                cleaned = re.sub(r"\bPreregistered\s+", "", n, flags=re.IGNORECASE)
+                cleaned = re.sub(r"\bADEMP\s+", "", cleaned, flags=re.IGNORECASE).strip()
+                out["methods"] = cleaned or "Simulation Study Design"
+            else:
+                out["methods"] = n
         elif "result" in low and "empirical" not in low:
             out["results"] = n
         elif any(k in low for k in ("empirical", "real-data", "application", "illustration")):
@@ -1290,6 +1406,93 @@ def _resolve_venue_section_headings(profile: VenueProfile | None) -> dict[str, s
         elif any(k in low for k in ("discussion", "concluding", "recommendation")):
             out["discussion"] = n
     return out
+
+
+def _build_section_contract(
+    *,
+    headings: Mapping[str, str],
+    has_emp_displays: bool,
+    results_obj: Mapping[str, Any],
+    preregister: bool,
+    ademp_framing: bool,
+) -> dict[str, Any]:
+    """Build deterministic pre-draft Section & Promise Contract preventing cross-section drift."""
+    emp = results_obj.get("empirical_illustration") if isinstance(results_obj.get("empirical_illustration"), Mapping) else {}
+    emp_recorded_fields = sorted(
+        k
+        for k in ("raw_n", "analytic_n", "n_clusters", "cluster_spec", "weight_spec", "max_arm_divergence", "max_se_ratio")
+        if emp.get(k) is not None
+    )
+    sections_order = [
+        {"id": "introduction", "number": 1, "heading": headings["introduction"], "label": "sec:intro"},
+        {"id": "methods", "number": 2, "heading": headings["methods"], "label": "sec:methods"},
+        {"id": "results", "number": 3, "heading": headings["results"], "label": "sec:results"},
+    ]
+    if has_emp_displays:
+        sections_order.append(
+            {"id": "empirical", "number": 4, "heading": headings["empirical"], "label": "sec:empirical"}
+        )
+    sections_order.append(
+        {
+            "id": "discussion",
+            "number": 5 if has_emp_displays else 4,
+            "heading": headings["discussion"],
+            "label": "sec:discussion",
+        }
+    )
+    return {
+        "schema_version": "v9-section-contract/1",
+        "preregister_mode": preregister,
+        "ademp_framing": ademp_framing,
+        "sections": sections_order,
+        "canonical_labels": [s["label"] for s in sections_order],
+        "empirical_recorded_fields": emp_recorded_fields,
+        "cross_section_promise_rules": [
+            "Reference sections ONLY using exact canonical \\label keys: "
+            + ", ".join(f"Section~\\ref{{{s['label']}}} ({s['heading']})" for s in sections_order)
+            + ".",
+            "NEVER promise uncomputed empirical diagnostics, numeric empirical cutoff thresholds, or sensitivity tables in Abstract/Introduction/Methods unless explicitly present in `results.empirical_illustration` ("
+            + (", ".join(emp_recorded_fields) if emp_recorded_fields else "none")
+            + " plus per-arm point estimates, SEs, 95% CIs, and runtime_ms).",
+        ],
+    }
+
+
+def _sync_sections_deterministically(
+    sec_map: dict[str, str],
+    results_obj: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Post-draft Cross-Section Sync reconciling promises & stripping leaked shorthand scenario tokens."""
+    emp = results_obj.get("empirical_illustration") if isinstance(results_obj.get("empirical_illustration"), Mapping) else {}
+    has_numeric_threshold = any("threshold" in str(k).lower() for k in emp.keys())
+    repairs: list[str] = []
+
+    for sid, txt in list(sec_map.items()):
+        updated = txt
+        # 1. Strip raw parenthetical shorthand scenario codes like `(stress_1)`, `(stress_2)`, `(dgp_1)` outside \val/\ref
+        updated_new = re.sub(
+            r"\s*\(\s*(?:\\texttt\{|\\code\{)?(?:stress|dgp|scen|cell)(?:_|\\\_)\d+[A-Za-z0-9_\\]*\}?\s*\)",
+            "",
+            updated,
+            flags=re.IGNORECASE,
+        )
+        if updated_new != updated:
+            repairs.append(f"{sid}:stripped_raw_parenthetical_scenario_codes")
+            updated = updated_new
+
+        # 2. Reconcile Introduction / Abstract promising uncomputed empirical numeric thresholds (B2 Warning 5)
+        if sid in ("abstract", "introduction", "methods") and not has_numeric_threshold:
+            prom_re = re.compile(
+                r"\bwith\s+honest\s+[A-Za-z0-9_-]+\s+diagnostics\s+and\s+a\s+numeric\s+[A-Za-z0-9_-]+\s+threshold\b",
+                re.IGNORECASE,
+            )
+            if prom_re.search(updated):
+                updated = prom_re.sub("comparing point estimates and standard-error sensitivity across estimators", updated)
+                repairs.append(f"{sid}:reconciled_uncomputed_empirical_threshold_promise")
+
+        sec_map[sid] = updated
+
+    return {"n_repairs": len(repairs), "repairs": repairs}
 
 
 def compile_candidate_latex_pdf(candidate_dir: Path) -> dict[str, Any]:
@@ -1336,13 +1539,18 @@ def draft_and_compile_candidate_manuscript(
     enable_step_d3: bool = True,
     d3_max_passes: int = 3,
     run_citation_check: bool = True,
+    preregister: bool | None = None,
+    ademp_framing: bool | None = None,
 ) -> dict[str, Any]:
-    """Draft venue-structured manuscript with locked \\val{} macros, MicroFalsifier, Step (d3) & release gate."""
+    """Draft venue-structured manuscript with locked \\val{} macros, MicroFalsifier, Cross-Section Sync, Step (d3) & release gate."""
     cdir = Path(candidate_dir)
     frozen_rec = json.loads((cdir / "frozen_protocol.json").read_text(encoding="utf-8"))
     proto_sha = str(frozen_rec["protocol_sha256"])
     protocol_dict = frozen_rec["protocol"]
-    venue_key = venue or (protocol_dict.get("extra") or {}).get("target_venue") or "PSYCHOLOGICAL_METHODS"
+    proto_extra = protocol_dict.get("extra") if isinstance(protocol_dict.get("extra"), Mapping) else {}
+    eff_prereg = bool(proto_extra.get("preregister", False) if preregister is None else preregister)
+    eff_ademp = bool(proto_extra.get("ademp_framing", eff_prereg) if ademp_framing is None else (ademp_framing or eff_prereg))
+    venue_key = venue or proto_extra.get("target_venue") or "PSYCHOLOGICAL_METHODS"
     try:
         venue_profile = load_venue(venue_key, REPO_ROOT / "data_registry" / "venues")
     except Exception:  # noqa: BLE001
@@ -1358,7 +1566,7 @@ def draft_and_compile_candidate_manuscript(
         (cdir / "numbers.tex").write_text(ntex_init, encoding="utf-8")
 
     if isinstance(results_obj.get("empirical_illustration"), Mapping) and (results_obj["empirical_illustration"].get("arms")):
-        build_empirical_displays(results_obj["empirical_illustration"], proto_sha, cdir)
+        build_empirical_displays(results_obj["empirical_illustration"], proto_sha, cdir, preregister=eff_prereg)
 
     display_schemas = load_display_schemas(str(cdir))
     if display_schemas is None:
@@ -1409,7 +1617,11 @@ def draft_and_compile_candidate_manuscript(
     ledger_overview = format_claim_ledger_overview(ledger, max_chars=24_000)
     display_overview = format_display_schemas_for_prompt(display_schemas, max_chars=8_000)
     venue_block = structure_block(venue_profile)
-    headings = _resolve_venue_section_headings(venue_profile)
+    headings = _resolve_venue_section_headings(
+        venue_profile,
+        preregister=eff_prereg,
+        ademp_framing=eff_ademp,
+    )
 
     sha_brk = (
         proto_sha[:16] + r"\allowbreak " + proto_sha[16:32] + r"\allowbreak "
@@ -1417,11 +1629,36 @@ def draft_and_compile_candidate_manuscript(
     )
 
     venue_label = venue_profile.full_name if venue_profile is not None else "Psychological Methods"
-    sys_writer = (
+    framing_lead = (
         f"You are a senior quantitative methodologist writing a methodological journal manuscript "
         f"for {venue_label} following Morris et al. (2019) ADEMP, Boulesteix et al. (2013) strict "
         "neutrality, Siepe et al. (2024) preregistration reporting, and Pawel et al. (2024) QRP avoidance.\n"
-        "STRICT RULES:\n"
+        if (eff_prereg or eff_ademp)
+        else (
+            f"You are a senior quantitative social-science and methodology researcher writing a rigorous "
+            f"methodological journal manuscript for {venue_label} with clear target estimands, structured "
+            "Monte Carlo simulation design, strict competitor neutrality (Boulesteix et al., 2013), "
+            "Monte Carlo standard errors (Morris et al., 2019), and a real-data empirical application.\n"
+        )
+    )
+    rule_5_provenance = (
+        "5. Print the full 64-character SHA-256 protocol digest verbatim using \\texttt{\\scriptsize " + sha_brk + "}. "
+        "If executed replications (`\\val{results.replications_executed}`) differ from the frozen replication target "
+        "(`\\val{results.target_replications}`), explicitly state BOTH counts using those two `\\val{}` macros in plain English "
+        "(never print raw code tokens like exploratory_deviation = TRUE, simulation_cells, or results.json).\n"
+        if eff_prereg
+        else (
+            "5. STANDARD SOCIAL-SCIENCE FRAMING: Do NOT claim formal preregistration, do NOT use 'Preregistered ADEMP' "
+            "boilerplate, and do NOT print raw 64-character SHA-256 hex digests in reader-facing prose (pipeline hashes "
+            "are recorded automatically in background provenance files). If executed replications "
+            "(`\\val{results.replications_executed}`) differ from the planned design target (`\\val{results.target_replications}`), "
+            "explicitly state BOTH counts using those two `\\val{}` macros in plain English (never print raw code tokens "
+            "like exploratory_deviation = TRUE, simulation_cells, or results.json).\n"
+        )
+    )
+    sys_writer = (
+        framing_lead
+        + "STRICT RULES:\n"
         "1. NEVER fabricate or type ANY literal decimal simulation/empirical result (such as 0.196, 2.367, or 0.038) "
         "in prose. Cite EVERY simulation cell metric, MCSE, pairwise difference, 2xMCSE threshold, and empirical "
         "statistic using ONLY exact self-describing `\\val{key}` macros from the Verified Macro Table below "
@@ -1432,13 +1669,10 @@ def draft_and_compile_candidate_manuscript(
         "phrases ('uniformly superior', 'uniformly dominates', 'uniformly outperforms', 'outperforms across all scenarios', "
         "'universally beats'); frame all comparisons as regime-conditional with explicit tie/non-win boundaries.\n"
         "3. Use clean reader-facing scenario and estimator names in running prose (e.g., 'the Outcome-ICS Stress Scenario' "
-        "and 'Arm A (CR Linear Individual)'), NEVER raw snake_case pipeline identifiers like `stress_outcome_ics` or `arm_a_cr_linear_individual`.\n"
+        "and 'Arm A (CR Linear Individual)'), NEVER raw snake_case pipeline identifiers like `stress_outcome_ics`, `(stress_2)`, or `arm_a_cr_linear_individual`.\n"
         "4. Cite ONLY BibTeX keys from the allowed list via \\citep{key} or \\citet{key}.\n"
-        "5. Print the full 64-character SHA-256 protocol digest verbatim using \\texttt{\\scriptsize " + sha_brk + "}. "
-        "If executed replications (`\\val{results.replications_executed}`) differ from the frozen replication target "
-        "(`\\val{results.target_replications}`), explicitly state BOTH counts using those two `\\val{}` macros in plain English "
-        "(never print raw code tokens like exploratory_deviation = TRUE, simulation_cells, or results.json).\n"
-        "6. Obey every PROHIBITION in the Claim Cards and Frozen Display Schemas (never claim uncomputed metrics like "
+        + rule_5_provenance
+        + "6. Obey every PROHIBITION in the Claim Cards, Section Contract, and Frozen Display Schemas (never claim uncomputed metrics like "
         "Spearman rank correlation, never state all Table 1 columns carry MCSEs, never claim an Oracle arm was "
         "excluded from Table 1 if Table 1 includes it, NEVER claim 'all arms share the same point estimator' when an "
         "unweighted baseline arm is evaluated alongside weighted arms, NEVER present unexecuted DGP factor levels or "
@@ -1457,6 +1691,17 @@ def draft_and_compile_candidate_manuscript(
         and (cdir / "figures" / "emp_fig2_illustration.pdf").is_file()
         and bool(results_obj.get("empirical_illustration"))
     )
+    section_contract = _build_section_contract(
+        headings=headings,
+        has_emp_displays=has_emp_displays,
+        results_obj=results_obj,
+        preregister=eff_prereg,
+        ademp_framing=eff_ademp,
+    )
+    (cdir / "section_contract.json").write_text(json.dumps(section_contract, indent=2) + "\n", encoding="utf-8")
+    section_contract_block = "## SECTION & EMPIRICAL PROMISE CONTRACT\n" + "\n".join(
+        f"- {r}" for r in section_contract["cross_section_promise_rules"]
+    )
     displays_line = "Table~\\ref{tab:sim_tab1_performance}, Figure~\\ref{fig:sim_fig1_performance}"
     if has_emp_displays:
         displays_line += ", Table~\\ref{tab:emp_tab2_illustration}, Figure~\\ref{fig:emp_fig2_illustration}"
@@ -1471,13 +1716,20 @@ def draft_and_compile_candidate_manuscript(
         for dgp_k, arm_dict in (results_obj.get("simulation_cells") or {}).items()
         if isinstance(arm_dict, Mapping)
     }
+    sha_ctx_line = f"FROZEN PROTOCOL SHA-256: \\texttt{{\\scriptsize {sha_brk}}}\n" if eff_prereg else ""
+    spec_hdr = (
+        "## FROZEN ADEMP PROTOCOL SPECIFICATION (EXACT ESTIMANDS, DGP & ARM DEFINITIONS)"
+        if (eff_prereg or eff_ademp)
+        else "## STUDY DESIGN SPECIFICATION (EXACT ESTIMANDS, DGP & ARM DEFINITIONS)"
+    )
     shared_ctx = (
         f"TITLE: {protocol_dict['title']}\n"
         f"TARGET JOURNAL VENUE: {venue_label}\n"
-        f"FROZEN PROTOCOL SHA-256: \\texttt{{\\scriptsize {sha_brk}}}\n"
-        f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
+        + sha_ctx_line
+        + f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
         f"DISPLAYS: {displays_line}\n\n"
-        f"## FROZEN ADEMP PROTOCOL SPECIFICATION (EXACT ESTIMANDS, DGP & ARM DEFINITIONS)\n{ademp_ctx_json}\n\n"
+        f"{section_contract_block}\n\n"
+        f"{spec_hdr}\n{ademp_ctx_json}\n\n"
         f"## EXECUTED ARMS & PER-CELL TRUE ESTIMANDS IN results.json\n{json.dumps(sim_cells_truth_summary, indent=2)}\n\n"
         + (f"{venue_block}\n\n" if venue_block else "")
         + f"{display_overview}\n\n"
@@ -1486,11 +1738,16 @@ def draft_and_compile_candidate_manuscript(
     )
 
     abs_max = (venue_profile.abstract_words_max if venue_profile and venue_profile.abstract_words_max else 240)
+    abs_design_txt = (
+        "SHA-256 frozen ADEMP design" if eff_prereg else ("ADEMP simulation design" if eff_ademp else "Monte Carlo simulation design")
+    )
+    meth_digest_txt = " and frozen SHA-256 digest." if eff_prereg else "."
+    scen_adj = "preregistered" if eff_prereg else "evaluated"
     sections_spec = [
         (
             "abstract",
-            f"Write a crisp 160-{abs_max} word Abstract stating the methodological gap, SHA-256 frozen ADEMP "
-            "design (R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
+            f"Write a crisp 160-{abs_max} word Abstract stating the methodological gap, {abs_design_txt} "
+            "(R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
             "macros, real-data empirical illustration takeaway, and practical guidance. Output ONLY abstract text.",
         ),
         (
@@ -1500,14 +1757,14 @@ def draft_and_compile_candidate_manuscript(
         ),
         (
             "methods",
-            f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (750-950 words): cover Aims, "
-            "Data-Generating Mechanisms, Estimands, Methods under strict neutrality (\\citet{boulesteix2013neutral}), "
-            "and Performance Measures with \\citet{morris2019ademp} MCSEs and frozen SHA-256 digest.",
+            f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (750-950 words): cover study objectives, "
+            "data-generating mechanisms, target estimands, competing estimators under strict neutrality (\\citet{boulesteix2013neutral}), "
+            f"and evaluation metrics with \\citet{{morris2019ademp}} MCSEs{meth_digest_txt}",
         ),
         (
             "results",
             f"Write \\section{{{headings['results']}}}\\label{{sec:results}} (900-1150 words): report performance across "
-            "all preregistered scenarios referencing Table~\\ref{tab:sim_tab1_performance} and "
+            f"all {scen_adj} scenarios referencing Table~\\ref{{tab:sim_tab1_performance}} and "
             "Figure~\\ref{fig:sim_fig1_performance} using ONLY verified \\val{} macros and strict 2xMCSE discipline.",
         ),
     ]
@@ -1628,8 +1885,10 @@ def draft_and_compile_candidate_manuscript(
 
     sec_map = {sid: txt for sid, txt, _ in drafted}
     mf_reports = [rep for _, _, rep in drafted]
+    sync_report = _sync_sections_deterministically(sec_map, results_obj)
     (cdir / "micro_falsifier_report.json").write_text(
-        json.dumps({"sections": mf_reports}, indent=2) + "\n", encoding="utf-8"
+        json.dumps({"sections": mf_reports, "cross_section_sync": sync_report}, indent=2) + "\n",
+        encoding="utf-8",
     )
 
     # Guarantee canonical \label{sec:...} on each top-level section so cross-references always resolve to real numbers
@@ -1688,6 +1947,11 @@ def draft_and_compile_candidate_manuscript(
         sec_map["abstract"] = abs_clean.strip()
 
     venue_esc = venue_label.replace("&", r"\&").replace("_", r"\_")
+    date_line = (
+        f"\\date{{Target Venue: {venue_esc} \\quad|\\quad Frozen ADEMP Digest: \\texttt{{{proto_sha[:16]}}}}}"
+        if eff_prereg
+        else f"\\date{{Target Venue: {venue_esc}}}"
+    )
     paper_tex = "\n".join(
         [
             r"\documentclass[11pt]{article}",
@@ -1713,7 +1977,7 @@ def draft_and_compile_candidate_manuscript(
             r"\input{numbers.tex}",
             f"\\title{{{title_esc}}}",
             r"\author{Anonymous Authors}",
-            f"\\date{{Target Venue: {venue_esc} \\quad|\\quad Frozen ADEMP Digest: \\texttt{{{proto_sha[:16]}}}}}",
+            date_line,
             r"\begin{document}",
             r"\maketitle",
             r"\begin{abstract}",
@@ -1732,11 +1996,11 @@ def draft_and_compile_candidate_manuscript(
             r"\begin{figure}[t]",
             r"\centering",
             r"\includegraphics[width=\textwidth]{figures/sim_fig1_performance.pdf}",
-            r"\caption{Monte Carlo empirical coverage ($\pm 1.96\times\text{MCSE}$, Panel A) and RMSE ($\pm 1.96\times\text{MCSE}$, Panel B) over $R = \val{results.replications_executed}$ replications across preregistered scenarios from Table~\ref{tab:sim_tab1_performance}.}",
+            f"\\caption{{Monte Carlo empirical coverage ($\\pm 1.96\\times\\text{{MCSE}}$, Panel A) and RMSE ($\\pm 1.96\\times\\text{{MCSE}}$, Panel B) over $R = \\val{{results.replications_executed}}$ replications across {scen_adj} scenarios from Table~\\ref{{tab:sim_tab1_performance}}.}}",
             r"\label{fig:sim_fig1_performance}",
             r"\end{figure}",
             "",
-            r"Table~\ref{tab:sim_tab1_performance} and Figure~\ref{fig:sim_fig1_performance} summarize the Monte Carlo performance metrics across all preregistered scenarios.",
+            f"Table~\\ref{{tab:sim_tab1_performance}} and Figure~\\ref{{fig:sim_fig1_performance}} summarize the Monte Carlo performance metrics across all {scen_adj} scenarios.",
             "",
             *emp_tex_blocks,
             "",
@@ -1786,7 +2050,14 @@ def draft_and_compile_candidate_manuscript(
                 mapped = "sec:discussion"
         if mapped and mapped in defined_labels:
             return f"{prefix}\\{cmd}{{{mapped}}}"
-        return "the relevant section"
+        if low_t.startswith("tab:") and "tab:sim_tab1_performance" in defined_labels:
+            return f"{prefix}\\{cmd}{{tab:sim_tab1_performance}}"
+        if low_t.startswith("fig:") and "fig:sim_fig1_performance" in defined_labels:
+            return f"{prefix}\\{cmd}{{fig:sim_fig1_performance}}"
+        if "sec:methods" in defined_labels:
+            eff_pref = prefix if prefix else "Section~"
+            return f"{eff_pref}\\{cmd}{{sec:methods}}"
+        return "Section~2"
 
     paper_tex = re.sub(r"((?:Section|Sec\.)~?\s*)?\\(ref|eqref)\{([^{}]+)\}", _fix_ref, paper_tex)
 
@@ -2136,10 +2407,16 @@ def run_downstream_for_confirmed(
     compile_pdf: bool = True,
     certify_sonnet: bool = False,
     venue: str | None = None,
+    preregister: bool | None = None,
+    ademp_framing: bool | None = None,
 ) -> dict[str, Any]:
     """Execute downstream Phase 2 stages for every human-confirmed candidate."""
     out = Path(work_dir)
     state = load_session_state(out)
+    eff_prereg = bool(state.get("preregister", False) if preregister is None else preregister)
+    eff_ademp = bool(state.get("ademp_framing", eff_prereg) if ademp_framing is None else (ademp_framing or eff_prereg))
+    state["preregister"] = eff_prereg
+    state["ademp_framing"] = eff_ademp
     eff_venue = venue or state.get("target_venue") or None
     if eff_venue:
         vp = load_venue(eff_venue, REPO_ROOT / "data_registry" / "venues")
@@ -2166,8 +2443,13 @@ def run_downstream_for_confirmed(
         c_out: dict[str, Any] = {"candidate_dir": str(cdir)}
 
         if "freeze" in stages:
-            print(f"[Phase 2] Candidate {cid}: Stage 1/4 freeze (ADEMP draft -> Haiku red-team -> SHA-256)...", flush=True)
-            fr = freeze_confirmed_candidate(candidate_dir=cdir, router=router)
+            print(f"[Phase 2] Candidate {cid}: Stage 1/4 freeze (design draft -> Haiku red-team -> SHA-256 lock)...", flush=True)
+            fr = freeze_confirmed_candidate(
+                candidate_dir=cdir,
+                router=router,
+                preregister=eff_prereg,
+                ademp_framing=eff_ademp,
+            )
             c_stages["frozen"] = True
             c_stages["protocol_sha256"] = fr["protocol_sha256"]
             c_out["freeze"] = fr
@@ -2206,6 +2488,8 @@ def run_downstream_for_confirmed(
                 router=router,
                 compile_pdf=compile_pdf,
                 venue=eff_venue,
+                preregister=eff_prereg,
+                ademp_framing=eff_ademp,
             )
             c_stages["manuscript"] = bool(ms["pdf_compiled"])
             c_out["manuscript"] = ms

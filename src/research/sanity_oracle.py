@@ -40,6 +40,50 @@ def is_oracle_arm(method_name: str) -> bool:
     return bool(_ORACLE_ARM_RE.search(clean))
 
 
+_FE_ARM_NAME_RE = re.compile(r"(?:^|_)(?:fe|fixed_effects?|within_cluster)(?:_|$)", re.IGNORECASE)
+_FE_IMPLEMENTATION_RE = re.compile(
+    r"(?:demean|group_mean|grp_mean|cluster_mean|cl_mean|within|groupby|bincount|add\.at|C\(|dummy|dummies|get_dummies|fixed_effect|PanelOLS|y_dm|X_dm|y_c|X_c)",
+    re.IGNORECASE,
+)
+
+
+def _comparable_estimand_group(method_name: str) -> str:
+    low = str(method_name or "").strip().lower()
+    for suffix in ("_iate", "_cate", "_mu", "_mean", "_gap", "_diff", "_tau0", "_phi"):
+        if low.endswith(suffix):
+            return suffix
+    return "primary"
+
+
+def validate_estimator_semantics_ast(
+    code: str,
+    arms: Sequence[str] = (),
+    methods_description: str = "",
+) -> list[str]:
+    """Detect semantic drift between estimator arm identifiers and generated code/protocol.
+
+    Catches the exact B2 defect where an arm is named `arm_a_fe_crve` (Fixed-Effects CRVE)
+    while the protocol or generated script explicitly omits cluster fixed effects.
+    """
+    errors: list[str] = []
+    fe_arms = [str(a) for a in arms if _FE_ARM_NAME_RE.search(str(a))]
+    if not fe_arms:
+        return errors
+
+    low_desc = (methods_description or "").lower()
+    if re.search(r"\bno\s+(?:cluster\s+)?fixed\s+effects?\b|\bwithout\s+(?:cluster\s+)?fixed\s+effects?\b", low_desc):
+        errors.append(
+            f"ARM_LABEL_SEMANTIC_MISMATCH: Arm(s) {fe_arms} carry a fixed-effects ('fe') identifier, "
+            "but protocol methods state 'no fixed effects'. Rename the arm (e.g. 'ols_crve') or implement true cluster fixed effects."
+        )
+    if (code or "").strip() and not _FE_IMPLEMENTATION_RE.search(code):
+        errors.append(
+            f"ARM_CODE_SEMANTIC_MISMATCH: Arm(s) {fe_arms} are labeled Fixed-Effects ('fe'), "
+            "but generated Python code contains no within-cluster demeaning or cluster fixed-effect projection."
+        )
+    return errors
+
+
 @dataclass(frozen=True)
 class SanityViolation:
     code: str
@@ -408,6 +452,48 @@ def evaluate_sanity_on_results(
                                     ),
                                 )
                             )
+
+                # Cross-arm same-estimand variance explosion check (catches B2's 8x unstabilized weight blowup)
+                by_est_grp: dict[str, list[tuple[str, float, float]]] = {}
+                for method, rec in arm_map.items():
+                    if not isinstance(rec, Mapping) or is_oracle_arm(method):
+                        continue
+                    e_se = float(rec.get("empirical_se", 0.0))
+                    m_se = float(rec.get("model_se_mean") or 0.0)
+                    if e_se >= constant_se_tol:
+                        by_est_grp.setdefault(_comparable_estimand_group(str(method)), []).append(
+                            (str(method), e_se, m_se)
+                        )
+                for grp_key, grp_items in by_est_grp.items():
+                    if len(grp_items) < 2:
+                        continue
+                    min_m, min_ese, _ = min(grp_items, key=lambda t: t[1])
+                    max_m, max_ese, _ = max(grp_items, key=lambda t: t[1])
+                    cross_ratio = max_ese / max(min_ese, constant_se_tol)
+                    if cross_ratio > 6.0 and not naive_arm_re.search(max_m):
+                        violations.append(
+                            SanityViolation(
+                                code="CROSS_ARM_SE_EXPLOSION",
+                                dgp_id=str(dgp_id),
+                                method=max_m,
+                                message=(
+                                    f"Non-naive arm '{max_m}' has {cross_ratio:.2f}x larger empirical_se "
+                                    f"({max_ese:.4f}) than same-estimand competitor '{min_m}' ({min_ese:.4f}) "
+                                    f"in cell '{dgp_id}' (group='{grp_key}')."
+                                ),
+                                remediation=(
+                                    "Clip/stabilize propensity and cluster weights (e.g., propensity in [0.05, 0.95], "
+                                    "normalized Hajek weights sum(w*psi)/sum(w)), and verify small-cluster cross-fitting "
+                                    "folds do not divide by near-zero denominators."
+                                ),
+                            )
+                        )
+                    elif cross_ratio > 5.0:
+                        warnings_out.append(
+                            f"Cross-arm SE ratio is {cross_ratio:.2f}x (>5.0x) in '{dgp_id}' "
+                            f"between '{max_m}' ({max_ese:.4f}) and '{min_m}' ({min_ese:.4f}); "
+                            "manuscript Results MUST explicitly discuss this finite-sample variance inflation."
+                        )
 
     # Rule 4: Copy-paste duplicate arms check (all competing non-Oracle arms bit-identical)
     non_oracle_methods = [m for m in base_arms.keys() if not is_oracle_arm(m)]

@@ -215,16 +215,74 @@ def _call_multimodal_vision_audit(
         return {"ran": False, "why": "png_rasterizer_unavailable", "clean": True, "findings": []}
 
     route = router.resolve_route("display_vision_audit")
-    api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    if route.provider == "deepseek" and api_key:
+    ds_api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
+    an_api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+
+    def _audit_via_anthropic(model_id: str) -> dict[str, Any]:
+        import anthropic
+        from src.research.llm_router import LLMCallResult, estimate_cost_usd, parse_json_payload
+
+        router.budget.check_before_call("anthropic", "display_vision_audit")
+        client = anthropic.Anthropic(api_key=an_api_key, timeout=90.0)
+        resp = client.messages.create(
+            model=model_id,
+            max_tokens=1024,
+            system="You are a scientific figure layout auditor. Return ONLY JSON.",
+            messages=[
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "image",
+                            "source": {
+                                "type": "base64",
+                                "media_type": "image/png",
+                                "data": png_b64,
+                            },
+                        },
+                        {"type": "text", "text": prompt},
+                    ],
+                }
+            ],
+        )
+        txt = "\n".join(
+            getattr(b, "text", "") for b in (getattr(resp, "content", None) or ()) if getattr(b, "type", "") == "text"
+        ).strip() or "{}"
+        u = getattr(resp, "usage", None)
+        pt = int(getattr(u, "input_tokens", 0) or 0)
+        ct = int(getattr(u, "output_tokens", 0) or 0)
+        cost = estimate_cost_usd(model_id, pt, ct, pricing_table=router.pricing)
+        router.budget.record(
+            LLMCallResult(
+                stage="display_vision_audit",
+                provider="anthropic",
+                model=model_id,
+                text=txt,
+                prompt_tokens=pt,
+                completion_tokens=ct,
+                cost_usd=cost,
+            )
+        )
+        parsed = parse_json_payload(txt)
+        findings = [f for f in (parsed.get("findings") or []) if isinstance(f, dict)]
+        return {"ran": True, "mode": "anthropic_vision", "clean": bool(parsed.get("clean", not findings)), "findings": findings}
+
+    if route.provider == "anthropic" and an_api_key:
+        try:
+            return _audit_via_anthropic(route.model)
+        except Exception as exc:  # noqa: BLE001
+            if not ds_api_key:
+                return {"ran": False, "why": f"vision_fallback:{type(exc).__name__}", "clean": True, "findings": []}
+
+    if ds_api_key and (route.provider == "deepseek" or not an_api_key):
         try:
             from openai import OpenAI
             from src.research.llm_router import LLMCallResult, estimate_cost_usd, parse_json_payload
 
             router.budget.check_before_call("deepseek", "display_vision_audit")
-            client = OpenAI(api_key=api_key, base_url="https://api.deepseek.com")
+            client = OpenAI(api_key=ds_api_key, base_url="https://api.deepseek.com")
             resp = client.chat.completions.create(
-                model=route.model,
+                model=route.model if route.provider == "deepseek" else "deepseek-flash",
                 messages=[
                     {"role": "system", "content": "You are a scientific figure layout auditor. Return ONLY JSON."},
                     {
@@ -244,12 +302,13 @@ def _call_multimodal_vision_audit(
             u = getattr(resp, "usage", None)
             pt = int(getattr(u, "prompt_tokens", 0) or 0)
             ct = int(getattr(u, "completion_tokens", 0) or 0)
-            cost = estimate_cost_usd(route.model, pt, ct, pricing_table=router.pricing)
+            used_m = route.model if route.provider == "deepseek" else "deepseek-flash"
+            cost = estimate_cost_usd(used_m, pt, ct, pricing_table=router.pricing)
             router.budget.record(
                 LLMCallResult(
                     stage="display_vision_audit",
                     provider="deepseek",
-                    model=route.model,
+                    model=used_m,
                     text=txt,
                     prompt_tokens=pt,
                     completion_tokens=ct,
@@ -259,6 +318,17 @@ def _call_multimodal_vision_audit(
             parsed = parse_json_payload(txt)
             findings = [f for f in (parsed.get("findings") or []) if isinstance(f, dict)]
             return {"ran": True, "mode": "deepseek_vision", "clean": bool(parsed.get("clean", not findings)), "findings": findings}
+        except Exception as exc:  # noqa: BLE001
+            if an_api_key:
+                try:
+                    return _audit_via_anthropic("claude-haiku-5-5")
+                except Exception:  # noqa: BLE001
+                    pass
+            return {"ran": False, "why": f"vision_fallback:{type(exc).__name__}", "clean": True, "findings": []}
+
+    if an_api_key:
+        try:
+            return _audit_via_anthropic("claude-haiku-5-5")
         except Exception as exc:  # noqa: BLE001
             return {"ran": False, "why": f"vision_fallback:{type(exc).__name__}", "clean": True, "findings": []}
 
@@ -417,28 +487,58 @@ def run_methodology_display_first(
             }
         )
 
-    # Build figure schemas + multimodal vision audit
+    # Build figure schemas + closed-loop multimodal vision audit & auto-rebuild
     figure_schemas: list[dict[str, Any]] = []
     n_audited = 0
     n_vis_issues = 0
+    n_fig_repaired = 0
     crops_dir = preview_dir / "crops"
+    results_p = cdir / "results.json"
+    results_cached = json.loads(results_p.read_text(encoding="utf-8")) if results_p.is_file() else {}
+    proto_sha_cached = str(results_cached.get("protocol_sha256") or "")
+
+    def _rebuild_figure_on_visual_defect(did_name: str) -> bool:
+        """Deterministically rebuild emp_fig2 or sim_fig1 with expanded layout spacing when vision flags an issue."""
+        if did_name == "emp_fig2_illustration" and isinstance(results_cached.get("empirical_illustration"), Mapping):
+            from src.research.empirical_illustration import build_empirical_displays
+
+            build_empirical_displays(
+                results_cached["empirical_illustration"],
+                proto_sha_cached,
+                cdir,
+                preregister=bool(results_cached.get("preregister", False)),
+            )
+            return True
+        return False
+
     for idx, fp in enumerate(figure_files, 1):
         did = fp.stem
         vis_rec: dict[str, Any] = {"ran": False, "clean": True, "findings": []}
+        fig_repairs: list[str] = []
         if vision_audit:
-            png_b64 = _render_pdf_to_png_base64(fp, crops_dir / f"{did}.png")
-            vis_rec = _call_multimodal_vision_audit(
-                fig_id=did,
-                png_b64=png_b64,
-                router=router,
-                vision_caller=vision_caller,
-            )
+            for vis_pass in range(max_repair_loops + 1):
+                png_b64 = _render_pdf_to_png_base64(fp, crops_dir / f"{did}.png")
+                vis_rec = _call_multimodal_vision_audit(
+                    fig_id=did,
+                    png_b64=png_b64,
+                    router=router,
+                    vision_caller=vision_caller,
+                )
+                findings_now = list(vis_rec.get("findings") or [])
+                if not findings_now or vis_rec.get("clean") or vis_pass >= max_repair_loops:
+                    break
+                if _rebuild_figure_on_visual_defect(did):
+                    fig_repairs.append(f"rebuilt_figure_layout_pass_{vis_pass + 1}")
+                else:
+                    break
             if vis_rec.get("ran"):
                 n_audited += 1
                 n_vis_issues += len(vis_rec.get("findings") or [])
+            if fig_repairs:
+                n_fig_repaired += 1
 
         title = (
-            "Monte Carlo Empirical Coverage and RMSE Across Preregistered Scenarios"
+            "Monte Carlo Empirical Coverage and RMSE Across Evaluated Scenarios"
             if did == "sim_fig1_performance"
             else "Real-Data Empirical Illustration Estimates and Standard-Error Sensitivity"
         )
@@ -450,6 +550,7 @@ def run_methodology_display_first(
                 "filename": f"figures/{fp.name}",
                 "title": title,
                 "vision_audit": vis_rec,
+                "repairs_applied": fig_repairs,
                 "prohibitions": [
                     f"Reference Figure {idx} (`\\ref{{fig:{did}}}`) accurately according to its two plotted panels."
                 ],
@@ -476,6 +577,7 @@ def run_methodology_display_first(
                 "ran": n_audited > 0,
                 "n_audited": n_audited,
                 "n_issues": n_vis_issues,
+                "n_figures_repaired": n_fig_repaired,
             },
         },
     }

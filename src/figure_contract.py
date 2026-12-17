@@ -3745,8 +3745,12 @@ def _readable_feature(code: Any, labels: dict[str, str]) -> Optional[str]:
     base = raw.split("_", 1)[0]
     if base in labels:
         return labels[base]
+    # Single/two-letter analysis-frame placeholders ("y", "t", "w", "x", "z")
+    # and internal column aliases are pipeline tokens, never reader-facing words.
     if (
-        re.match(r"^[A-Z]{1,3}\d{1,3}", raw)
+        len(raw) <= 2
+        or raw.lower() in {"outcome", "treatment", "treat", "weight", "cluster", "target"}
+        or re.match(r"^[A-Z]{1,3}\d{1,3}", raw)
         or raw_codes.is_active_code(raw)
         or raw_codes.is_active_code(base)
     ):
@@ -3915,9 +3919,18 @@ def _fallback_forest(
     engine_ok = engine.get("status") == "ok"
     plan_record = engine.get("plan")
     plan: dict[str, Any] = plan_record if isinstance(plan_record, dict) else {}
-    outcome = str(plan.get("outcome") or data_report.get("outcome_variable") or "").strip()
-    # No readable label: the axis names no outcome rather than a raw code.
-    outcome_label = _readable_feature(outcome, labels) if outcome else None
+    outcome_label: Optional[str] = None
+    for cand_outcome in (
+        data_report.get("outcome_variable"),
+        results.get("outcome_variable"),
+        plan.get("outcome"),
+    ):
+        cand_str = str(cand_outcome or "").strip()
+        if cand_str:
+            resolved_lbl = _readable_feature(cand_str, labels)
+            if resolved_lbl:
+                outcome_label = resolved_lbl
+                break
     estimand = str(results.get("estimand") or "").strip() if engine_ok else ""
     effect = "Estimated " + estimand if estimand else "Estimated treatment effect"
     x_label = effect + (" on " + outcome_label if outcome_label else "")

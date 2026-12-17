@@ -19,7 +19,11 @@ from __future__ import annotations
 import re
 from typing import Any, Mapping, Sequence
 
-from src.research.sanity_oracle import is_oracle_arm, select_baseline_dgp_id
+from src.research.sanity_oracle import (
+    _comparable_estimand_group,
+    is_oracle_arm,
+    select_baseline_dgp_id,
+)
 
 MANDATORY_METHODOLOGY_CLAIM_IDS: tuple[str, ...] = (
     "CLM_METH_PROVENANCE_AND_DEVIATIONS",
@@ -116,6 +120,12 @@ def compile_methodology_claim_cards(
         or exec_r
     )
     has_deviation = bool(res.get("exploratory_deviation")) or (frozen_r > 0 and exec_r != frozen_r)
+    spec_extra = spec.get("extra") if isinstance(spec.get("extra"), Mapping) else {}
+    preregister = bool(
+        res.get("preregister")
+        if "preregister" in res
+        else spec_extra.get("preregister", spec.get("preregister", False))
+    )
 
     # ------------------------------------------------------------------
     # 1. CLM_METH_PROVENANCE_AND_DEVIATIONS
@@ -133,37 +143,49 @@ def compile_methodology_claim_cards(
 
     prov_prohibs = [
         "NEVER print raw boolean or snake_case code flags in reader prose (STRICTLY FORBIDDEN: `exploratory_deviation = TRUE`, `exploratory_deviation = True`, `exploratory_deviation`, `verify_frozen`, `simulation_cells`, `results.json`).",
-        f"NEVER alter or truncate the frozen 64-character ADEMP protocol SHA-256 digest (`{proto_sha}`) in the Methods provenance statement.",
     ]
-    if has_deviation:
+    if preregister:
         prov_prohibs.append(
-            f"MANDATORY DEVIATION DISCLOSURE: Executed replications ({exec_r:,}) differ from the frozen preregistered target ({frozen_r:,}). "
-            f"You MUST explicitly state BOTH integer counts ({exec_r:,} executed vs. {frozen_r:,} preregistered/frozen) in plain English; "
-            f"NEVER omit the frozen target {frozen_r:,} and NEVER claim full preregistered sample size was executed."
-        )
-        prov_allowed = (
-            f"Disclose in plain English that this exploratory/reduced run executed {exec_r:,} Monte Carlo replications "
-            f"compared against the SHA-256 frozen preregistered target of {frozen_r:,} replications."
+            f"NEVER alter or truncate the frozen 64-character ADEMP protocol SHA-256 digest (`{proto_sha}`) in the Methods provenance statement."
         )
     else:
         prov_prohibs.append(
-            f"Executed replications ({exec_r:,}) match the frozen preregistered target ({frozen_r:,}) with zero deviations; NEVER invent a protocol deviation."
+            "STANDARD SOCIAL-SCIENCE FRAMING (PREREGISTRATION OFF BY DEFAULT): Do NOT claim formal preregistration, "
+            "do NOT force 'Preregistered ADEMP' into section headings, and do NOT print raw 64-character SHA-256 hex digests "
+            "in reader-facing prose (cryptographic pipeline lineage is tracked automatically in background provenance artifacts)."
+        )
+    if has_deviation:
+        target_phrase = "preregistered/frozen" if preregister else "planned design"
+        prov_prohibs.append(
+            f"MANDATORY DEVIATION DISCLOSURE: Executed replications ({exec_r:,}) differ from the {target_phrase} target ({frozen_r:,}). "
+            f"You MUST explicitly state BOTH integer counts ({exec_r:,} executed vs. {frozen_r:,} {target_phrase} target) in plain English; "
+            f"NEVER omit the target {frozen_r:,} and NEVER claim full target sample size was executed."
         )
         prov_allowed = (
-            f"State that all {exec_r:,} preregistered Monte Carlo replications were executed with zero deviations from frozen protocol `{proto_sha[:16]}...`."
+            f"Disclose in plain English that this exploratory/reduced run executed {exec_r:,} Monte Carlo replications "
+            f"compared against the {target_phrase} target of {frozen_r:,} replications."
+        )
+    else:
+        prov_prohibs.append(
+            f"Executed replications ({exec_r:,}) match the design target ({frozen_r:,}) with zero deviations; NEVER invent a design deviation."
+        )
+        prov_allowed = (
+            f"State that all {exec_r:,} Monte Carlo replications were executed as designed with zero deviations"
+            + (f" from frozen protocol `{proto_sha[:16]}...`." if preregister else ".")
         )
 
     cards.append(
         _card(
             claim_id="CLM_METH_PROVENANCE_AND_DEVIATIONS",
             section_scope=["Abstract", "Method", "Results", "Discussion", "Limitations"],
-            estimand="Preregistered ADEMP SHA-256 provenance & replication deviation contract",
-            population="Full Monte Carlo simulation protocol",
+            estimand="Study design provenance & replication count consistency contract",
+            population="Full Monte Carlo simulation study",
             sample_stage="protocol_provenance",
             val_keys=vk_prov,
             val_rendered=vr_prov,
             printed_in="Table 1 (tab:sim_tab1_performance)",
             computed_facts={
+                "preregister_mode": preregister,
                 "protocol_sha256": proto_sha,
                 "gap_memo_sha256": memo_sha,
                 "frozen_replications": frozen_r,
@@ -218,11 +240,38 @@ def compile_methodology_claim_cards(
             else:
                 ties_summary.append(f"{dgp_id}/{m_tag}: {ma} vs {mb} TIE (|delta|={d_val:.4f} <= 2*MCSE={twosig:.4f})")
 
+    contrast_mode = "paired" if (isinstance(paired_blocks, Mapping) and paired_blocks) else "unpaired"
+    extreme_variance_cells: list[str] = []
+    for dgp_id, arm_map in sim_cells.items():
+        if not isinstance(arm_map, Mapping):
+            continue
+        by_grp: dict[str, list[tuple[str, float]]] = {}
+        for m_name, rec in arm_map.items():
+            if isinstance(rec, Mapping) and not is_oracle_arm(str(m_name)):
+                ese = float(rec.get("empirical_se") or 0.0)
+                if ese > 1e-10:
+                    by_grp.setdefault(_comparable_estimand_group(str(m_name)), []).append((str(m_name), ese))
+        for grp_k, items in by_grp.items():
+            if len(items) >= 2:
+                lo_m, lo_se = min(items, key=lambda t: t[1])
+                hi_m, hi_se = max(items, key=lambda t: t[1])
+                rat = hi_se / max(lo_se, 1e-10)
+                if rat > 5.0:
+                    extreme_variance_cells.append(
+                        f"{dgp_id} ({grp_k}): {hi_m} empirical SE={hi_se:.3f} vs {lo_m} empirical SE={lo_se:.3f} ({rat:.1f}x ratio)"
+                    )
+
     mcse_prohibs = [
         "STRICT 2xMCSE WINNER PROHIBITION: NEVER declare one estimator superior, more accurate, or lower-error than another in any DGP cell where |Delta| <= 2 * MCSE_delta; call it statistically indistinguishable within Monte Carlo uncertainty.",
+        f"CONTRAST MCSE MODE ({contrast_mode.upper()}): Cite ONLY `\\val{{results.named_contrasts.<scenario>.<armA>_vs_<armB>.<metric>.threshold_2mcse}}` so prose thresholds match the {contrast_mode} 2xMCSE verdict matrix identically.",
     ]
     if ties_summary:
         mcse_prohibs.append("Pairs locked as statistical TIES (MUST NOT declare a winner): " + "; ".join(ties_summary[:10]))
+    if extreme_variance_cells:
+        mcse_prohibs.append(
+            "MANDATORY EXTREME VARIANCE DISCLOSURE (>5x SE ratio): Results MUST explicitly note and explain the finite-sample SE inflation in: "
+            + "; ".join(extreme_variance_cells[:6])
+        )
 
     cards.append(
         _card(
@@ -235,10 +284,12 @@ def compile_methodology_claim_cards(
             val_rendered={},
             printed_in="Table 1 (tab:sim_tab1_performance)",
             computed_facts={
+                "contrast_mode": contrast_mode,
                 "n_separable_contrasts": len(wins_summary),
                 "n_indistinguishable_ties": len(ties_summary),
                 "separable_contrasts_preview": wins_summary[:14],
                 "indistinguishable_ties_preview": ties_summary[:14],
+                "extreme_variance_cells": extreme_variance_cells,
             },
             allowed_interpretation=(
                 f"{len(wins_summary)} pairwise contrast(s) exceed 2xMCSE separation while "

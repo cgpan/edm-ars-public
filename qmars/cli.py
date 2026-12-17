@@ -44,6 +44,7 @@ from src.research.phase2_orchestrator import (  # noqa: E402
     CustomSimRunner,
     load_session_state,
     run_downstream_for_confirmed,
+    save_session_state,
 )
 from src.research.scan import Transport  # noqa: E402
 
@@ -94,6 +95,17 @@ def _cmd_discover(
         domain=args.domain,
         venue=args.venue,
     )
+    if getattr(args, "preregister", False) or getattr(args, "ademp", False):
+        st = load_session_state(work_dir)
+        st["preregister"] = bool(getattr(args, "preregister", False))
+        st["ademp_framing"] = bool(getattr(args, "ademp", False) or getattr(args, "preregister", False))
+        save_session_state(work_dir, st)
+    if getattr(args, "hands_off", False):
+        confirm_gap_candidates(
+            work_dir=work_dir,
+            selected_ids=[1],
+            sign_off_note="Auto-confirmed top-ranked candidate via --hands-off mode",
+        )
     print(
         f"\n[Discovery Complete] Retrieved {session.n_papers_retrieved} unique papers | "
         f"{len(session.local_datasets)} local datasets cataloged | "
@@ -141,7 +153,17 @@ def _cmd_run(
 ) -> int:
     work_dir = Path(args.work_dir)
     rt = _build_router(args, work_dir, router)
+    if getattr(args, "hands_off", False):
+        st_cur = load_session_state(work_dir)
+        if not (st_cur.get("confirmed_candidate_ids") or []):
+            confirm_gap_candidates(
+                work_dir=work_dir,
+                selected_ids=args.select or [1],
+                sign_off_note="Auto-confirmed via qmars run --hands-off mode",
+            )
     stages = [s.strip() for s in args.stages.split(",") if s.strip()]
+    prereg_arg = True if getattr(args, "preregister", False) else None
+    ademp_arg = True if getattr(args, "ademp", False) else None
     res = run_downstream_for_confirmed(
         work_dir=work_dir,
         router=rt,
@@ -152,6 +174,8 @@ def _cmd_run(
         compile_pdf=not args.no_pdf,
         certify_sonnet=args.certify_sonnet,
         venue=args.venue,
+        preregister=prereg_arg,
+        ademp_framing=ademp_arg,
     )
     print(json.dumps(res, indent=2))
     return 0
@@ -253,6 +277,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument("--total-cap", type=float, default=5.00)
     p_disc.add_argument("--anthropic-cap", type=float, default=2.50)
     p_disc.add_argument("--deepseek-cap", type=float, default=2.50)
+    p_disc.add_argument(
+        "--preregister",
+        action="store_true",
+        help="Opt-in: enable formal preregistration & in-manuscript SHA-256 protocol disclosure (off by default)",
+    )
+    p_disc.add_argument(
+        "--ademp",
+        action="store_true",
+        help="Opt-in: use explicit Morris et al. (2019) ADEMP headings & framing (off by default)",
+    )
+    p_disc.add_argument(
+        "--hands-off",
+        action="store_true",
+        help="Opt-in hands-off mode: automatically confirm top-ranked candidate #1 after discovery",
+    )
 
     # confirm
     p_conf = sub.add_parser(
@@ -294,6 +333,21 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--total-cap", type=float, default=5.00)
     p_run.add_argument("--anthropic-cap", type=float, default=2.50)
     p_run.add_argument("--deepseek-cap", type=float, default=2.50)
+    p_run.add_argument(
+        "--preregister",
+        action="store_true",
+        help="Opt-in: enable formal preregistration & in-manuscript SHA-256 protocol disclosure (off by default)",
+    )
+    p_run.add_argument(
+        "--ademp",
+        action="store_true",
+        help="Opt-in: use explicit Morris et al. (2019) ADEMP headings & framing (off by default)",
+    )
+    p_run.add_argument(
+        "--hands-off",
+        action="store_true",
+        help="Opt-in hands-off mode: auto-confirm candidate #1 if awaiting human confirmation",
+    )
 
     # status
     p_st = sub.add_parser(

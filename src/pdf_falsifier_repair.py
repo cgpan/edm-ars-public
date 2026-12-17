@@ -696,17 +696,44 @@ def _call_llm_text(
     system_prompt: str | None = None,
     max_tokens: int = 16384,
     agent_label: str = "pdf_falsifier_repair",
+    pdf_path: Path | None = None,
+    use_native_pdf: bool = True,
 ) -> tuple[str, str | None, TokenUsage]:
-    """Execute one LLM text completion with streaming + retry on DeepSeek/OpenAI/Anthropic."""
+    """Execute one LLM completion with native-PDF multimodal support on Anthropic + streaming."""
     prov = (provider or "deepseek").strip().lower()
     if prov == "anthropic":
+        import base64
         import anthropic  # type: ignore[import-not-found]
 
         client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
+        user_content: Any = prompt
+        if (
+            use_native_pdf
+            and pdf_path is not None
+            and pdf_path.is_file()
+            and pdf_path.stat().st_size > 100
+        ):
+            pdf_b64 = base64.b64encode(pdf_path.read_bytes()).decode("ascii")
+            user_content = [
+                {
+                    "type": "document",
+                    "source": {
+                        "type": "base64",
+                        "media_type": "application/pdf",
+                        "data": pdf_b64,
+                    },
+                    "cache_control": {"type": "ephemeral"},
+                },
+                {
+                    "type": "text",
+                    "text": prompt,
+                    "cache_control": {"type": "ephemeral"},
+                },
+            ]
         req: dict[str, Any] = {
             "model": model,
             "max_tokens": int(max_tokens),
-            "messages": [{"role": "user", "content": prompt}],
+            "messages": [{"role": "user", "content": user_content}],
         }
         if system_prompt:
             req["system"] = system_prompt
@@ -1045,6 +1072,12 @@ def run_pdf_falsifier_repair_loop(
 
     usages: list[TokenUsage] = []
 
+    use_native_pdf = bool(
+        ((config or {}).get("v7") or {}).get("pdf_falsifier_repair", {}).get("native_pdf", True)
+        if isinstance(((config or {}).get("v7") or {}).get("pdf_falsifier_repair"), Mapping)
+        else True
+    )
+
     def _default_audit(prompt: str) -> tuple[str, str | None, TokenUsage]:
         return _call_llm_text(
             provider=provider,
@@ -1052,6 +1085,8 @@ def run_pdf_falsifier_repair_loop(
             prompt=prompt,
             max_tokens=16384,
             agent_label="pdf_falsifier_audit",
+            pdf_path=pdf_path if provider == "anthropic" else None,
+            use_native_pdf=use_native_pdf,
         )
 
     def _default_repair(prompt: str) -> tuple[str, TokenUsage]:

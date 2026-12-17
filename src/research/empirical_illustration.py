@@ -23,6 +23,7 @@ import os
 import re
 import subprocess
 import sys
+import textwrap
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -167,8 +168,12 @@ def _safe_id(token: str) -> str:
 
 
 _ACRONYM_TOKENS = frozenset(
-    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "fpc", "se", "rct", "ema", "cc", "mice"}
+    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "glmm", "fpc", "se", "rct", "ema", "cc", "mice", "cv", "icc", "ate", "att", "atc", "brr", "fiml", "wlsmv", "mlr", "rmsea", "cfi", "srmr"}
 )
+_MIXED_CASE_TOKENS: dict[str, str] = {
+    "iate": "iATE",
+    "cate": "cATE",
+}
 
 _EMP_COMPOUND_MAP: tuple[tuple[str, str], ...] = (
     ("personmeancentered", "Person-Mean-Centered"),
@@ -176,6 +181,7 @@ _EMP_COMPOUND_MAP: tuple[tuple[str, str], ...] = (
     ("pooleduncentered", "Pooled Uncentered"),
     ("clusterweighted", "Cluster-Weighted"),
     ("crossfitted", "Cross-Fitted"),
+    ("crosstted", "Cross-Fitted"),
     ("tau_0^2", "Intercept Variance"),
     ("tau 0^2", "Intercept Variance"),
     ("tau0", "(Intercept Variance)"),
@@ -192,9 +198,16 @@ def _humanize_arm_label(raw: str) -> str:
         return "Estimator"
     out: list[str] = []
     for p in parts:
-        low = p.lower()
-        if low in _ACRONYM_TOKENS:
-            out.append(low.upper())
+        clean_p = p.strip("()")
+        low = clean_p.lower()
+        if low in _MIXED_CASE_TOKENS:
+            rep = _MIXED_CASE_TOKENS[low]
+            out.append(f"({rep})" if p.startswith("(") and p.endswith(")") else rep)
+        elif low in _ACRONYM_TOKENS:
+            rep = low.upper()
+            out.append(f"({rep})" if p.startswith("(") and p.endswith(")") else rep)
+        elif re.match(r"^[jntgm](\d+)$", low):
+            out.append(f"{low[0].upper()}={low[1:]}")
         elif len(p) == 1 and p.isalpha():
             out.append(p.upper())
         elif p.isupper() and len(p) <= 6:
@@ -999,12 +1012,15 @@ def build_empirical_displays(
     empirical_result: Mapping[str, Any],
     protocol_sha256: str,
     candidate_dir: Path,
+    *,
+    preregister: bool | None = None,
 ) -> tuple[Path, Path]:
     """Build 100% `\\val{}`-locked APA Table 2 (`emp_tab2_illustration.tex`) & Figure 2 (`emp_fig2_illustration.pdf`)."""
     tables_dir = candidate_dir / "tables"
     figures_dir = candidate_dir / "figures"
     tables_dir.mkdir(parents=True, exist_ok=True)
     figures_dir.mkdir(parents=True, exist_ok=True)
+    show_prereg = bool(empirical_result.get("preregister", False) if preregister is None else preregister)
 
     def _esc_tex_cell(s: str) -> str:
         out = s.replace("{", "").replace("}", "").replace("_", " ")
@@ -1055,14 +1071,19 @@ def build_empirical_displays(
         if is_conf_scale
         else ("Standardized empirical outcome contrast" if is_std_scale else "Empirical outcome contrast")
     )
+    digest_prefix = (
+        r"Frozen ADEMP protocol digest \texttt{" + protocol_sha256[:16] + r"}. "
+        if show_prereg
+        else ""
+    )
     t2 += [
         r"\bottomrule",
         r"\end{tabular}%",
         r"}",
         (
-            r"\begin{flushleft}\scriptsize \textit{Note.} Frozen ADEMP protocol digest \texttt{"
-            + protocol_sha256[:16]
-            + f"}}. {note_prefix} across competing non-Oracle estimators; scope: "
+            r"\begin{flushleft}\scriptsize \textit{Note.} "
+            + digest_prefix
+            + f"{note_prefix} across competing non-Oracle estimators; scope: "
             + scope_txt
             + r". Maximum pairwise point-estimate divergence = \val{results.empirical_illustration.max_arm_divergence}."
             r"\end{flushleft}"
@@ -1073,6 +1094,8 @@ def build_empirical_displays(
     t2_path.write_text("\n".join(t2) + "\n", encoding="utf-8")
 
     # Figure 2: 2-panel real-data point estimates + 95% CIs (Panel A) & SE / CI-width comparison (Panel B)
+    from matplotlib.ticker import MaxNLocator
+
     plt.rcParams.update(
         {
             "font.family": "serif",
@@ -1084,18 +1107,25 @@ def build_empirical_displays(
             "grid.linestyle": ":",
         }
     )
-    labels = [
-        (s[:38] + "...") if len(s) > 41 else s
-        for s in (_humanize_arm_label(str(arms_map[k].get("arm_label") or k)) for k in arm_keys)
-    ]
+    full_labels = [_humanize_arm_label(str(arms_map[k].get("arm_label") or k)) for k in arm_keys]
+    labels: list[str] = []
+    seen_wrapped: dict[str, int] = {}
+    for k, s in zip(arm_keys, full_labels):
+        wrapped = textwrap.fill(s, width=28, break_long_words=False, break_on_hyphens=False)
+        if wrapped in seen_wrapped:
+            tail = s.split()[-1] if s.split() else k
+            wrapped = f"{wrapped} ({tail})"
+        seen_wrapped[wrapped] = seen_wrapped.get(wrapped, 0) + 1
+        labels.append(wrapped)
     ests = [float(arms_map[k]["estimate"]) for k in arm_keys]
     ses = [float(arms_map[k]["se"]) for k in arm_keys]
     ci_los = [float(arms_map[k]["ci_low"]) for k in arm_keys]
     ci_his = [float(arms_map[k]["ci_high"]) for k in arm_keys]
     y_pos = np.arange(len(arm_keys))
     palette = ["#0072B2", "#D55E00", "#009E73", "#CC79A7", "#E69F00", "#56B4E9"]
+    fig_h = max(4.0, 0.72 * len(arm_keys) + 1.5)
 
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.2, 4.0), constrained_layout=True)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(11.6, fig_h), constrained_layout=True)
     for i, y_i in enumerate(y_pos):
         col = palette[i % len(palette)]
         ax1.errorbar(
@@ -1110,8 +1140,9 @@ def build_empirical_displays(
         )
     ax1.axvline(0.90 if is_conf_scale else 0.0, color="#444444", linestyle="--", linewidth=0.9)
     ax1.set_yticks(y_pos)
-    ax1.set_yticklabels(labels, fontsize=8.5)
+    ax1.set_yticklabels(labels, fontsize=8.3)
     ax1.invert_yaxis()
+    ax1.xaxis.set_major_locator(MaxNLocator(nbins=5))
     ax1.set_xlabel(
         "Held-Out Unseen-Cluster Coverage (95% CI)"
         if is_conf_scale
@@ -1129,8 +1160,9 @@ def build_empirical_displays(
         height=0.55,
     )
     ax2.set_yticks(y_pos)
-    ax2.set_yticklabels(labels, fontsize=8.5)
+    ax2.set_yticklabels(labels, fontsize=8.3)
     ax2.invert_yaxis()
+    ax2.xaxis.set_major_locator(MaxNLocator(nbins=5))
     ax2.set_xlabel("Estimated Standard Error")
     ax2.set_title("B. Uncertainty / SE Sensitivity Across Estimators", fontweight="bold")
     for bar, se_v in zip(bars, ses):
@@ -1141,7 +1173,7 @@ def build_empirical_displays(
             va="center",
             fontsize=8.0,
         )
-    ax2.set_xlim(0.0, max(ses) * 1.25 if ses else 1.0)
+    ax2.set_xlim(0.0, max(ses) * 1.28 if ses else 1.0)
 
     f2_path = figures_dir / "emp_fig2_illustration.pdf"
     fig.savefig(f2_path, bbox_inches="tight")
@@ -1333,5 +1365,7 @@ def run_empirical_illustration(
             encoding="utf-8",
         )
 
-    t2_path, f2_path = build_empirical_displays(emp_result, protocol_sha256, cdir)
+    prereg_flag = bool(protocol.extra.get("preregister", False))
+    emp_result["preregister"] = prereg_flag
+    t2_path, f2_path = build_empirical_displays(emp_result, protocol_sha256, cdir, preregister=prereg_flag)
     return emp_result, t2_path, f2_path
