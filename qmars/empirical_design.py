@@ -522,6 +522,10 @@ def discover_empirical_gaps(
         cdir = cands_dir / f"candidate_{c.candidate_id:02d}"
         cdir.mkdir(parents=True, exist_ok=True)
         (cdir / "empirical_gap_pending.json").write_text(json.dumps(c.to_dict(), indent=2) + "\n", encoding="utf-8")
+        (cdir / "verified_neighbours_metadata.json").write_text(
+            json.dumps(lit_records, indent=2) + "\n",
+            encoding="utf-8",
+        )
         cand_dirs[str(c.candidate_id)] = str(cdir)
 
     (out / "empirical_gap_candidates.json").write_text(
@@ -763,12 +767,18 @@ def freeze_empirical_design(
     )
     v7_spec = design.to_v7_research_spec(d_sha)
     (cdir / "research_spec.json").write_text(json.dumps(v7_spec, indent=2) + "\n", encoding="utf-8")
+
+    # V10 (L1 fix): Build synchronized two-tier references.bib + literature_context.json for empirical study
+    from src.research.canonical_bibliography import write_two_tier_bibliography_bundle
+
+    emp_bib_keys, _ = write_two_tier_bibliography_bundle(cdir, repo_root=root)
     return {
         "candidate_dir": str(cdir),
         "design_sha256": d_sha,
         "gap_candidate_sha256": cand.digest(),
         "verdict": frozen_payload["red_team_verdict"],
         "patched_pre_freeze": patched,
+        "n_verified_references": len(emp_bib_keys),
         "research_spec_path": str(cdir / "research_spec.json"),
         "frozen_design_path": str(cdir / "frozen_empirical_design.json"),
     }

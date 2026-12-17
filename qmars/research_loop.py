@@ -194,6 +194,48 @@ def spawn_methodological_study_from_empirical(
     target_memo_file = "gap_memo.json" if hands_off else "gap_memo_pending.json"
     (cdir / target_memo_file).write_text(json.dumps(memo.to_dict(), indent=2) + "\n", encoding="utf-8")
 
+    # V10 (L1 fix): Propagate upstream empirical literature records + canonical seminal works into spawned candidate
+    from src.research.canonical_bibliography import (
+        parse_bibtex_entries_to_records,
+        select_canonical_citations_for_study,
+        write_two_tier_bibliography_bundle,
+    )
+
+    propagated_neighbours: list[dict[str, Any]] = []
+    for upstream_json in ("literature_scan.json", "retrieved_literature.json", "literature_context.json"):
+        up_p = emp_dir / upstream_json
+        if not up_p.is_file() and (emp_dir.parent / upstream_json).is_file():
+            up_p = emp_dir.parent / upstream_json
+        if up_p.is_file():
+            try:
+                up_obj = json.loads(up_p.read_text(encoding="utf-8"))
+                up_list = (
+                    up_obj
+                    if isinstance(up_obj, list)
+                    else (up_obj.get("records") or up_obj.get("papers") or [])
+                )
+                if isinstance(up_list, list):
+                    propagated_neighbours.extend(dict(r) for r in up_list if isinstance(r, Mapping) and r.get("title"))
+            except (OSError, ValueError):
+                pass
+    if (emp_dir / "references.bib").is_file():
+        propagated_neighbours.extend(parse_bibtex_entries_to_records((emp_dir / "references.bib").read_text(encoding="utf-8")))
+    propagated_neighbours.extend(
+        select_canonical_citations_for_study(
+            text_blob=f"{lead_threat} {' '.join(diag['diagnosed_threats'])} {memo.candidate_contribution}",
+            track="methodology",
+            dataset_name=str(diag["dataset_name"]),
+            target_venue="PSYCHOLOGICAL_METHODS",
+            min_canonical=22,
+            max_canonical=32,
+        )
+    )
+    (cdir / "verified_neighbours_metadata.json").write_text(
+        json.dumps(propagated_neighbours[:48], indent=2) + "\n",
+        encoding="utf-8",
+    )
+    write_two_tier_bibliography_bundle(cdir)
+
     cand_entry = {
         "candidate_id": 1,
         "short_title": f"Data-Calibrated Simulation from {diag['dataset_name']}",

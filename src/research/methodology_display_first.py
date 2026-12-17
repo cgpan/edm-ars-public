@@ -599,48 +599,37 @@ def run_methodology_display_first(
 
 def write_verified_literature_context(candidate_dir: str | Path) -> list[dict[str, Any]]:
     """Build `literature_context.json` mapping every BibTeX key in `references.bib` to its real abstract."""
-    cdir = Path(candidate_dir)
-    records: list[dict[str, Any]] = []
-    for w in CANONICAL_METHODOLOGY_WORKS:
-        rec_w = dict(w)
-        rec_w["id"] = str(w["bib_key"])
-        rec_w["paperId"] = str(w["bib_key"])
-        records.append(rec_w)
-    used_keys = {str(w["bib_key"]) for w in records}
+    from src.research.canonical_bibliography import (
+        collect_two_tier_bibliography_records,
+        parse_bibtex_entries_to_records,
+    )
 
-    meta_p = cdir / "verified_neighbours_metadata.json"
-    if meta_p.is_file():
-        meta_list = json.loads(meta_p.read_text(encoding="utf-8"))
-        for idx, rec in enumerate(meta_list, 1):
-            if not isinstance(rec, Mapping):
-                continue
-            authors = list(rec.get("authors") or ["Anonymous"])
-            lead = re.sub(r"[^a-z]", "", str(authors[0]).split()[-1].lower()) or "anon"
-            yr = str(rec.get("year") or "nd")
-            t_toks = [t for t in re.findall(r"[a-z]+", str(rec.get("title") or "").lower()) if len(t) > 3]
-            word = t_toks[0] if t_toks else f"ref{idx}"
-            bkey = f"{lead}{yr}{word}"
-            if bkey in used_keys:
-                bkey = f"{bkey}{idx}"
-            used_keys.add(bkey)
-            abstract = str(rec.get("abstract") or "").strip()
-            if not abstract:
-                abstract = f"Methodological study: {rec.get('title', '')} ({rec.get('venue', '')}, {yr})."
-            records.append(
-                {
-                    "id": bkey,
-                    "paperId": bkey,
-                    "bib_key": bkey,
-                    "key": bkey,
-                    "citation_key": bkey,
-                    "title": str(rec.get("title") or ""),
-                    "authors": authors,
-                    "year": rec.get("year"),
-                    "venue": str(rec.get("venue") or ""),
-                    "doi": str(rec.get("doi") or ""),
-                    "abstract": abstract,
-                }
-            )
+    cdir = Path(candidate_dir)
+    records = collect_two_tier_bibliography_records(cdir)
+    known_keys = {str(r["bib_key"]) for r in records}
+
+    # Also ensure any custom pre-existing keys in `references.bib` are mapped so 0 keys go unindexed
+    bib_p = cdir / "references.bib"
+    if bib_p.is_file():
+        for extra in parse_bibtex_entries_to_records(bib_p.read_text(encoding="utf-8")):
+            bkey = str(extra.get("bib_key") or "").strip()
+            if bkey and bkey not in known_keys:
+                known_keys.add(bkey)
+                records.append(
+                    {
+                        "id": bkey,
+                        "paperId": bkey,
+                        "bib_key": bkey,
+                        "key": bkey,
+                        "citation_key": bkey,
+                        "title": str(extra.get("title") or ""),
+                        "authors": list(extra.get("authors") or ["Anonymous"]),
+                        "year": extra.get("year"),
+                        "venue": str(extra.get("venue") or ""),
+                        "doi": str(extra.get("doi") or ""),
+                        "abstract": str(extra.get("abstract") or ""),
+                    }
+                )
 
     (cdir / "literature_context.json").write_text(
         json.dumps({"papers": records, "records": records}, indent=2) + "\n",

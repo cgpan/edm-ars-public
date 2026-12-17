@@ -1,0 +1,975 @@
+# QMARS Version 10 (v10.0.0) Tier-1 Canonical Seminal Citation Knowledge Base
+# Pure 7-bit ASCII YAML registry of verified foundational quantitative methodology,
+# psychometric, survey-sampling, causal-inference, variance-estimation, missing-data,
+# survival-analysis, conformal/ML, and substantive educational/sociological/clinical works.
+
+schema_version: "v10-canonical-citations/1"
+
+works:
+  # --- Core Simulation & Neutral Evaluation Standards (Always Included on Methods Track) ---
+  - bib_key: morris2019ademp
+    entry_type: article
+    authors: ["Tim P. Morris", "Ian R. White", "Michael J. Crowther"]
+    title: "Using Simulation Studies to Evaluate Statistical Methods"
+    venue: "Statistics in Medicine"
+    year: 2019
+    volume: "38"
+    number: "11"
+    pages: "2074--2102"
+    doi: "10.1002/sim.8086"
+    tags: ["always_ademp", "simulation", "mcse", "methodology"]
+    abstract: "Provides the ADEMP framework (Aims, Data-generating mechanisms, Estimands, Methods, Performance measures) for designing, sizing, and reporting Monte Carlo simulation studies, including closed-form Monte Carlo standard errors for bias, empirical SE, RMSE, and coverage."
+
+  - bib_key: boulesteix2013neutral
+    entry_type: article
+    authors: ["Anne-Laure Boulesteix", "Sabine Lauer", "Manuel J. A. Eugster"]
+    title: "A Plea for Neutral Comparison Studies in Computational Sciences"
+    venue: "PLoS ONE"
+    year: 2013
+    volume: "8"
+    number: "4"
+    pages: "e61562"
+    doi: "10.1371/journal.pone.0061562"
+    tags: ["always_ademp", "neutral_comparison", "simulation", "methodology"]
+    abstract: "Defines strict design principles for neutral comparison studies in which no competing estimator is favored a priori, all comparators are implemented at equal tuning fidelity, and non-win boundaries are reported transparently."
+
+  - bib_key: siepe2024prereg
+    entry_type: article
+    authors: ["Bjorn S. Siepe", "Frantisek Bartos", "Tim P. Morris", "Anne-Laure Boulesteix", "Daniel W. Heck", "Samuel Pawel"]
+    title: "Simulation Studies for Methodological Research in Psychology: A Standardized Template for Planning, Preregistration, and Reporting"
+    venue: "Psychological Methods"
+    year: 2024
+    doi: "10.1037/met0000695"
+    tags: ["always_ademp", "preregistration", "simulation", "psychology", "psychometrics"]
+    abstract: "Establishes a standardized template for planning, preregistering, and reporting Monte Carlo simulation studies in psychological and behavioral methodology, emphasizing design rationale, MCSE reporting, convergence tracking, and deviation transparency."
+
+  - bib_key: pawel2024qrp
+    entry_type: article
+    authors: ["Samuel Pawel", "Lucas Kook", "Kelly Reeve"]
+    title: "Pitfalls and Potentials in Simulation Studies: Questionable Research Practices in Comparative Simulation Studies Allow for Claims of Superiority of Almost Any Method"
+    venue: "Biometrical Journal"
+    year: 2024
+    volume: "66"
+    number: "1"
+    pages: "2200091"
+    doi: "10.1002/bimj.202200091"
+    tags: ["always_ademp", "simulation", "qrp", "biostatistics", "methodology"]
+    abstract: "Demonstrates how selective data-generating mechanisms, post-hoc metric switching, strawman baselines, and unquantified Monte Carlo error distort comparative simulation findings, motivating locked protocols and neutral evaluation."
+
+  # --- Latent Variables, Factor Scores, Croon/SAM, SEM & Plausible Values ---
+  - bib_key: croon2002predicting
+    entry_type: article
+    authors: ["Marcel A. Croon"]
+    title: "Using Predicted Latent Scores in General Latent Structure Models"
+    venue: "Latent Variable and Latent Structure Models"
+    year: 2002
+    pages: "195--223"
+    doi: "10.4324/9781410602961-12"
+    tags: ["croon", "factor_score", "latent", "measurement_error", "sem", "psychometrics", "ess"]
+    abstract: "Derives bias-corrected moment estimators for regressions among predicted factor scores by adjusting sample score covariances using factor loadings and measurement-error variances, eliminating attenuation bias without simultaneous full-information SEM."
+
+  - bib_key: rosseel2024sam
+    entry_type: article
+    authors: ["Yves Rosseel", "Wen Wei Loh"]
+    title: "A Structural-After-Measurement Approach to Structural Equation Modeling"
+    venue: "Psychological Methods"
+    year: 2024
+    volume: "29"
+    number: "3"
+    pages: "561--588"
+    doi: "10.1037/met0000503"
+    tags: ["sam", "croon", "lavaan", "sem", "factor_score", "latent", "measurement_error", "psychometrics"]
+    abstract: "Introduces the Structural-After-Measurement (SAM) framework decoupling measurement-block estimation from structural parameter estimation via Croon-type bias-corrected latent covariances and two-step standard errors, improving finite-sample stability under local misspecification."
+
+  - bib_key: rosseel2012lavaan
+    entry_type: article
+    authors: ["Yves Rosseel"]
+    title: "lavaan: An R Package for Structural Equation Modeling"
+    venue: "Journal of Statistical Software"
+    year: 2012
+    volume: "48"
+    number: "2"
+    pages: "1--36"
+    doi: "10.18637/jss.v048.i02"
+    tags: ["lavaan", "sem", "cfa", "latent", "factor_score", "psychometrics", "software"]
+    abstract: "Presents the lavaan software architecture for confirmatory factor analysis, structural equation modeling, multigroup invariance testing, and latent variable estimation."
+
+  - bib_key: devlieger2016factor
+    entry_type: article
+    authors: ["Ines Devlieger", "Axel Mayer", "Yves Rosseel"]
+    title: "Hypothesis Testing Using Factor Score Regression: A Comparison of Four Methods"
+    venue: "Educational and Psychological Measurement"
+    year: 2016
+    volume: "76"
+    number: "5"
+    pages: "741--770"
+    doi: "10.1177/0013164415607618"
+    tags: ["croon", "factor_score", "measurement_error", "sem", "psychometrics"]
+    abstract: "Evaluates naive regression/Bartlett factor score regression against Croon bias-corrected factor score regression and standard-error corrections across finite samples and varying reliability levels."
+
+  - bib_key: skrondal2001regression
+    entry_type: article
+    authors: ["Anders Skrondal", "Petter Laake"]
+    title: "Regression Among Factor Scores"
+    venue: "Psychometrika"
+    year: 2001
+    volume: "66"
+    number: "4"
+    pages: "563--575"
+    doi: "10.1007/BF02296196"
+    tags: ["factor_score", "croon", "measurement_error", "latent", "psychometrics"]
+    abstract: "Proves why substituting Thomson regression or Bartlett factor scores directly into linear regressions induces systematic parameter bias unless score scoring methods are matched asymmetrically or bias-corrected."
+
+  - bib_key: skrondal2004generalized
+    entry_type: book
+    authors: ["Anders Skrondal", "Sophia Rabe-Hesketh"]
+    title: "Generalized Latent Variable Modeling: Multilevel, Longitudinal, and Structural Equation Models"
+    venue: "Chapman and Hall/CRC"
+    publisher: "Chapman and Hall/CRC"
+    year: 2004
+    doi: "10.1201/9780203489437"
+    tags: ["latent", "multilevel", "sem", "psychometrics", "longitudinal"]
+    abstract: "Unifies multilevel, item-response, longitudinal, and structural equation models within a generalized latent variable modeling framework covering identification, estimation, and prediction."
+
+  - bib_key: muthen1995complex
+    entry_type: article
+    authors: ["Bengt O. Muthen", "Albert Satorra"]
+    title: "Complex Sample Data in Structural Equation Modeling"
+    venue: "Sociological Methodology"
+    year: 1995
+    volume: "25"
+    pages: "267--316"
+    doi: "10.2307/271070"
+    tags: ["sem", "complex_survey", "cluster_robust", "multilevel", "psychometrics", "sociology"]
+    abstract: "Develops pseudomaximum likelihood estimation and design-adjusted sandwich covariance and chi-square test corrections for structural equation models fitted to clustered, stratified, and weighted survey data."
+
+  - bib_key: mislevy1991randomization
+    entry_type: article
+    authors: ["Robert J. Mislevy"]
+    title: "Randomization-Based Inference About Latent Variables From Complex Samples"
+    venue: "Psychometrika"
+    year: 1991
+    volume: "56"
+    number: "2"
+    pages: "177--196"
+    doi: "10.1007/BF02294457"
+    tags: ["plausible_values", "timss", "pisa", "iccs", "ilsa", "latent", "psychometrics", "education"]
+    abstract: "Establishes the latent conditioning and plausible-value multiple-imputation methodology for estimating population subpopulation distributions in large-scale educational assessments when each student responds to rotated item booklets."
+
+  - bib_key: wu2005role
+    entry_type: article
+    authors: ["Margaret Wu"]
+    title: "The Role of Plausible Values in Large-Scale Surveys"
+    venue: "Studies in Educational Evaluation"
+    year: 2005
+    volume: "31"
+    number: "2-3"
+    pages: "114--128"
+    doi: "10.1016/j.stueduc.2005.05.005"
+    tags: ["plausible_values", "timss", "pisa", "ilsa", "psychometrics", "education"]
+    abstract: "Explains the posterior imputation mechanics of plausible values in large-scale educational assessments and proves why pre-averaging plausible values at the student level biases variance and regression estimates."
+
+  - bib_key: von2009plausible
+    entry_type: article
+    authors: ["Matthias von Davier", "Eugenio Gonzalez", "Robert J. Mislevy"]
+    title: "What Are Plausible Values and Why Are They Useful?"
+    venue: "IERI Monograph Series: Issues and Methodologies in Large-Scale Assessments"
+    year: 2009
+    volume: "2"
+    pages: "9--36"
+    tags: ["plausible_values", "timss", "pisa", "iccs", "ilsa", "education", "psychometrics"]
+    abstract: "Details latent regression conditioning models and Rubin pooling procedures required for unbiased population inference with plausible values and replicate survey weights in IEA TIMSS and OECD PISA."
+
+  - bib_key: lord1968statistical
+    entry_type: book
+    authors: ["Frederic M. Lord", "Melvin R. Novick"]
+    title: "Statistical Theories of Mental Test Scores"
+    venue: "Addison-Wesley"
+    publisher: "Addison-Wesley"
+    year: 1968
+    tags: ["psychometrics", "measurement_error", "reliability", "irt", "classical_test_theory"]
+    abstract: "Provides the mathematical foundations of classical test theory, true-score attenuation under measurement error, reliability estimation, and latent trait item response theory."
+
+  - bib_key: cronbach1955construct
+    entry_type: article
+    authors: ["Lee J. Cronbach", "Paul E. Meehl"]
+    title: "Construct Validity in Psychological Tests"
+    venue: "Psychological Bulletin"
+    year: 1955
+    volume: "52"
+    number: "4"
+    pages: "281--302"
+    doi: "10.1037/h0040957"
+    tags: ["psychometrics", "construct_validity", "psychology", "measurement_error"]
+    abstract: "Formulates the nomological-network theory of construct validity governing how observed psychological and behavioral scale indicators map onto underlying theoretical constructs."
+
+  - bib_key: meredith1993measurement
+    entry_type: article
+    authors: ["William Meredith"]
+    title: "Measurement Invariance, Factor Analysis and Factorial Invariance"
+    venue: "Psychometrika"
+    year: 1993
+    volume: "58"
+    number: "4"
+    pages: "525--543"
+    doi: "10.1007/BF02294825"
+    tags: ["invariance", "cfa", "sem", "ess", "cross_national", "psychometrics"]
+    abstract: "Establishes the formal hierarchy of configural, weak (metric), strong (scalar), and strict factorial invariance required for valid latent mean and regression comparisons across subpopulations or countries."
+
+  # --- Intensive Longitudinal, EMA, Dynamic Panel, Nickell Bias & DSEM ---
+  - bib_key: nickell1981biases
+    entry_type: article
+    authors: ["Stephen Nickell"]
+    title: "Biases in Dynamic Models with Fixed Effects"
+    venue: "Econometrica"
+    year: 1981
+    volume: "49"
+    number: "6"
+    pages: "1417--1426"
+    doi: "10.2307/1911408"
+    tags: ["nickell", "ar1", "dynamic_panel", "intensive_longitudinal", "ema", "leiden", "person_mean_centering"]
+    abstract: "Proves analytically that within-unit or person-mean centering in dynamic autoregressive panel models with fixed time horizon T induces downward O(1/T) bias in the autoregressive slope even as unit count N diverges."
+
+  - bib_key: asparouhov2018dsem
+    entry_type: article
+    authors: ["Tihomir Asparouhov", "Ellen L. Hamaker", "Bengt Muthen"]
+    title: "Dynamic Structural Equation Models"
+    venue: "Structural Equation Modeling: A Multidisciplinary Journal"
+    year: 2018
+    volume: "25"
+    number: "3"
+    pages: "359--388"
+    doi: "10.1080/10705511.2017.1406803"
+    tags: ["dsem", "ar1", "intensive_longitudinal", "ema", "leiden", "dynamic_panel", "psychometrics", "psychology"]
+    abstract: "Introduces Bayesian and latent-decomposition dynamic structural equation modeling (DSEM) for intensive longitudinal and ecological momentary assessment data, resolving observed-mean centering (Nickell) bias and uneven measurement spacing."
+
+  - bib_key: hamaker2015critique
+    entry_type: article
+    authors: ["Ellen L. Hamaker", "Rebecca M. Kuiper", "Raoul P. P. P. Grasman"]
+    title: "A Critique of the Cross-Lagged Panel Model"
+    venue: "Psychological Methods"
+    year: 2015
+    volume: "20"
+    number: "1"
+    pages: "102--116"
+    doi: "10.1037/a0038889"
+    tags: ["clpm", "ri_clpm", "longitudinal", "ema", "intensive_longitudinal", "psychology", "ar1"]
+    abstract: "Shows that traditional cross-lagged panel models conflate stable between-person trait differences with within-person temporal dynamics, introducing the random-intercept cross-lagged panel model (RI-CLPM)."
+
+  - bib_key: fried2022studying
+    entry_type: article
+    authors: ["Eiko I. Fried", "Faidra Papanikolaou", "Sacha Epskamp"]
+    title: "Mental Health and Social Contact During the COVID-19 Pandemic: An Ecological Momentary Assessment Study"
+    venue: "Clinical Psychological Science"
+    year: 2022
+    volume: "10"
+    number: "2"
+    pages: "340--354"
+    doi: "10.1177/21677026211017839"
+    tags: ["leiden", "ema", "intensive_longitudinal", "psychology", "covid19"]
+    abstract: "Presents the Leiden University 14-day four-beep-per-day ecological momentary assessment cohort tracking momentary negative affect, anxiety, loneliness, and positive mental health items during COVID-19 restrictions."
+
+  # --- Missing Data, Multiple Imputation & Rubin's Rules ---
+  - bib_key: rubin1987multiple
+    entry_type: book
+    authors: ["Donald B. Rubin"]
+    title: "Multiple Imputation for Nonresponse in Surveys"
+    venue: "John Wiley & Sons"
+    publisher: "John Wiley & Sons"
+    year: 1987
+    doi: "10.1002/9780470316696"
+    tags: ["rubin", "multiple_imputation", "missing_data", "plausible_values", "mice", "survey_weights", "timss", "pisa"]
+    abstract: "Establishes the Bayesian and randomization-validity foundations of multiple imputation and derives Rubin's combining rules decomposing total variance into within-imputation and finite-M between-imputation components."
+
+  - bib_key: barnard1999small
+    entry_type: article
+    authors: ["John Barnard", "Donald B. Rubin"]
+    title: "Small-Sample Degrees of Freedom with Multiple Imputation"
+    venue: "Biometrika"
+    year: 1999
+    volume: "86"
+    number: "4"
+    pages: "948--955"
+    doi: "10.1093/biomet/86.4.948"
+    tags: ["rubin", "barnard_rubin", "multiple_imputation", "missing_data", "mice", "small_sample", "plausible_values"]
+    abstract: "Derives the small-sample adjusted degrees-of-freedom approximation for multiple imputation inference, ensuring bounded degrees of freedom never exceed the complete-data degrees of freedom."
+
+  - bib_key: vanbuuren2011mice
+    entry_type: article
+    authors: ["Stef van Buuren", "Karin Groothuis-Oudshoorn"]
+    title: "mice: Multivariate Imputation by Chained Equations in R"
+    venue: "Journal of Statistical Software"
+    year: 2011
+    volume: "45"
+    number: "3"
+    pages: "1--67"
+    doi: "10.18637/jss.v045.i03"
+    tags: ["mice", "multiple_imputation", "missing_data", "mar", "rubin", "software"]
+    abstract: "Formalizes multivariate imputation by chained equations (fully conditional specification) with stochastic residual and predictive-mean-matching draws plus Barnard-Rubin pooling."
+
+  - bib_key: little2019statistical
+    entry_type: book
+    authors: ["Roderick J. A. Little", "Donald B. Rubin"]
+    title: "Statistical Analysis with Missing Data"
+    venue: "John Wiley & Sons"
+    publisher: "John Wiley & Sons"
+    year: 2019
+    doi: "10.1002/9781119482260"
+    tags: ["missing_data", "mar", "mcar", "mnar", "multiple_imputation", "likelihood"]
+    abstract: "Defines the MCAR, MAR, and MNAR missing-data taxonomy and develops likelihood-based, weighting, and multiple-imputation inference under ignorable and non-ignorable nonresponse."
+
+  # --- Complex Survey Sampling, Informative Weights & Design-Based Inference ---
+  - bib_key: horvitz1952generalization
+    entry_type: article
+    authors: ["Daniel G. Horvitz", "Donovan J. Thompson"]
+    title: "A Generalization of Sampling Without Replacement from a Finite Universe"
+    venue: "Journal of the American Statistical Association"
+    year: 1952
+    volume: "47"
+    number: "260"
+    pages: "663--685"
+    doi: "10.1080/01621459.1952.10483446"
+    tags: ["ht", "hajek", "survey_weights", "design_based", "informative_sampling", "ipw"]
+    abstract: "Introduces the inverse-inclusion-probability Horvitz-Thompson estimator and its exact design-based variance formula for unequal-probability sampling from finite populations."
+
+  - bib_key: binder1983variances
+    entry_type: article
+    authors: ["David A. Binder"]
+    title: "On the Variances of Asymptotically Normal Estimators from Complex Surveys"
+    venue: "International Statistical Review"
+    year: 1983
+    volume: "51"
+    number: "3"
+    pages: "279--292"
+    doi: "10.2307/1402588"
+    tags: ["survey_weights", "design_based", "taylor_linearization", "nhanes", "ess", "timss", "hsls"]
+    abstract: "Establishes Taylor-series linearization sandwich variance estimation for general estimating equations and generalized linear models fitted with complex stratified clustered survey weights."
+
+  - bib_key: dumouchel1983using
+    entry_type: article
+    authors: ["William H. DuMouchel", "Greg J. Duncan"]
+    title: "Using Sample Survey Weights in Multiple Regression Analyses of Stratified Samples"
+    venue: "Journal of the American Statistical Association"
+    year: 1983
+    volume: "78"
+    number: "383"
+    pages: "535--543"
+    doi: "10.1080/01621459.1983.10478006"
+    tags: ["dumouchel", "survey_weights", "informative_sampling", "pretest", "ess", "nhanes", "hsls"]
+    abstract: "Compares unweighted model-based and survey-weighted design-based regression estimators and proposes an F-test comparing weighted and unweighted slopes to diagnose model misspecification or informative sampling."
+
+  - bib_key: pfeffermann1993role
+    entry_type: article
+    authors: ["Danny Pfeffermann"]
+    title: "The Role of Sampling Weights When Modeling Survey Data"
+    venue: "International Statistical Review"
+    year: 1993
+    volume: "61"
+    number: "2"
+    pages: "317--337"
+    doi: "10.2307/1403631"
+    tags: ["pfeffermann", "survey_weights", "informative_sampling", "multilevel", "design_based"]
+    abstract: "Analyzes informative sampling mechanisms in single-level and multilevel survey models, clarifying bias-variance trade-offs between probability-weighted, weight-calibrated, and unweighted estimators."
+
+  - bib_key: lumley2004analysis
+    entry_type: article
+    authors: ["Thomas Lumley"]
+    title: "Analysis of Complex Survey Samples"
+    venue: "Journal of Statistical Software"
+    year: 2004
+    volume: "9"
+    number: "8"
+    pages: "1--19"
+    doi: "10.18637/jss.v009.i08"
+    tags: ["survey_weights", "design_based", "nhanes", "ess", "timss", "hsls", "software"]
+    abstract: "Implements design-based inference, stratified cluster Taylor linearization, and BRR/jackknife replicate-weight variance estimation for complex surveys in the R survey package."
+
+  - bib_key: rabehesketh2006multilevel
+    entry_type: article
+    authors: ["Sophia Rabe-Hesketh", "Anders Skrondal"]
+    title: "Multilevel Modelling of Complex Survey Data"
+    venue: "Journal of the Royal Statistical Society: Series A (Statistics in Society)"
+    year: 2006
+    volume: "169"
+    number: "4"
+    pages: "805--827"
+    doi: "10.1111/j.1467-985X.2006.00426.x"
+    tags: ["survey_weights", "multilevel", "informative_sampling", "pisa", "timss", "hsls"]
+    abstract: "Shows that unscaled level-1 survey weights induce finite-cluster bias in pseudomaximum likelihood multilevel models and develops cluster-level weight-scaling methods."
+
+  # --- Robust, Cluster-Robust (CR0/CR1/CR2/CR3), Small-Cluster & Mixed-Model Variance ---
+  - bib_key: huber1967behavior
+    entry_type: article
+    authors: ["Peter J. Huber"]
+    title: "The Behavior of Maximum Likelihood Estimates Under Nonstandard Conditions"
+    venue: "Proceedings of the Fifth Berkeley Symposium on Mathematical Statistics and Probability"
+    year: 1967
+    volume: "1"
+    pages: "221--233"
+    tags: ["sandwich", "robust_variance", "misspecification"]
+    abstract: "Derives the asymptotic sandwich covariance matrix for maximum likelihood and M-estimators when the parametric model is misspecified."
+
+  - bib_key: white1980heteroskedasticity
+    entry_type: article
+    authors: ["Halbert White"]
+    title: "A Heteroskedasticity-Consistent Covariance Matrix Estimator and a Direct Test for Heteroskedasticity"
+    venue: "Econometrica"
+    year: 1980
+    volume: "48"
+    number: "4"
+    pages: "817--838"
+    doi: "10.2307/1912934"
+    tags: ["hc0", "hc3", "sandwich", "heteroskedasticity", "robust_variance"]
+    abstract: "Establishes consistent covariance matrix estimation for ordinary least squares under unknown heteroskedasticity without parametric variance assumptions."
+
+  - bib_key: mackinnon1985some
+    entry_type: article
+    authors: ["James G. MacKinnon", "Halbert White"]
+    title: "Some Heteroskedasticity-Consistent Covariance Matrix Estimators with Improved Finite Sample Properties"
+    venue: "Journal of Econometrics"
+    year: 1985
+    volume: "29"
+    number: "3"
+    pages: "305--325"
+    doi: "10.1016/0304-4076(85)90158-7"
+    tags: ["hc1", "hc2", "hc3", "jackknife", "robust_variance", "small_sample"]
+    abstract: "Introduces leverage-adjusted HC2 and jackknife HC3 covariance estimators correcting finite-sample downward bias and undercoverage of HC0 under high-leverage designs."
+
+  - bib_key: liang1986longitudinal
+    entry_type: article
+    authors: ["Kung-Yee Liang", "Scott L. Zeger"]
+    title: "Longitudinal Data Analysis Using Generalized Linear Models"
+    venue: "Biometrika"
+    year: 1986
+    volume: "73"
+    number: "1"
+    pages: "13--22"
+    doi: "10.1093/biomet/73.1.13"
+    tags: ["gee", "cr0", "cluster_robust", "longitudinal", "biostatistics", "multilevel"]
+    abstract: "Introduces generalized estimating equations (GEE) and the cluster-robust sandwich variance estimator providing consistent marginal inference under arbitrary within-cluster correlation."
+
+  - bib_key: bell2002bias
+    entry_type: article
+    authors: ["Robert M. Bell", "Daniel F. McCaffrey"]
+    title: "Bias Reduction in Standard Errors for Linear Regression with Multi-Stage Samples"
+    venue: "Survey Methodology"
+    year: 2002
+    volume: "28"
+    number: "2"
+    pages: "169--181"
+    tags: ["bell_mccaffrey", "cr2", "satterthwaite", "cluster_robust", "small_clusters", "survey_weights"]
+    abstract: "Develops the bias-reduced linearization (CR2) cluster-robust variance estimator and Satterthwaite degrees-of-freedom approximation correcting severe Type I error inflation when cluster count G is small or cluster sizes are highly unbalanced."
+
+  - bib_key: imbens2016robust
+    entry_type: article
+    authors: ["Guido W. Imbens", "Michal Kolesar"]
+    title: "Robust Standard Errors in Small Samples: Some Practical Advice"
+    venue: "Review of Economics and Statistics"
+    year: 2016
+    volume: "98"
+    number: "4"
+    pages: "701--712"
+    doi: "10.1162/REST_a_00552"
+    tags: ["bell_mccaffrey", "cr2", "hc2", "small_clusters", "satterthwaite", "cluster_robust"]
+    abstract: "Recommends routine adoption of Bell-McCaffrey CR2 variance estimation with Satterthwaite degrees of freedom in linear models whenever cluster counts are small or covariate leverage is skewed."
+
+  - bib_key: pustejovsky2018small
+    entry_type: article
+    authors: ["James E. Pustejovsky", "Elizabeth Tipton"]
+    title: "Small-Sample Methods for Cluster-Robust Variance Estimation and Hypothesis Testing in Fixed Effects Models"
+    venue: "Journal of Business & Economic Statistics"
+    year: 2018
+    volume: "36"
+    number: "4"
+    pages: "672--683"
+    doi: "10.1080/07350015.2016.1247004"
+    tags: ["cr2", "bell_mccaffrey", "clubsandwich", "cluster_robust", "small_clusters", "satterthwaite", "fixed_effects"]
+    abstract: "Generalizes CR2 bias-reduced cluster-robust variance estimation and multi-parameter Satterthwaite Wald tests to models with absorbed cluster and stratum fixed effects, as implemented in clubSandwich."
+
+  - bib_key: cameron2008bootstrap
+    entry_type: article
+    authors: ["A. Colin Cameron", "Jonah B. Gelbach", "Douglas L. Miller"]
+    title: "Bootstrap-Based Improvements for Inference with Clustered Errors"
+    venue: "Review of Economics and Statistics"
+    year: 2008
+    volume: "90"
+    number: "3"
+    pages: "414--427"
+    doi: "10.1162/rest.90.3.414"
+    tags: ["wild_cluster_bootstrap", "cluster_robust", "small_clusters", "cr1"]
+    abstract: "Evaluates wild cluster bootstrap and small-sample cluster-robust t-tests with few clusters (G = 5 to 30), demonstrating substantial coverage gains over asymptotic CR1 normal/G-1 approximations."
+
+  - bib_key: kenward1997small
+    entry_type: article
+    authors: ["Michael G. Kenward", "James H. Roger"]
+    title: "Small Sample Inference for Fixed Effects from Restricted Maximum Likelihood"
+    venue: "Biometrics"
+    year: 1997
+    volume: "53"
+    number: "3"
+    pages: "983--997"
+    doi: "10.2307/2533558"
+    tags: ["kenward_roger", "satterthwaite", "reml", "mixed_models", "lme4", "multilevel", "small_clusters", "biostatistics"]
+    abstract: "Derives small-sample covariance inflation adjustments and F-distribution denominator degrees of freedom for restricted maximum likelihood fixed-effects inference in linear mixed models."
+
+  - bib_key: bates2015fitting
+    entry_type: article
+    authors: ["Douglas Bates", "Martin Machler", "Ben Bolker", "Steve Walker"]
+    title: "Fitting Linear Mixed-Effects Models Using lme4"
+    venue: "Journal of Statistical Software"
+    year: 2015
+    volume: "67"
+    number: "1"
+    pages: "1--48"
+    doi: "10.18637/jss.v067.i01"
+    tags: ["lme4", "mixed_models", "reml", "multilevel", "icc", "software"]
+    abstract: "Presents profiled penalized least squares and sparse Cholesky decompositions for maximum likelihood and REML estimation of linear and generalized linear mixed-effects models in lme4."
+
+  - bib_key: raudenbush2002hierarchical
+    entry_type: book
+    authors: ["Stephen W. Raudenbush", "Anthony S. Bryk"]
+    title: "Hierarchical Linear Models: Applications and Data Analysis Methods"
+    venue: "Sage Publications"
+    publisher: "Sage Publications"
+    year: 2002
+    tags: ["hlm", "multilevel", "mixed_models", "icc", "education", "behavioral_statistics"]
+    abstract: "Develops two- and three-level hierarchical linear models, empirical Bayes shrinkage, contextual vs. within-cluster centering, and variance decomposition for nested educational and behavioral data."
+
+  - bib_key: hedges2007intraclass
+    entry_type: article
+    authors: ["Larry V. Hedges", "E. C. Hedberg"]
+    title: "Intraclass Correlation Values for Planning Group-Randomized Trials in Education"
+    venue: "Educational Evaluation and Policy Analysis"
+    year: 2007
+    volume: "29"
+    number: "1"
+    pages: "60--87"
+    doi: "10.3102/0162373707299706"
+    tags: ["icc", "multilevel", "rct", "project_star", "education", "power"]
+    abstract: "Provides empirical intraclass correlation and covariate R-squared benchmarks across grades K-12 for designing and analyzing cluster-randomized and multi-site educational trials."
+
+  # --- Causal Inference, IPW, AIPW, DML, DiD, Staggered DiD & Sensitivity ---
+  - bib_key: rosenbaum1983central
+    entry_type: article
+    authors: ["Paul R. Rosenbaum", "Donald B. Rubin"]
+    title: "The Central Role of the Propensity Score in Observational Studies for Causal Effects"
+    venue: "Biometrika"
+    year: 1983
+    volume: "70"
+    number: "1"
+    pages: "41--55"
+    doi: "10.1093/biomet/70.1.41"
+    tags: ["propensity_score", "ipw", "aipw", "causal_soo", "ate", "att", "observational"]
+    abstract: "Proves that conditioning, subclassification, matching, or weighting on the scalar propensity score suffices to remove confounding bias under strong ignorability and positivity."
+
+  - bib_key: robins1994estimation
+    entry_type: article
+    authors: ["James M. Robins", "Andrea Rotnitzky", "Lue Ping Zhao"]
+    title: "Estimation of Regression Coefficients When Some Regressors Are Not Always Observed"
+    venue: "Journal of the American Statistical Association"
+    year: 1994
+    volume: "89"
+    number: "427"
+    pages: "846--866"
+    doi: "10.1080/01621459.1994.10476818"
+    tags: ["aipw", "doubly_robust", "ipw", "missing_data", "causal_soo", "semiparametric"]
+    abstract: "Introduces augmented inverse probability weighted (AIPW) semiparametric estimating equations achieving the semiparametric efficiency bound and double robustness under missingness or treatment assignment."
+
+  - bib_key: bang2005doubly
+    entry_type: article
+    authors: ["Heejung Bang", "James M. Robins"]
+    title: "Doubly Robust Estimation in Missing Data and Causal Inference Models"
+    venue: "Biometrics"
+    year: 2005
+    volume: "61"
+    number: "4"
+    pages: "962--973"
+    doi: "10.1111/j.1541-0420.2005.00377.x"
+    tags: ["aipw", "doubly_robust", "causal_soo", "missing_data", "biostatistics"]
+    abstract: "Demonstrates doubly robust estimation for missing outcomes and causal treatment effects, yielding consistent inference whenever either the propensity model or the outcome regression model is correctly specified."
+
+  - bib_key: chernozhukov2018double
+    entry_type: article
+    authors: ["Victor Chernozhukov", "Denis Chetverikov", "Mert Demirer", "Esther Duflo", "Christian Hansen", "Whitney Newey", "James Robins"]
+    title: "Double/Debiased Machine Learning for Treatment and Structural Parameters"
+    venue: "The Econometrics Journal"
+    year: 2018
+    volume: "21"
+    number: "1"
+    pages: "C1--C68"
+    doi: "10.1111/ectj.12097"
+    tags: ["dml", "cross_fitting", "aipw", "doubly_robust", "causal_soo", "machine_learning"]
+    abstract: "Establishes Neyman-orthogonal scores combined with K-fold sample splitting (cross-fitting) to eliminate regularization and overfitting bias when estimating root-n consistent causal effects with machine-learning nuisance learners."
+
+  - bib_key: imbens2015causal
+    entry_type: book
+    authors: ["Guido W. Imbens", "Donald B. Rubin"]
+    title: "Causal Inference for Statistics, Social, and Biomedical Sciences: An Introduction"
+    venue: "Cambridge University Press"
+    publisher: "Cambridge University Press"
+    year: 2015
+    doi: "10.1017/CBO9781139025751"
+    tags: ["potential_outcomes", "causal_soo", "rct", "ate", "att", "overlap", "project_star"]
+    abstract: "Develops the Neyman-Rubin potential-outcomes framework for randomized experiments and observational studies, including covariate balance diagnostics, overlap trimming, and randomization inference."
+
+  - bib_key: crump2009dealing
+    entry_type: article
+    authors: ["Richard K. Crump", "V. Joseph Hotz", "Guido W. Imbens", "Oscar A. Mitnik"]
+    title: "Dealing with Limited Overlap in Estimation of Average Treatment Effects"
+    venue: "Biometrika"
+    year: 2009
+    volume: "96"
+    number: "1"
+    pages: "187--199"
+    doi: "10.1093/biomet/asn055"
+    tags: ["overlap", "trimming", "ipw", "aipw", "propensity_score", "causal_soo"]
+    abstract: "Characterizes optimal propensity-score overlap subsamples (such as the [0.1, 0.9] rule) minimizing asymptotic variance when extreme propensity weights destabilize IPW and AIPW estimators."
+
+  - bib_key: li2013propensity
+    entry_type: article
+    authors: ["Fan Li", "Alan M. Zaslavsky", "Mary Beth Landrum"]
+    title: "Propensity Score Weighting with Multilevel Data"
+    venue: "Statistics in Medicine"
+    year: 2013
+    volume: "32"
+    number: "19"
+    pages: "3373--3387"
+    doi: "10.1002/sim.5786"
+    tags: ["multilevel", "propensity_score", "ipw", "aipw", "cluster_robust", "causal_soo", "biostatistics"]
+    abstract: "Compares marginal vs. cluster-specific propensity score models and doubly robust estimators in clustered observational studies where unmeasured or measured cluster confounders correlate with cluster size."
+
+  - bib_key: callaway2021difference
+    entry_type: article
+    authors: ["Brantly Callaway", "Pedro H. C. Sant'Anna"]
+    title: "Difference-in-Differences with Multiple Time Periods"
+    venue: "Journal of Econometrics"
+    year: 2021
+    volume: "225"
+    number: "2"
+    pages: "200--230"
+    doi: "10.1016/j.jeconom.2020.12.001"
+    tags: ["did", "staggered_did", "causal_did", "causal_staggered_did", "doubly_robust", "att"]
+    abstract: "Develops doubly robust group-time average treatment effect estimators and multiplier bootstrap simultaneous inference for difference-in-differences designs with staggered adoption and heterogeneous effects."
+
+  - bib_key: goodmanbacon2021difference
+    entry_type: article
+    authors: ["Andrew Goodman-Bacon"]
+    title: "Difference-in-Differences with Variation in Treatment Timing"
+    venue: "Journal of Econometrics"
+    year: 2021
+    volume: "225"
+    number: "2"
+    pages: "254--277"
+    doi: "10.1016/j.jeconom.2021.03.014"
+    tags: ["did", "staggered_did", "twfe", "causal_did", "causal_staggered_did"]
+    abstract: "Decomposes the static two-way fixed effects (TWFE) difference-in-differences estimator into all two-group/two-period comparisons, showing how forbidden already-treated controls induce negative weights under dynamic treatment effects."
+
+  - bib_key: sun2021estimating
+    entry_type: article
+    authors: ["Liyang Sun", "Sarah Abraham"]
+    title: "Estimating Dynamic Treatment Effects in Event Studies with Heterogeneous Treatment Effects"
+    venue: "Journal of Econometrics"
+    year: 2021
+    volume: "225"
+    number: "2"
+    pages: "175--199"
+    doi: "10.1016/j.jeconom.2020.09.006"
+    tags: ["did", "staggered_did", "event_study", "twfe", "causal_staggered_did"]
+    abstract: "Proves that two-way fixed effects event-study leads and lags suffer cross-lag contamination under cohort heterogeneity, and introduces interaction-weighted cohort-specific estimators."
+
+  - bib_key: vanderweele2017sensitivity
+    entry_type: article
+    authors: ["Tyler J. VanderWeele", "Peng Ding"]
+    title: "Sensitivity Analysis in Observational Research: Introducing the E-Value"
+    venue: "Annals of Internal Medicine"
+    year: 2017
+    volume: "167"
+    number: "4"
+    pages: "268--274"
+    doi: "10.7326/M16-2607"
+    tags: ["e_value", "sensitivity", "causal_soo", "unmeasured_confounding", "epidemiology", "clinical"]
+    abstract: "Defines the E-value measuring the minimum strength of association on the risk-ratio scale that an unmeasured confounder would require with both treatment and outcome to explain away an observed causal estimate."
+
+  - bib_key: cinelli2020making
+    entry_type: article
+    authors: ["Carlos Cinelli", "Chad Hazlett"]
+    title: "Making Sense of Sensitivity: Extending Omitted Variable Bias"
+    venue: "Journal of the Royal Statistical Society: Series B (Statistical Methodology)"
+    year: 2020
+    volume: "82"
+    number: "1"
+    pages: "39--67"
+    doi: "10.1111/rssb.12348"
+    tags: ["sensitivity", "omitted_variable", "rv", "causal_soo", "observational"]
+    abstract: "Develops exact partial-R-squared robustness values (RV) and benchmarked contour bounds quantifying omitted-variable sensitivity in linear causal regressions."
+
+  # --- Conformal Prediction & Distribution-Free Predictive Inference ---
+  - bib_key: vovk2005algorithmic
+    entry_type: book
+    authors: ["Vladimir Vovk", "Alex Gammerman", "Glenn Shafer"]
+    title: "Algorithmic Learning in a Random World"
+    venue: "Springer"
+    publisher: "Springer"
+    year: 2005
+    doi: "10.1007/b106715"
+    tags: ["conformal", "prediction_intervals", "exchangeability", "machine_learning"]
+    abstract: "Establishes the mathematical foundations of conformal prediction guaranteeing finite-sample marginal validity under exchangeability without parametric distributional assumptions."
+
+  - bib_key: lei2018distribution
+    entry_type: article
+    authors: ["Jing Lei", "Max G'Sell", "Alessandro Rinaldo", "Ryan J. Tibshirani", "Larry Wasserman"]
+    title: "Distribution-Free Predictive Inference for Regression"
+    venue: "Journal of the American Statistical Association"
+    year: 2018
+    volume: "113"
+    number: "523"
+    pages: "1094--1111"
+    doi: "10.1080/01621459.2017.1307116"
+    tags: ["conformal", "scp", "prediction_intervals", "regression"]
+    abstract: "Develops split conformal, full conformal, and locally weighted conformal prediction intervals for nonparametric regression with finite-sample marginal coverage guarantees and minimax efficiency bounds."
+
+  - bib_key: romano2019conformalized
+    entry_type: article
+    authors: ["Yaniv Romano", "Evan Patterson", "Emmanuel Candes"]
+    title: "Conformalized Quantile Regression"
+    venue: "Advances in Neural Information Processing Systems"
+    year: 2019
+    volume: "32"
+    pages: "3543--3553"
+    tags: ["conformal", "cqr", "prediction_intervals", "heteroskedasticity"]
+    abstract: "Combines quantile regression with split conformal calibration to construct heteroskedasticity-adaptive prediction intervals that achieve exact finite-sample marginal coverage with shorter interval width."
+
+  - bib_key: tibshirani2019conformal
+    entry_type: article
+    authors: ["Ryan J. Tibshirani", "Rina Foygel Barber", "Emmanuel Candes", "Aaditya Ramdas"]
+    title: "Conformal Prediction Under Covariate Shift"
+    venue: "Advances in Neural Information Processing Systems"
+    year: 2019
+    volume: "32"
+    pages: "2530--2540"
+    tags: ["conformal", "covariate_shift", "weighted_conformal", "informative_sampling", "prediction_intervals"]
+    abstract: "Generalizes conformal prediction beyond exchangeability via likelihood-ratio weighted quantiles, preserving finite-sample coverage under covariate shift and unequal sampling probabilities."
+
+  # --- Survival Analysis, Clinical Trials & Biostatistics Benchmarks ---
+  - bib_key: cox1972regression
+    entry_type: article
+    authors: ["David R. Cox"]
+    title: "Regression Models and Life-Tables"
+    venue: "Journal of the Royal Statistical Society: Series B (Methodological)"
+    year: 1972
+    volume: "34"
+    number: "2"
+    pages: "187--220"
+    doi: "10.1111/j.2517-6161.1972.tb00899.x"
+    tags: ["cox", "survival", "proportional_hazards", "pbc", "colon", "clinical", "biostatistics"]
+    abstract: "Introduces the semiparametric proportional hazards model and partial likelihood inference for right-censored time-to-event outcomes."
+
+  - bib_key: lin1989robust
+    entry_type: article
+    authors: ["Danyu Y. Lin", "Lee-Jen Wei"]
+    title: "The Robust Inference for the Cox Proportional Hazards Model"
+    venue: "Journal of the American Statistical Association"
+    year: 1989
+    volume: "84"
+    number: "408"
+    pages: "1074--1078"
+    doi: "10.1080/01621459.1989.10478874"
+    tags: ["cox", "survival", "sandwich", "robust_variance", "pbc", "colon", "clinical", "biostatistics"]
+    abstract: "Derives the Huber-White sandwich covariance matrix for the Cox partial likelihood score vector under proportional-hazards misspecification or clustered event times."
+
+  - bib_key: fleming1991counting
+    entry_type: book
+    authors: ["Thomas R. Fleming", "David P. Harrington"]
+    title: "Counting Processes and Survival Analysis"
+    venue: "John Wiley & Sons"
+    publisher: "John Wiley & Sons"
+    year: 1991
+    doi: "10.1002/9781118150672"
+    tags: ["survival", "cox", "pbc", "clinical", "biostatistics"]
+    abstract: "Develops martingale and counting-process asymptotic theory for Kaplan-Meier, weighted log-rank, and Cox proportional hazards estimators, introducing the Mayo Clinic Primary Biliary Cirrhosis (PBC) benchmark cohort."
+
+  - bib_key: moertel1990levamisole
+    entry_type: article
+    authors: ["Charles G. Moertel", "Thomas R. Fleming", "John S. Macdonald", "Daniel G. Haller", "John A. Laurie", "Phyllis J. Goodman", "James S. Ungerleider", "William A. Emerson"]
+    title: "Levamisole and Fluorouracil for Adjuvant Therapy of Resected Colon Carcinoma"
+    venue: "New England Journal of Medicine"
+    year: 1990
+    volume: "322"
+    number: "6"
+    pages: "352--358"
+    doi: "10.1056/NEJM199002083220602"
+    tags: ["colon", "survival", "rct", "clinical", "biostatistics"]
+    abstract: "Reports the landmark multicenter randomized trial evaluating observation, levamisole alone, and levamisole plus fluorouracil on recurrence-free and overall survival in Stage C colon carcinoma."
+
+  - bib_key: fine1999proportional
+    entry_type: article
+    authors: ["Jason P. Fine", "Robert J. Gray"]
+    title: "A Proportional Hazards Model for the Subdistribution of a Competing Risk"
+    venue: "Journal of the American Statistical Association"
+    year: 1999
+    volume: "94"
+    number: "446"
+    pages: "496--509"
+    doi: "10.1080/01621459.1999.10474144"
+    tags: ["competing_risks", "survival", "pbc", "clinical", "biostatistics"]
+    abstract: "Introduces inverse-censoring-weighted partial likelihood estimation for direct regression modeling of the cumulative incidence function in the presence of competing events such as transplantation vs. mortality."
+
+  # --- Substantive Educational, Experimental & Sociological Domain Classics ---
+  - bib_key: krueger1999experimental
+    entry_type: article
+    authors: ["Alan B. Krueger"]
+    title: "Experimental Estimates of Education Production Functions"
+    venue: "Quarterly Journal of Economics"
+    year: 1999
+    volume: "114"
+    number: "2"
+    pages: "497--532"
+    doi: "10.1162/003355399556052"
+    tags: ["project_star", "class_size", "rct", "education", "school_fixed_effects", "cluster_robust"]
+    abstract: "Analyzes the Tennessee Project STAR within-school class-size randomized experiment using school-by-entry-wave randomization fixed effects, instrumental variables for non-compliance, and classroom-clustered standard errors."
+
+  - bib_key: mosteller1995tennessee
+    entry_type: article
+    authors: ["Frederick Mosteller"]
+    title: "The Tennessee Study of Class Size in the Early School Grades"
+    venue: "The Future of Children"
+    year: 1995
+    volume: "5"
+    number: "2"
+    pages: "113--127"
+    doi: "10.2307/1602360"
+    tags: ["project_star", "class_size", "rct", "education"]
+    abstract: "Documents the experimental design, within-school randomization protocol, and K-3 achievement gains of the Tennessee Student-Teacher Achievement Ratio (Project STAR) trial."
+
+  - bib_key: reardon2011widening
+    entry_type: article
+    authors: ["Sean F. Reardon"]
+    title: "The Widening Academic Achievement Gap Between the Rich and the Poor: New Evidence and Possible Explanations"
+    venue: "Whither Opportunity? Rising Inequality, Schools, and Children's Life Chances"
+    year: 2011
+    pages: "91--116"
+    tags: ["education_theory", "sociology_theory", "ses", "achievement_gap", "hsls", "els", "did_els_hsls_panel"]
+    abstract: "Documents the multi-decade expansion of socioeconomic academic achievement gaps across US student cohorts using scale-invariant standardized achievement metrics across national longitudinal NCES surveys."
+
+  - bib_key: lucas2001effectively
+    entry_type: article
+    authors: ["Samuel R. Lucas"]
+    title: "Effectively Maintained Inequality: Education Transitions, Track Mobility, and Social Background Effects"
+    venue: "American Journal of Sociology"
+    year: 2001
+    volume: "106"
+    number: "6"
+    pages: "1642--1690"
+    doi: "10.1086/321300"
+    tags: ["sociology_theory", "education_theory", "stratification", "tracking", "hsls", "els", "did_els_hsls_panel"]
+    abstract: "Formulates Effectively Maintained Inequality (EMI) theory predicting that socioeconomically advantaged families secure quantitative educational attainment advantages where attainment is non-universal and qualitative curricular track advantages (such as AP/calculus) where enrollment expands."
+
+  - bib_key: raftery1993persistent
+    entry_type: article
+    authors: ["Adrian E. Raftery", "Michael Hout"]
+    title: "Maximally Maintained Inequality: Expansion, Reform, and Opportunity in Irish Education, 1921-75"
+    venue: "Sociology of Education"
+    year: 1993
+    volume: "66"
+    number: "1"
+    pages: "41--62"
+    doi: "10.2307/2112784"
+    tags: ["sociology_theory", "education_theory", "stratification", "hsls", "els", "did_els_hsls_panel"]
+    abstract: "Introduces Maximally Maintained Inequality (MMI) showing that class-origin odds ratios in educational transitions persist until transition rates for privileged strata approach saturation."
+
+  - bib_key: coleman1988social
+    entry_type: article
+    authors: ["James S. Coleman"]
+    title: "Social Capital in the Creation of Human Capital"
+    venue: "American Journal of Sociology"
+    year: 1988
+    volume: "94"
+    pages: "S95--S120"
+    doi: "10.1086/228943"
+    tags: ["sociology_theory", "education_theory", "social_capital", "ess", "hsls", "els"]
+    abstract: "Conceptualizes family, school, and community social capital obligations, information channels, and norms as central determinants of human capital formation and dropout prevention."
+
+  - bib_key: eccles2002motivational
+    entry_type: article
+    authors: ["Jacquelynne S. Eccles", "Allan Wigfield"]
+    title: "Motivational Beliefs, Values, and Goals"
+    venue: "Annual Review of Psychology"
+    year: 2002
+    volume: "53"
+    number: "1"
+    pages: "109--132"
+    doi: "10.1146/annurev.psych.53.100901.135153"
+    tags: ["psychology_theory", "education_theory", "self_concept", "motivation", "hsls", "timss", "pisa"]
+    abstract: "Synthesizes Expectancy-Value Theory linking students' domain-specific academic self-concept, intrinsic interest, utility value, and perceived cost to STEM course persistence and achievement."
+
+  - bib_key: bandura1997self
+    entry_type: book
+    authors: ["Albert Bandura"]
+    title: "Self-Efficacy: The Exercise of Control"
+    venue: "W. H. Freeman"
+    publisher: "W. H. Freeman"
+    year: 1997
+    tags: ["psychology_theory", "education_theory", "self_efficacy", "motivation", "hsls", "timss"]
+    abstract: "Establishes Social Cognitive Theory of perceived self-efficacy governing academic agency, goal persistence, and self-regulatory effort under instructional challenge."
+
+  - bib_key: efron1979bootstrap
+    entry_type: article
+    authors: ["Bradley Efron"]
+    title: "Bootstrap Methods: Another Look at the Jackknife"
+    venue: "The Annals of Statistics"
+    year: 1979
+    volume: "7"
+    number: "1"
+    pages: "1--26"
+    doi: "10.1214/aos/1176344552"
+    tags: ["bootstrap", "jackknife", "resampling", "variance_estimation", "methodology"]
+    abstract: "Introduces nonparametric bootstrap resampling from the empirical distribution function as a general framework unifying and extending Quenouille-Tukey jackknife variance and bias estimation."
+
+  - bib_key: satterthwaite1946approximate
+    entry_type: article
+    authors: ["Franklin E. Satterthwaite"]
+    title: "An Approximate Distribution of Estimates of Variance Components"
+    venue: "Biometrics Bulletin"
+    year: 1946
+    volume: "2"
+    number: "6"
+    pages: "110--114"
+    doi: "10.2307/3002019"
+    tags: ["satterthwaite", "cr2", "small_clusters", "mixed_models", "degrees_of_freedom", "biostatistics"]
+    abstract: "Derives the moment-matching effective degrees-of-freedom chi-square approximation for linear combinations of independent mean squares under unequal variances."
+
+  - bib_key: angrist2009mostly
+    entry_type: book
+    authors: ["Joshua D. Angrist", "Jorn-Steffen Pischke"]
+    title: "Mostly Harmless Econometrics: An Empiricist's Companion"
+    venue: "Princeton University Press"
+    publisher: "Princeton University Press"
+    year: 2009
+    doi: "10.1515/9781400829828"
+    tags: ["causal_iv", "causal_rd", "causal_did", "cluster_robust", "fixed_effects", "econometrics"]
+    abstract: "Synthesizes design-based econometric identification and cluster-robust inference across randomized trials, regression adjustment, instrumental variables, difference-in-differences, and regression discontinuity."
+
+  - bib_key: austin2011introduction
+    entry_type: article
+    authors: ["Peter C. Austin"]
+    title: "An Introduction to Propensity Score Methods for Reducing the Effects of Confounding in Observational Studies"
+    venue: "Multivariate Behavioral Research"
+    year: 2011
+    volume: "46"
+    number: "3"
+    pages: "399--424"
+    doi: "10.1080/00273171.2011.568786"
+    tags: ["propensity_score", "ipw", "matching", "balance", "smd", "causal_soo", "biostatistics", "psychology"]
+    abstract: "Reviews propensity-score matching, stratification, inverse probability of treatment weighting, and standardized mean difference balance diagnostics (< 0.10 threshold) in behavioral and clinical observational studies."
+
+  - bib_key: pearl2009causality
+    entry_type: book
+    authors: ["Judea Pearl"]
+    title: "Causality: Models, Reasoning, and Inference"
+    venue: "Cambridge University Press"
+    publisher: "Cambridge University Press"
+    year: 2009
+    doi: "10.1017/CBO9780511803161"
+    tags: ["dag", "collider", "backdoor", "causal_soo", "identification", "mediation"]
+    abstract: "Formalizes structural causal models, directed acyclic graphs, back-door and front-door identification criteria, and collider-conditioning bias."
+

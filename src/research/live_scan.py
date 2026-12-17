@@ -226,6 +226,7 @@ def build_multi_source_plan(
     include_openalex: bool = False,
     domain: str = "general",
     filter_crossref_issns: bool = True,
+    foundational_start_year: int = 1975,
 ) -> list[Query]:
     """Construct deterministic multi-source API queries from structured search phrases.
 
@@ -239,10 +240,11 @@ def build_multi_source_plan(
     domain_issns = DOMAIN_METHODS_ISSNS[norm_domain]
     plan: list[Query] = []
 
-    for phrase in queries_by_source.get("semantic_scholar") or ():
+    for s2_idx, phrase in enumerate(queries_by_source.get("semantic_scholar") or ()):
         q = phrase.strip()
         if not q:
             continue
+        s2_start = years[0] if s2_idx == 0 else min(years[0], foundational_start_year)
         plan.append(
             Query(
                 source="semantic_scholar",
@@ -251,7 +253,7 @@ def build_multi_source_plan(
                 params={
                     "query": q,
                     "limit": min(per_query, 25),
-                    "year": f"{years[0]}-{years[1]}",
+                    "year": f"{s2_start}-{years[1]}",
                     "fields": "title,year,authors,venue,journal,abstract,citationCount,externalIds",
                 },
             )
@@ -285,7 +287,8 @@ def build_multi_source_plan(
         q = phrase.strip()
         if not q:
             continue
-        base_filter = f"from-pub-date:{years[0]}-01-01,type:journal-article"
+        cr_start = years[0] if cr_idx == 0 else min(years[0], foundational_start_year)
+        base_filter = f"from-pub-date:{cr_start}-01-01,type:journal-article"
         if filter_crossref_issns and domain_issns and cr_idx == 0:
             issn_clause = ",".join(f"issn:{issn}" for issn in domain_issns)
             cr_filter = f"{base_filter},{issn_clause}"

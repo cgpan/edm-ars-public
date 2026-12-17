@@ -207,101 +207,11 @@ def _make_bib_key(rec: Mapping[str, Any], idx: int) -> str:
 
 
 def build_verified_references_bib(candidate_dir: Path) -> list[str]:
-    """Generate references.bib strictly from verified scan records + canonical ADEMP methods."""
-    canonical_entries = [
-        """@article{morris2019ademp,
-  author  = {Morris, Tim P. and White, Ian R. and Crowther, Michael J.},
-  title   = {Using Simulation Studies to Evaluate Statistical Methods},
-  journal = {Statistics in Medicine},
-  volume  = {38},
-  number  = {11},
-  pages   = {2074--2102},
-  year    = {2019},
-  doi     = {10.1002/sim.8086}
-}""",
-        """@article{boulesteix2013neutral,
-  author  = {Boulesteix, Anne-Laure and Lauer, Sabine and Eugster, Manuel J. A.},
-  title   = {A Plea for Neutral Comparison Studies in Computational Sciences},
-  journal = {PLoS ONE},
-  volume  = {8},
-  number  = {4},
-  pages   = {e61562},
-  year    = {2013},
-  doi     = {10.1371/journal.pone.0061562}
-}""",
-        """@article{siepe2024prereg,
-  author  = {Siepe, Bj{\\"o}rn S. and Barto{\\v{s}}, Franti{\\v{s}}ek and Morris, Tim P. and Boulesteix, Anne-Laure and Heck, Daniel W. and Pawel, Samuel},
-  title   = {Simulation Studies for Methodological Research in Psychology: A Standardized Template for Planning, Preregistration, and Reporting},
-  journal = {Psychological Methods},
-  year    = {2024},
-  doi     = {10.1037/met0000695}
-}""",
-        """@article{pawel2024qrp,
-  author  = {Pawel, Samuel and Kook, Lucas and Reeve, Kelly},
-  title   = {Pitfalls and Potentials in Simulation Studies: Questionable Research Practices in Comparative Simulation Studies Allow for Claims of Superiority of Almost Any Method},
-  journal = {Biometrical Journal},
-  volume  = {66},
-  number  = {1},
-  pages   = {2200091},
-  year    = {2024},
-  doi     = {10.1002/bimj.202200091}
-}""",
-    ]
+    """Generate references.bib + synchronized literature_context.json via the V10 Two-Tier Bibliography Engine."""
+    from src.research.canonical_bibliography import write_two_tier_bibliography_bundle
 
-    used_keys: set[str] = {"morris2019ademp", "boulesteix2013neutral", "siepe2024prereg", "pawel2024qrp"}
-    blocks = list(canonical_entries)
-
-    def _esc_bib(val: Any) -> str:
-        s = html.unescape(str(val or "")).replace("{", "").replace("}", "")
-        s = re.sub(r"(?<!\\)&", r"\\&", s)
-        s = re.sub(r"(?<!\\)%", r"\\%", s)
-        s = re.sub(r"(?<!\\)#", r"\\#", s)
-        s = re.sub(r"(?<!\\)_", r"\\_", s)
-        return s.strip()
-
-    meta_p = candidate_dir / "verified_neighbours_metadata.json"
-    if meta_p.is_file():
-        meta_list = json.loads(meta_p.read_text(encoding="utf-8"))
-        for idx, rec in enumerate(meta_list, 1):
-            if not isinstance(rec, Mapping):
-                continue
-            key = _make_bib_key(rec, idx)
-            if key in used_keys:
-                key = f"{key}{idx}"
-            used_keys.add(key)
-            authors = rec.get("authors") or ["Anonymous"]
-            auth_str = " and ".join(_esc_bib(a) for a in authors[:6])
-            title = _esc_bib(rec.get("title") or "Untitled")
-            year = str(rec.get("year") or "2024")
-            venue = _esc_bib(rec.get("venue") or "")
-            doi = str(rec.get("doi") or "").strip()
-            aid = str(rec.get("arxiv_id") or "").strip()
-            if venue and "arxiv" not in venue.lower():
-                fields = [
-                    f"  author  = {{{auth_str}}}",
-                    f"  title   = {{{{{title}}}}}",
-                    f"  journal = {{{venue}}}",
-                    f"  year    = {{{year}}}",
-                ]
-                if doi:
-                    fields.append(f"  doi     = {{{doi}}}")
-                blocks.append(f"@article{{{key},\n" + ",\n".join(fields) + "\n}")
-            else:
-                fields = [
-                    f"  author  = {{{auth_str}}}",
-                    f"  title   = {{{{{title}}}}}",
-                    f"  year    = {{{year}}}",
-                ]
-                if aid:
-                    fields.append(f"  eprint  = {{{aid}}}")
-                    fields.append("  archivePrefix = {arXiv}")
-                elif doi:
-                    fields.append(f"  doi     = {{{doi}}}")
-                blocks.append(f"@misc{{{key},\n" + ",\n".join(fields) + "\n}")
-
-    bib_text = "\n\n".join(blocks) + "\n"
-    (candidate_dir / "references.bib").write_text(bib_text, encoding="utf-8")
-    return re.findall(r"@\w+\{([^,]+),", bib_text)
+    keys, _records = write_two_tier_bibliography_bundle(candidate_dir)
+    return keys
 
 
 def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
@@ -1589,14 +1499,14 @@ def draft_and_compile_candidate_manuscript(
             cdir, router=router, compile_preview=compile_pdf, vision_audit=compile_pdf
         )
 
-    # Refresh references.bib so HTML entities (&amp;) and BibTeX special chars (&, %, #, _) are always escaped
-    if (cdir / "verified_neighbours_metadata.json").is_file() or not (cdir / "references.bib").is_file():
-        bib_keys = build_verified_references_bib(cdir)
-    else:
-        raw_bib = html.unescape((cdir / "references.bib").read_text(encoding="utf-8"))
-        raw_bib = re.sub(r"(?<!\\)&", r"\\&", raw_bib)
-        (cdir / "references.bib").write_text(raw_bib, encoding="utf-8")
-        bib_keys = re.findall(r"@\w+\{([^,]+),", raw_bib)
+    # Build or refresh V10 two-tier references.bib + literature_context.json
+    from src.research.canonical_bibliography import (
+        collect_two_tier_bibliography_records,
+        format_bibliography_prompt_block,
+    )
+
+    bib_keys = build_verified_references_bib(cdir)
+    bib_catalog_block = format_bibliography_prompt_block(collect_two_tier_bibliography_records(cdir))
     ledger = json.loads((cdir / "claim_ledger.json").read_text(encoding="utf-8"))
 
     entries = inventory(results_obj, dr_obj, max_macros=7000)
@@ -1745,6 +1655,7 @@ def draft_and_compile_candidate_manuscript(
         f"TARGET JOURNAL VENUE: {venue_label}\n"
         + sha_ctx_line
         + f"ALLOWED BIBTEX KEYS: {', '.join(bib_keys)}\n"
+        f"{bib_catalog_block}\n"
         f"DISPLAYS: {displays_line}\n\n"
         f"{section_contract_block}\n\n"
         f"{format_archetype_prompt_block(str(protocol_dict.get('gap_type') or 'neutral_comparison'), preregister=eff_prereg)}\n\n"
