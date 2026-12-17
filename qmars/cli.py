@@ -39,6 +39,7 @@ from qmars.empirical_design import (
 )
 from qmars.kernel.llm import UnifiedLLMRouter
 from qmars.provenance_dag import emit_provenance_bundle, verify_pipeline_bundle
+from qmars.research_loop import spawn_methodological_study_from_empirical
 from src.research.auto_gap_discovery import (
     confirm_gap_candidates,
     discover_methodological_gaps,
@@ -297,6 +298,19 @@ def _cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_spawn_methods(args: argparse.Namespace) -> int:
+    kg_p = Path(args.findings_memory) if getattr(args, "findings_memory", None) else None
+    rep = spawn_methodological_study_from_empirical(
+        args.from_empirical,
+        work_dir=args.work_dir,
+        hands_off=bool(getattr(args, "hands_off", False)),
+        preregister=bool(getattr(args, "preregister", False)),
+        findings_memory_path=kg_p,
+    )
+    print(json.dumps(rep, indent=2))
+    return 0
+
+
 def _cmd_verify_pipeline(args: argparse.Namespace) -> int:
     run_dir = Path(args.run_dir)
     rep = verify_pipeline_bundle(
@@ -498,6 +512,25 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_vp.add_argument("--json", action="store_true", help="Emit verification report as JSON")
 
+    # spawn-methods
+    p_sm = sub.add_parser(
+        "spawn-methods",
+        help="Spawn a data-calibrated methodological simulation GapMemo session from a completed empirical run",
+    )
+    p_sm.add_argument("--from-empirical", required=True, help="Completed empirical run directory")
+    p_sm.add_argument("--work-dir", required=True, help="Output directory for spawned methodological session")
+    p_sm.add_argument(
+        "--hands-off",
+        action="store_true",
+        help="Opt-in hands-off mode: auto-confirm the spawned GapMemo",
+    )
+    p_sm.add_argument(
+        "--preregister",
+        action="store_true",
+        help="Opt-in formal preregistration / ADEMP framing (off by default)",
+    )
+    p_sm.add_argument("--findings-memory", default=None, help="Optional FindingsMemory YAML path to record KG v3 edges")
+
     # empirical (documented in --help; raw args intercepted before parse_args)
     sub.add_parser(
         "empirical",
@@ -542,4 +575,6 @@ def main(
         return _cmd_status(args)
     if args.command == "verify-pipeline":
         return _cmd_verify_pipeline(args)
+    if args.command == "spawn-methods":
+        return _cmd_spawn_methods(args)
     raise ValueError(f"Unhandled subcommand: {args.command!r}")

@@ -20,6 +20,8 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+import re
+import shutil
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -31,7 +33,30 @@ import yaml
 if TYPE_CHECKING:
     from src.context import PipelineContext
 
-SCHEMA_VERSION = "v7-findings-memory/2"
+SCHEMA_VERSION = "v9-findings-memory/3"
+
+VALID_KG_EDGE_TYPES: tuple[str, ...] = (
+    "IDENTIFIES_METHODOLOGICAL_THREAT",
+    "BENCHMARKS_ESTIMATOR",
+    "CALIBRATED_FROM_DATASET",
+    "SUPERSEDES_OR_EXTENDS",
+)
+
+_UNIT_TEST_RUN_ID_RE = re.compile(r"^(?:test_[a-z0-9_]+|tmp[a-z0-9]{6,})$", re.IGNORECASE)
+
+
+def is_unit_test_dummy_run_id(run_id: str) -> bool:
+    """Return True if *run_id* matches unit-test fixture / tempfile dummy patterns."""
+    return bool(_UNIT_TEST_RUN_ID_RE.match((run_id or "").strip()))
+
+
+def _is_production_memory_path(path_str: str) -> bool:
+    try:
+        resolved = Path(path_str).resolve()
+        repo_prod = (Path(__file__).resolve().parents[1] / "findings_memory" / "memory.yaml").resolve()
+        return resolved == repo_prod
+    except OSError:
+        return False
 
 
 # ---------------------------------------------------------------------------
@@ -186,6 +211,40 @@ class KnowledgeGraph:
             strong_predictors=data.get("strong_predictors", {}),
             open_questions=data.get("open_questions", []),
             last_updated=data.get("last_updated", ""),
+        )
+
+
+@dataclass(frozen=True)
+class TypedKGEdge:
+    """Scientific KG v3 typed relational edge connecting empirical & methodological studies."""
+
+    edge_type: str
+    source_id: str
+    target_id: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+    timestamp: str = ""
+
+    def __post_init__(self) -> None:
+        if self.edge_type not in VALID_KG_EDGE_TYPES:
+            raise ValueError(f"Unsupported KG edge_type {self.edge_type!r}. Valid: {VALID_KG_EDGE_TYPES}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "edge_type": self.edge_type,
+            "source_id": self.source_id,
+            "target_id": self.target_id,
+            "metadata": dict(self.metadata),
+            "timestamp": self.timestamp or datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, Any]) -> TypedKGEdge:
+        return cls(
+            edge_type=str(data.get("edge_type") or ""),
+            source_id=str(data.get("source_id") or ""),
+            target_id=str(data.get("target_id") or ""),
+            metadata=dict(data.get("metadata") or {}),
+            timestamp=str(data.get("timestamp") or ""),
         )
 
 
@@ -518,6 +577,7 @@ class FindingsMemory:
         self.runs: list[RunEntry] = []
         self.knowledge_graph: KnowledgeGraph = KnowledgeGraph()
         self.verified_studies: list[VerifiedStudyNode] = []
+        self.relational_edges: list[TypedKGEdge] = []
 
     # ------------------------------------------------------------------
     # Class methods
@@ -552,6 +612,12 @@ class FindingsMemory:
                             instance.verified_studies.append(node)
                 except Exception:
                     pass
+            for edge_data in data.get("relational_edges", []) or []:
+                try:
+                    if isinstance(edge_data, Mapping):
+                        instance.relational_edges.append(TypedKGEdge.from_dict(edge_data))
+                except Exception:
+                    pass
         except Exception:
             pass
         return instance
@@ -561,9 +627,23 @@ class FindingsMemory:
     # ------------------------------------------------------------------
 
     def add_run(self, entry: RunEntry) -> None:
-        """Append a new run and refresh the legacy aggregate knowledge graph."""
+        """Append a new run and refresh the legacy aggregate knowledge graph.
+
+        Fail-closed production hygiene: refuses unit-test fixture dummy run_ids
+        (`test_*` / `tmp*`) when targeting production `findings_memory/memory.yaml`.
+        """
+        if _is_production_memory_path(self.path) and is_unit_test_dummy_run_id(entry.run_id):
+            return
         self.runs.append(entry)
         self._update_knowledge_graph(entry)
+
+    def add_relational_edge(self, edge: TypedKGEdge) -> None:
+        """Append or update a typed KG v3 relational edge."""
+        key = (edge.edge_type, edge.source_id, edge.target_id)
+        self.relational_edges = [
+            e for e in self.relational_edges if (e.edge_type, e.source_id, e.target_id) != key
+        ]
+        self.relational_edges.append(edge)
 
     def add_verified_study(
         self,
@@ -612,6 +692,7 @@ class FindingsMemory:
             "runs": [r.to_dict() for r in self.runs],
             "knowledge_graph": self.knowledge_graph.to_dict(),
             "verified_studies": [s.to_dict() for s in self.verified_studies],
+            "relational_edges": [e.to_dict() for e in self.relational_edges],
         }
         tmp_path = f"{self.path}.{os.getpid()}.{threading.get_ident()}.tmp"
         try:
@@ -1107,19 +1188,29 @@ def admit_methodological_finding(
         or "synthetic_ademp_simulation"
     )
 
-    # Summarize winning & non-win regimes from pairwise_comparisons
+    # Summarize winning & non-win regimes from pairwise_comparisons with V9 nominal coverage adequacy filter!
+    sim_cells_map = results_obj.get("simulation_cells") if isinstance(results_obj.get("simulation_cells"), Mapping) else {}
     pw = results_obj.get("pairwise_comparisons") if isinstance(results_obj.get("pairwise_comparisons"), list) else []
-    wins = [
-        f"{c.get('dgp_id')}:{c.get('winner')}"
-        for c in pw
-        if isinstance(c, Mapping) and c.get("metric") == "rmse" and c.get("exceeds_2mcse") is True
-    ]
+    wins: list[str] = []
+    excluded_undercovering_winners: list[str] = []
+    for c in pw:
+        if not (isinstance(c, Mapping) and c.get("metric") == "rmse" and c.get("exceeds_2mcse") is True):
+            continue
+        d_id = str(c.get("dgp_id") or "")
+        w_arm = str(c.get("winner") or "")
+        cell_rec = ((sim_cells_map.get(d_id) or {}).get(w_arm)) if isinstance(sim_cells_map.get(d_id), Mapping) else None
+        cov_val = cell_rec.get("coverage") if isinstance(cell_rec, Mapping) else None
+        if isinstance(cov_val, (int, float)) and float(cov_val) < 0.90:
+            excluded_undercovering_winners.append(f"{d_id}:{w_arm}(cov={float(cov_val):.3f})")
+            continue
+        wins.append(f"{d_id}:{w_arm}")
+
     ties = [
         f"{c.get('dgp_id')}:{c.get('method_a')}~{c.get('method_b')}"
         for c in pw
         if isinstance(c, Mapping) and c.get("metric") == "rmse" and c.get("exceeds_2mcse") is False
     ]
-    winning_regime = "; ".join(wins[:5]) if wins else "conditional separation across stress cells"
+    winning_regime = "; ".join(wins[:5]) if wins else "conditional separation across coverage-adequate stress cells"
     non_win_regime = (
         "; ".join(ties[:5])
         if ties
@@ -1143,6 +1234,7 @@ def admit_methodological_finding(
         "dgp_factors": dgp_factors,
         "winning_regime": winning_regime,
         "non_win_regime": non_win_regime,
+        "excluded_undercovering_winners": sorted(set(excluded_undercovering_winners)),
         "dataset_illustrated": ds_illustrated,
         "protocol_sha256": proto_sha,
         "gap_memo_sha256": str(results_obj.get("gap_memo_sha256") or (proto.gap_memo_sha256 if proto else "")),
@@ -1182,7 +1274,68 @@ def admit_methodological_finding(
             loaded = FindingsMemory.load(mem_p)
             ok = loaded.add_verified_study(node, released=True, falsifier_clean=True)
             if ok:
+                for arm_name in arms:
+                    loaded.add_relational_edge(
+                        TypedKGEdge(
+                            edge_type="BENCHMARKS_ESTIMATOR",
+                            source_id=sid,
+                            target_id=str(arm_name),
+                            metadata={
+                                "gap_type": gap_type,
+                                "winning_regime": winning_regime,
+                                "non_win_regime": non_win_regime,
+                                "protocol_sha256": proto_sha,
+                            },
+                        )
+                    )
                 loaded.save()
             return ok, ([] if ok else ["Failed VerifiedStudyNode validation."]), loaded
         finally:
             fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+
+def sanitize_findings_memory(
+    memory_path: str | os.PathLike[str],
+    *,
+    backup_path: str | os.PathLike[str] | None = None,
+) -> dict[str, Any]:
+    """Backup *memory_path* and purge legacy unit-test dummy pollution (`test_*`, `tmp*`)
+    while preserving 100% of real historical runs and `verified_studies` nodes.
+    """
+    mem_p = Path(memory_path)
+    if not mem_p.is_file():
+        return {"sanitized": False, "reason": f"Missing {mem_p}", "purged_run_ids": []}
+
+    bak_p = Path(backup_path) if backup_path is not None else mem_p.with_name("memory_v8_backup_20261217.yaml")
+    if not bak_p.is_file():
+        shutil.copy2(mem_p, bak_p)
+
+    loaded = FindingsMemory.load(str(mem_p))
+    purged_ids: list[str] = []
+    kept_runs: list[RunEntry] = []
+    for r in loaded.runs:
+        if is_unit_test_dummy_run_id(r.run_id):
+            purged_ids.append(r.run_id)
+        else:
+            kept_runs.append(r)
+    loaded.runs = kept_runs
+
+    clean_outcomes: dict[str, list[str]] = {}
+    for out_var, run_list in (loaded.knowledge_graph.studied_outcomes or {}).items():
+        filtered = [rid for rid in run_list if not is_unit_test_dummy_run_id(str(rid))]
+        for rid in run_list:
+            if is_unit_test_dummy_run_id(str(rid)) and str(rid) not in purged_ids:
+                purged_ids.append(str(rid))
+        if filtered:
+            clean_outcomes[out_var] = filtered
+    loaded.knowledge_graph.studied_outcomes = clean_outcomes
+    loaded.knowledge_graph.last_updated = datetime.now(timezone.utc).isoformat()
+    loaded.save()
+    return {
+        "sanitized": True,
+        "backup_path": str(bak_p),
+        "purged_count": len(purged_ids),
+        "purged_run_ids": sorted(set(purged_ids)),
+        "remaining_runs_count": len(loaded.runs),
+        "verified_studies_preserved": len(loaded.verified_studies),
+    }
