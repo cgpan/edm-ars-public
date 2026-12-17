@@ -59,6 +59,26 @@ _PROTECTED_URL_COMMANDS = ("url", "href", "doi", "path")
 #: Environments whose body is the bibliography: same rule as _VERBATIM_ENVS.
 _BIBLIOGRAPHY_ENVS = ("thebibliography",)
 
+#: Environments whose body is mathematical notation: never escape `_`, `&`, `^` inside.
+_MATH_ENVS = (
+    "equation",
+    "equation*",
+    "align",
+    "align*",
+    "gather",
+    "gather*",
+    "multline",
+    "multline*",
+    "eqnarray",
+    "eqnarray*",
+    "flalign",
+    "flalign*",
+    "alignat",
+    "alignat*",
+    "math",
+    "displaymath",
+)
+
 #: Environments where & is a column separator, not a literal ampersand.
 _TABULAR_ENVS = (
     "tabular",
@@ -418,15 +438,32 @@ def escape_specials(tex: str) -> tuple[str, EscapeReport]:
             continue
 
         if tex.startswith("\\[", i):
+            math_mode = True
             out.append("\\[")
             i += 2
             continue
         if tex.startswith("\\]", i):
+            math_mode = False
             out.append("\\]")
+            i += 2
+            continue
+        if tex.startswith("\\(", i):
+            math_mode = True
+            out.append("\\(")
+            i += 2
+            continue
+        if tex.startswith("\\)", i):
+            math_mode = False
+            out.append("\\)")
             i += 2
             continue
 
         if ch == "$" and (i == 0 or tex[i - 1] != "\\"):
+            if i + 1 < n and tex[i + 1] == "$":
+                math_mode = not math_mode
+                out.append("$$")
+                i += 2
+                continue
             math_mode = not math_mode
             out.append(ch)
             i += 1
@@ -538,7 +575,8 @@ def escape_specials(tex: str) -> tuple[str, EscapeReport]:
             continue
 
         inside_verbatim = any(
-            env in _VERBATIM_ENVS or env in _BIBLIOGRAPHY_ENVS for env in env_stack
+            env in _VERBATIM_ENVS or env in _BIBLIOGRAPHY_ENVS or env in _MATH_ENVS
+            for env in env_stack
         )
         inside_tabular = any(env in _TABULAR_ENVS for env in env_stack)
 
@@ -566,6 +604,67 @@ def escape_specials(tex: str) -> tuple[str, EscapeReport]:
         i += 1
 
     return "".join(out), report
+
+
+def repair_corrupted_math_underscores(tex: str) -> str:
+    r"""Deterministically repair accidental `\_` tokens inside LaTeX math spans (`L3` shield).
+
+    Preserves `\_` inside `\text{...}`, `\texttt{...}`, `\textrm{...}`, `\textbf{...}`,
+    `\textit{...}`, `\varname{...}`, and `\code{...}`, while restoring subscript `_`
+    across `equation(*)`, `align(*)`, `gather(*)`, `multline(*)`, `eqnarray(*)`,
+    `\[...\]`, `\(...\)`, `$$...$$`, and `$...$` (wrapping multi-letter bare tokens
+    like `N\_pop` -> `N_{\mathrm{pop}}`).
+    """
+    text_box_re = re.compile(
+        r"\\(?:text|textrm|textbf|textit|texttt|varname|code|mbox)\{[^{}]*\}"
+    )
+
+    def _clean_math_body(body: str) -> str:
+        stashed: list[str] = []
+
+        def _stash(m: re.Match[str]) -> str:
+            stashed.append(m.group(0))
+            return f"@@MTEXT_{len(stashed) - 1}@@"
+
+        masked = text_box_re.sub(_stash, body)
+        # Convert `X\_word` (>=2 letters without braces) -> `X_{\mathrm{word}}`
+        masked = re.sub(r"([A-Za-z0-9\}\)])\\\_([A-Za-z]{2,})\b", r"\1_{\\mathrm{\2}}", masked)
+        # Convert remaining `\_` -> `_`
+        masked = masked.replace(r"\_", "_")
+        for idx, orig in enumerate(stashed):
+            masked = masked.replace(f"@@MTEXT_{idx}@@", orig)
+        return masked
+
+    out = re.sub(
+        r"(\\begin\{(?:equation|align|gather|multline|eqnarray|flalign)\*?\})(.*?)(\\end\{(?:equation|align|gather|multline|eqnarray|flalign)\*?\})",
+        lambda m: m.group(1) + _clean_math_body(m.group(2)) + m.group(3),
+        tex,
+        flags=re.DOTALL,
+    )
+    out = re.sub(
+        r"(\\\[)(.*?)(\\\])",
+        lambda m: m.group(1) + _clean_math_body(m.group(2)) + m.group(3),
+        out,
+        flags=re.DOTALL,
+    )
+    out = re.sub(
+        r"(\\\()(.*?)(\\\))",
+        lambda m: m.group(1) + _clean_math_body(m.group(2)) + m.group(3),
+        out,
+        flags=re.DOTALL,
+    )
+    out = re.sub(
+        r"(\$\$)(.+?)(\$\$)",
+        lambda m: "$$" + _clean_math_body(m.group(2)) + "$$",
+        out,
+        flags=re.DOTALL,
+    )
+    out = re.sub(
+        r"(?<!\\)(?<!\$)\$(?!\$)([^$\n]+?)(?<!\\)\$(?!\$)",
+        lambda m: "$" + _clean_math_body(m.group(1)) + "$",
+        out,
+    )
+    return out
 
 
 def wrap_variable_names(tex: str, variables: list[str], limit: int = 400) -> tuple[str, int]:

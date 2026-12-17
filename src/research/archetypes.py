@@ -422,9 +422,39 @@ def build_archetype_claim_card(
 # ---------------------------------------------------------------------------
 # Adaptive Multi-Display & Appendix Full-Grid Table Generator
 # ---------------------------------------------------------------------------
-def _clean_label(raw: str) -> str:
-    txt = str(raw or "").replace("_", " ").strip()
-    return escape_specials(txt.title() if txt == txt.lower() else txt)
+def _humanize_plot_text(raw: str, label_map: Mapping[str, Any] | None = None, *, mode: str = "short") -> str:
+    from src.research.protocol import resolve_display_label
+
+    if isinstance(label_map, Mapping):
+        resolved = resolve_display_label(str(raw), dict(label_map), mode=mode, max_short_len=24)
+        if resolved:
+            return resolved
+    acronyms = {
+        "ols", "wls", "aipw", "ipw", "dml", "dr", "fe", "re", "sam", "pv", "irt",
+        "cfa", "sem", "dsem", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp",
+        "mcp", "hcp", "cw", "cr", "cr1", "cr2", "cr3", "hc1", "hc2", "hc3", "se",
+        "cc", "mice", "cv", "icc", "ate", "att", "reml", "ml",
+    }
+    mixed = {"iate": "iATE", "cate": "cATE"}
+    tokens = [t for t in re.split(r"[_\s]+", str(raw or "").strip()) if t]
+    out: list[str] = []
+    for tok in tokens:
+        low = tok.lower().strip("(),:")
+        if low in mixed:
+            out.append(mixed[low])
+        elif low in acronyms:
+            out.append(low.upper())
+        elif re.match(r"^[ngjt](\d+)$", low):
+            out.append(f"{low[0].upper()}={low[1:]}")
+        else:
+            out.append(tok[0].upper() + tok[1:] if tok else tok)
+    return " ".join(out)
+
+
+def _clean_label(raw: str, label_map: Mapping[str, Any] | None = None) -> str:
+    txt = _humanize_plot_text(raw, label_map, mode="full")
+    escaped, _ = escape_specials(txt)
+    return escaped
 
 
 def build_adaptive_methodology_displays(
@@ -445,6 +475,8 @@ def build_adaptive_methodology_displays(
 
     sim_cells = results_obj.get("simulation_cells") if isinstance(results_obj.get("simulation_cells"), Mapping) else {}
     dgp_labels = results_obj.get("dgp_labels") if isinstance(results_obj.get("dgp_labels"), Mapping) else {}
+    arm_disp_map = results_obj.get("arm_display_labels") if isinstance(results_obj.get("arm_display_labels"), Mapping) else {}
+    dgp_disp_map = results_obj.get("dgp_display_labels") if isinstance(results_obj.get("dgp_display_labels"), Mapping) else {}
     total_rows = sum(len(am) for am in sim_cells.values() if isinstance(am, Mapping))
 
     appendix_table_path: str | None = None
@@ -465,10 +497,10 @@ def build_adaptive_methodology_displays(
         for s_idx, (scen_id, arm_map) in enumerate(scen_items):
             if not isinstance(arm_map, Mapping):
                 continue
-            scen_lbl = _clean_label(str(dgp_labels.get(scen_id) or scen_id))
+            scen_lbl = _clean_label(str(dgp_labels.get(scen_id) or scen_id), dgp_disp_map)
             for a_idx, (arm_id, arm_vals) in enumerate(arm_map.items()):
                 s_col = scen_lbl if a_idx == 0 else ""
-                a_col = _clean_label(str(arm_id))
+                a_col = _clean_label(str(arm_id), arm_disp_map)
                 p = f"results.simulation_cells.{scen_id}.{arm_id}"
                 se_field = "empirical_se" if (isinstance(arm_vals, Mapping) and "empirical_se" in arm_vals) else "emp_se"
                 lines.append(
@@ -506,10 +538,18 @@ def build_adaptive_methodology_displays(
                 rt = float(m.get("mean_runtime_sec", m.get("runtime_sec", 0.0)))
                 rmse = float(m.get("rmse", 0.0))
                 ax.scatter(rt, rmse, s=65)
-                ax.annotate(str(arm_id).replace("_", " "), (rt, rmse), xytext=(5, 4), textcoords="offset points", fontsize=8.5)
+                ax.annotate(
+                    _humanize_plot_text(str(arm_id), arm_disp_map, mode="short"),
+                    (rt, rmse),
+                    xytext=(5, 4),
+                    textcoords="offset points",
+                    fontsize=9.0,
+                )
             ax.set_xlabel("Mean Wall-Clock Runtime per Replication (s)")
             ax.set_ylabel("Root Mean Squared Error (RMSE)")
-            ax.set_title(f"Accuracy-Runtime Pareto Profile ({str(first_scen_id).replace('_', ' ').title()})")
+            ax.set_title(
+                f"Accuracy-Runtime Pareto Profile ({_humanize_plot_text(str(dgp_labels.get(first_scen_id) or first_scen_id), dgp_disp_map, mode='short')})"
+            )
             ax.grid(True, linestyle=":", alpha=0.5)
             fig.tight_layout()
             fp = cdir / "figures" / "sim_fig3_archetype.pdf"
@@ -518,28 +558,82 @@ def build_adaptive_methodology_displays(
             archetype_fig_path = str(fp)
 
     elif arch in ("new_estimand", "assumption_relaxation") and len(sim_cells) >= 2:
-        scen_keys = list(sim_cells.keys())
+        scen_keys = list(sim_cells.keys())[:10]
         first_map = sim_cells[scen_keys[0]]
         arms = list(first_map.keys()) if isinstance(first_map, Mapping) else []
         if arms:
-            fig, ax = plt.subplots(figsize=(6.6, 4.0))
+            fig, ax = plt.subplots(figsize=(7.0, 4.2))
             xs = np.arange(len(scen_keys))
             for arm_id in arms:
                 ys = [
                     float(((sim_cells[sk] or {}).get(arm_id) or {}).get("rmse", float("nan")))
                     for sk in scen_keys
                 ]
-                ax.plot(xs, ys, marker="o", linewidth=1.8, label=str(arm_id).replace("_", " "))
+                ax.plot(
+                    xs,
+                    ys,
+                    marker="o",
+                    linewidth=1.8,
+                    label=_humanize_plot_text(str(arm_id), arm_disp_map, mode="short"),
+                )
             ax.set_xticks(xs)
-            ax.set_xticklabels([str(dgp_labels.get(sk) or sk).replace("_", " ") for sk in scen_keys], rotation=18, ha="right", fontsize=8.5)
-            ax.set_ylabel("RMSE")
+            ax.set_xticklabels(
+                [_humanize_plot_text(str(dgp_labels.get(sk) or sk), dgp_disp_map, mode="short") for sk in scen_keys],
+                rotation=18,
+                ha="right",
+                fontsize=8.8,
+            )
+            ax.set_ylabel("Root Mean Squared Error (RMSE)")
             title_str = (
                 "Multi-N Asymptotic RMSE Scaling Profile"
                 if arch == "new_estimand"
                 else "Assumption-Violation RMSE Breakdown Profile"
             )
             ax.set_title(title_str)
-            ax.legend(frameon=False, fontsize=8.5)
+            ax.legend(frameon=False, fontsize=8.8)
+            ax.grid(True, linestyle=":", alpha=0.5)
+            fig.tight_layout()
+            fp = cdir / "figures" / "sim_fig3_archetype.pdf"
+            fig.savefig(fp, format="pdf")
+            plt.close(fig)
+            archetype_fig_path = str(fp)
+
+    elif arch in ("neutral_comparison", "setting_transfer") and len(sim_cells) >= 3:
+        scen_keys = list(sim_cells.keys())
+        first_map = sim_cells[scen_keys[0]]
+        arms = list(first_map.keys()) if isinstance(first_map, Mapping) else []
+        if arms:
+            fig, ax = plt.subplots(figsize=(6.8, 4.2))
+            palette = ["#D55E00", "#0072B2", "#009E73", "#E69F00", "#CC79A7", "#333333"]
+            markers = ["o", "s", "^", "D", "P", "X"]
+            all_covs: list[float] = []
+            for a_idx, arm_id in enumerate(arms):
+                rmses = [
+                    float(((sim_cells[sk] or {}).get(arm_id) or {}).get("rmse", float("nan")))
+                    for sk in scen_keys
+                ]
+                covs = [
+                    float(((sim_cells[sk] or {}).get(arm_id) or {}).get("coverage", float("nan")))
+                    for sk in scen_keys
+                ]
+                all_covs.extend(c for c in covs if np.isfinite(c))
+                ax.scatter(
+                    rmses,
+                    covs,
+                    s=58,
+                    alpha=0.88,
+                    color=palette[a_idx % len(palette)],
+                    marker=markers[a_idx % len(markers)],
+                    label=_humanize_plot_text(str(arm_id), arm_disp_map, mode="short"),
+                )
+            ax.axhline(0.95, color="#111111", linestyle="--", linewidth=1.0, label="Nominal 0.95")
+            if all_covs:
+                min_c = min(all_covs)
+                ax.set_ylim(max(0.0, min(0.85, min_c - 0.03)) if min_c >= 0.50 else -0.02, 1.01)
+            ax.set_xlabel("Root Mean Squared Error (RMSE Across Scenarios)")
+            ax.set_ylabel("Empirical 95% Coverage")
+            ax.set_title("Coverage-Efficiency Frontier Across Factorial Scenarios")
+            ax.legend(frameon=False, fontsize=8.5, loc="best")
             ax.grid(True, linestyle=":", alpha=0.5)
             fig.tight_layout()
             fp = cdir / "figures" / "sim_fig3_archetype.pdf"

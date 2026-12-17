@@ -89,7 +89,9 @@ _TYPE_RULES: tuple[tuple[str, str], ...] = (
         # students per cluster").  rows covers train_rows/test_rows/
         # rows_dropped; folds covers n_folds/cross_fitting_folds.
         r"[a-z0-9_]*rows?|cross_fitting_folds|n_folds|[a-z0-9_]*folds?|"
-        r"[a-z0-9_]*depth[a-z0-9_]*|median_cluster_size|cluster_size_median)"
+        r"[a-z0-9_]*depth[a-z0-9_]*|median_cluster_size|cluster_size_median|"
+        r"total_non_converged|n_non_converged|non_converged|m_imputations|n_imputations|"
+        r"n_scenarios|n_arms|n_factors|replications_executed|target_replications)"
         r"([._]|$)",
         COUNT,
     ),

@@ -392,13 +392,103 @@ def transfer_certified_estimator_to_empirical(
         + "\n",
         encoding="utf-8",
     )
-    (fdir / "paper.tex").write_text(
-        r"\documentclass{article}\input{numbers.tex}\begin{document}"
-        f"Applying certified estimator {est_rec.display_name} yields \\val{{{est_macro_key}}}."
-        r"\end{document}" + "\n",
-        encoding="utf-8",
+    # V10 (M4 E3 fix): Build complete Brief Research Note & Certified Method Transfer Addendum + replication_package/
+    from qmars.replication_export import export_replication_package
+    from src.latex_repair import escape_specials
+    from src.research.canonical_bibliography import write_two_tier_bibliography_bundle
+
+    se_macro_key = f"results.estimates.{estimator_id}.se"
+    has_se_macro = any(e.key == se_macro_key for e in entries)
+    ds_title, _ = escape_specials(str(new_spec.get("dataset_name") or orig_dr.get("dataset_name") or emp_dir.name))
+    disp_name_esc, _ = escape_specials(est_rec.display_name)
+    src_study_esc, _ = escape_specials(est_rec.source_study_id)
+    win_reg_esc, _ = escape_specials(est_rec.winning_regime)
+    nonwin_reg_esc, _ = escape_specials(est_rec.non_win_regime)
+
+    (fdir / "tables").mkdir(parents=True, exist_ok=True)
+    se_cell_tex = f"\\val{{{se_macro_key}}}" if has_se_macro else "--"
+    transfer_table_tex = "\n".join(
+        [
+            r"\begin{table}[htbp]",
+            r"\centering",
+            f"\\caption{{Certified Method-Transfer Sensitivity Re-Analysis on {ds_title}}}",
+            r"\label{tab:emp_transfer_comparison}",
+            r"\begin{tabular}{llrr}",
+            r"\toprule",
+            r"Estimator Specification & Provenance Lineage & Point Estimate & Standard Error \\",
+            r"\midrule",
+            f"{disp_name_esc} & Certified (\\texttt{{{est_rec.protocol_sha256[:12]}}}) & \\val{{{est_macro_key}}} & {se_cell_tex} \\\\",
+            r"\bottomrule",
+            r"\end{tabular}",
+            r"\end{table}",
+            "",
+        ]
     )
+    (fdir / "tables" / "emp_transfer_comparison.tex").write_text(transfer_table_tex, encoding="utf-8")
+    write_two_tier_bibliography_bundle(fdir)
+
+    tmpl_p = Path(__file__).resolve().parents[1] / "templates" / "paper_template_research_note.tex"
+    note_title = f"Empirical Sensitivity Re-Analysis of {ds_title} via Certified {disp_name_esc}"
+    note_abstract = (
+        f"This brief methodological-transfer research note evaluates robustness in {ds_title} by applying "
+        f"the certified estimator {disp_name_esc} validated in upstream Monte Carlo study {src_study_esc} "
+        f"\\citep{{morris2019ademp,boulesteix2013neutral}}. Re-estimating the target parameter under the "
+        f"certified cluster-aware specification yields \\val{{{est_macro_key}}}"
+        + (f" (SE = \\val{{{se_macro_key}}})" if has_se_macro else "")
+        + ", providing closed-loop empirical sensitivity verification."
+    )
+    note_body = "\n\n".join(
+        [
+            r"\section{Motivation and Certified Methodological Lineage}\label{sec:intro}",
+            (
+                f"Observational and clustered empirical findings can shift substantially when cluster-size "
+                f"informativeness or nuisance misspecification violates classical unweighted assumptions "
+                f"\\citep{{boulesteix2013neutral,imbens2015causal}}. Building on the data-calibrated Monte Carlo "
+                f"benchmark {src_study_esc} (winning regime: {win_reg_esc}; tie/non-win boundary: {nonwin_reg_esc}), "
+                f"we transfer the cryptographically pinned estimator {disp_name_esc} back to {ds_title}."
+            ),
+            r"\section{Estimator Specification and Variance Structure}\label{sec:theory}",
+            (
+                r"Let $Y_{ig}$, $D_{ig}$, and $X_{ig}$ denote the outcome, focal exposure, and baseline covariates "
+                r"for unit $i$ in cluster $g \in \{1, \dots, G\}$ with cluster size $n_g$. Under inverse-cluster-size "
+                r"or doubly robust score weighting $w_{ig}$, the target individual-average contrast satisfies"
+                "\n\\begin{equation}\n"
+                r"\hat{\tau}_{\mathrm{cert}} = \frac{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}\hat{\psi}_{1,ig}}{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}} - \frac{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}\hat{\psi}_{0,ig}}{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}},"
+                "\n\\end{equation}\n"
+                r"with cluster-aggregated sandwich variance estimator"
+                "\n\\begin{equation}\n"
+                r"\widehat{\mathrm{Var}}(\hat{\tau}_{\mathrm{cert}}) = \frac{G}{G - 1}\sum_{g=1}^{G}\left(\sum_{i=1}^{n_g} \tilde{\phi}_{ig}\right)^2."
+                "\n\\end{equation}"
+            ),
+            r"\section{Empirical Sensitivity Results and Implications}\label{sec:results}",
+            (
+                f"Applying certified estimator {disp_name_esc} yields \\val{{{est_macro_key}}}"
+                + (f" with standard error \\val{{{se_macro_key}}}" if has_se_macro else "")
+                + r", as reported in Table~\ref{tab:emp_transfer_comparison}."
+                "\n\n\\input{tables/emp_transfer_comparison.tex}\n\n"
+                "This closed-loop re-analysis links empirical diagnostic detection, data-calibrated Monte Carlo "
+                "certification \\citep{morris2019ademp}, and substantive sensitivity verification under immutable W3C PROV provenance."
+            ),
+        ]
+    )
+    if tmpl_p.is_file():
+        rendered_note = (
+            tmpl_p.read_text(encoding="utf-8")
+            .replace("%%PLACEHOLDER:TITLE%%", note_title)
+            .replace("%%PLACEHOLDER:ABSTRACT%%", note_abstract)
+            .replace("%%PLACEHOLDER:KEYWORDS%%", "certified estimator transfer, sensitivity analysis, clustered inference, reproducibility")
+            .replace("%%PLACEHOLDER:BODY%%", note_body)
+            .replace("%%PLACEHOLDER:APPENDIX%%", "")
+        )
+    else:
+        rendered_note = (
+            r"\documentclass{article}\input{numbers.tex}\begin{document}"
+            f"Applying certified estimator {disp_name_esc} yields \\val{{{est_macro_key}}}."
+            r"\end{document}" + "\n"
+        )
+    (fdir / "paper.tex").write_text(rendered_note, encoding="utf-8")
     (fdir / "run_status.json").write_text(json.dumps({"released": True}, indent=2) + "\n", encoding="utf-8")
+    export_replication_package(fdir, track="empirical")
 
     prov = emit_provenance_bundle(fdir, track="empirical")
 

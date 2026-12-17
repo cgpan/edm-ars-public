@@ -163,14 +163,16 @@ def load_venue_norms_v10(norms_path: Path | None = None) -> dict[str, Any]:
 
 
 def find_math_escaping_corruptions(tex: str) -> list[str]:
-    """Detect escaped underscores (`\\_`) or raw broken tokens inside LaTeX math mode."""
+    """Detect escaped underscores (`\\_`) or raw broken tokens inside LaTeX math mode (outside \\text{} boxes)."""
     corruptions: list[str] = []
     # Strip LaTeX comments before scanning
     uncommented = "\n".join(re.sub(r"(?<!\\)%.*$", "", line) for line in tex.splitlines())
+    text_box_re = re.compile(r"\\(?:text|textrm|textbf|textit|texttt|varname|code|mbox)\{[^{}]*\}")
     for pat in _MATH_SPAN_PATTERNS:
         for m in pat.finditer(uncommented):
             body = m.group(2) if m.lastindex and m.lastindex >= 2 else m.group(1)
-            if r"\_" in body:
+            pure_math = text_box_re.sub("", body)
+            if r"\_" in pure_math:
                 snippet = re.sub(r"\s+", " ", body.strip())[:120]
                 corruptions.append(f"Escaped underscore `\\_` inside math mode: {snippet}")
     return corruptions

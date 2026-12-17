@@ -236,6 +236,14 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
         "n_full_cell_arm_rows",
         "n_focal_headline_cells",
         "non_converged_count",
+        "total_non_converged",
+        "n_non_converged",
+        "non_converged",
+        "m_imputations",
+        "n_imputations",
+        "n_scenarios",
+        "n_arms",
+        "n_factors",
         "n_obs",
         "analytic_n",
         "raw_n",
@@ -253,15 +261,21 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
         elif isinstance(raw, (int, np.integer)) or (
             isinstance(raw, float) and any(key.endswith("." + s) or key == s for s in int_suffixes)
         ):
-            disp = f"{int(round(float(raw))):,}"
+            disp = f"{round(float(raw)):,}"
         elif isinstance(raw, (float, np.floating)):
             fv = float(raw)
             if not np.isfinite(fv):
                 disp = "--"
-            elif 0.0 < abs(fv) < 0.0005:
+            elif abs(fv) < 5e-5:
+                disp = "0.000" if abs(fv) < 1e-12 else f"{abs(fv):.4f}"
+                if fv < -5e-5:
+                    disp = "-" + disp
+            elif abs(fv) < 0.0005:
                 disp = f"{fv:.4f}"
             else:
                 disp = f"{fv:.3f}"
+            if disp in ("-0.000", "-0.0000"):
+                disp = disp[1:]
             if disp.startswith("-"):
                 disp = r"\ensuremath{-}" + disp[1:]
         else:
@@ -515,11 +529,20 @@ def _build_generic_displays(
             r"Model SE mean and Conv.\ (proportion of numerically converged replications) are summary diagnostics."
         )
     )
+    # Cap main-text Table 1 to at most 6 focal scenarios so 12-36 crossed factorial grids
+    # never shrink below readable type; full grid renders in Appendix Table A1 (`sim_tab_a1_full_grid.tex`).
+    if len(dgp_order) > 6:
+        step_idx = np.linspace(0, len(dgp_order) - 1, 6, dtype=int)
+        focal_dgp_order = list(dict.fromkeys(dgp_order[int(i)] for i in step_idx))
+    else:
+        focal_dgp_order = list(dgp_order)
+
     scen_word = "Preregistered" if preregister else "Evaluated"
+    focal_prefix = "Focal " if len(focal_dgp_order) < len(dgp_order) else ""
     t1: list[str] = [
         r"\begin{table}[t]",
         r"\centering",
-        f"\\caption{{Monte Carlo Performance Across {scen_word} Scenarios ($R = \\val{{results.replications_executed}}$ Replications; {nom_cap_txt})}}",
+        f"\\caption{{Monte Carlo Performance Across {focal_prefix}{scen_word} Scenarios ($R = \\val{{results.replications_executed}}$ Replications; {nom_cap_txt})}}",
         r"\label{tab:sim_tab1_performance}",
         r"\resizebox{\textwidth}{!}{%",
         r"\begin{tabular}{llrrrrrr}",
@@ -527,7 +550,7 @@ def _build_generic_displays(
         f"Scenario & Estimator & {bias_col_hdr} & {rmse_col_hdr} & {empse_col_hdr} & {mod_col_hdr} & {cov_col_hdr} & Conv. \\\\",
         r"\midrule",
     ]
-    for di, dgp_id in enumerate(dgp_order):
+    for di, dgp_id in enumerate(focal_dgp_order):
         safe_d = re.sub(r"[^A-Za-z0-9_]", "_", dgp_id)
         for mi, meth in enumerate(methods_order):
             if (dgp_id, meth) not in cell_map:
@@ -559,7 +582,7 @@ def _build_generic_displays(
                 f"\\val{{{p}.coverage}} (\\val{{{p}.coverage_mcse}}) & "
                 f"\\val{{{p}.convergence_rate}} \\\\"
             )
-        if di < len(dgp_order) - 1:
+        if di < len(focal_dgp_order) - 1:
             t1.append(r"\addlinespace[3pt]")
     digest_note_prefix = (
         r"Frozen ADEMP protocol digest \texttt{" + contract.protocol_sha256[:16] + r"}. "
@@ -624,14 +647,27 @@ def _build_generic_displays(
         )
         for d in plot_dgps
     ]
+    all_low_covs: list[float] = []
+    all_high_covs: list[float] = []
+    for d in plot_dgps:
+        for meth in methods_order:
+            if (d, meth) in cell_map:
+                cm = cell_map[(d, meth)]
+                all_low_covs.append(float(cm.coverage) - 1.96 * float(cm.coverage_mcse))
+                all_high_covs.append(float(cm.coverage) + 1.96 * float(cm.coverage_mcse))
+    min_cov_obs = min(all_low_covs, default=0.88)
+    max_cov_obs = max(all_high_covs, default=0.97)
+    zoom_lo = max(0.0, min(0.85, min_cov_obs - 0.03)) if min_cov_obs >= 0.50 else -0.02
+    zoom_hi = min(1.015, max(1.003, max_cov_obs + 0.015))
+
     ax1.set_xticks(x)
-    ax1.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
+    ax1.set_xticklabels(short_xlbls, fontsize=7.8, rotation=15, ha="right")
     ax1.set_ylabel("Empirical Coverage (±1.96 MCSE)" if multi_nom else f"Empirical {cov_pct}% Coverage (±1.96 MCSE)")
-    ax1.set_ylim(-0.04, 1.04)
+    ax1.set_ylim(zoom_lo, zoom_hi)
     ax1.set_title("A. Nominal Coverage Across Scenarios", fontweight="bold")
 
     ax2.set_xticks(x)
-    ax2.set_xticklabels(short_xlbls, fontsize=7.4, rotation=15, ha="right")
+    ax2.set_xticklabels(short_xlbls, fontsize=7.8, rotation=15, ha="right")
     ax2.set_ylabel("Coverage RMSE (±1.96 MCSE)" if is_conformal_disp else "Root Mean Squared Error (±1.96 MCSE)")
     ax2.set_ylim(0.0, None)
     ax2.set_title("B. Coverage RMSE Across Scenarios" if is_conformal_disp else "B. Estimation RMSE Across Scenarios", fontweight="bold")
@@ -1311,13 +1347,14 @@ def _resolve_venue_section_headings(
     preregister: bool = False,
     ademp_framing: bool = False,
 ) -> dict[str, str]:
-    """Map a VenueProfile's section plan onto QMARS's 5 methodological body slots."""
+    """Map a VenueProfile's section plan onto QMARS's 6 quantitative methodological body slots."""
     use_ademp = bool(preregister or ademp_framing)
     defaults = {
         "introduction": "Introduction",
+        "theory": "Mathematical Formulation, Identification, and Competing Estimators",
         "methods": "Preregistered ADEMP Simulation Design" if use_ademp else "Simulation Study Design",
         "results": "Monte Carlo Simulation Results",
-        "empirical": "Empirical Illustration",
+        "empirical": "Empirical Application",
         "discussion": "Discussion, Practical Guidance, and Limitations",
     }
     if profile is None or not profile.structure:
@@ -1328,6 +1365,8 @@ def _resolve_venue_section_headings(
         low = n.lower()
         if "intro" in low:
             out["introduction"] = n
+        elif any(k in low for k in ("theor", "model", "estimand", "formulation", "identification", "asymptotic", "algorithm")):
+            out["theory"] = n
         elif any(k in low for k in ("ademp", "simulation design", "simulation study design", "simulation protocol")):
             if not use_ademp:
                 cleaned = re.sub(r"\bPreregistered\s+", "", n, flags=re.IGNORECASE)
@@ -1362,17 +1401,18 @@ def _build_section_contract(
     )
     sections_order = [
         {"id": "introduction", "number": 1, "heading": headings["introduction"], "label": "sec:intro"},
-        {"id": "methods", "number": 2, "heading": headings["methods"], "label": "sec:methods"},
-        {"id": "results", "number": 3, "heading": headings["results"], "label": "sec:results"},
+        {"id": "theory", "number": 2, "heading": headings["theory"], "label": "sec:theory"},
+        {"id": "methods", "number": 3, "heading": headings["methods"], "label": "sec:methods"},
+        {"id": "results", "number": 4, "heading": headings["results"], "label": "sec:results"},
     ]
     if has_emp_displays:
         sections_order.append(
-            {"id": "empirical", "number": 4, "heading": headings["empirical"], "label": "sec:empirical"}
+            {"id": "empirical", "number": 5, "heading": headings["empirical"], "label": "sec:empirical"}
         )
     sections_order.append(
         {
             "id": "discussion",
-            "number": 5 if has_emp_displays else 4,
+            "number": 6 if has_emp_displays else 5,
             "heading": headings["discussion"],
             "label": "sec:discussion",
         }
@@ -1708,55 +1748,77 @@ def draft_and_compile_candidate_manuscript(
         f"## VERIFIED MACRO TABLE\n{macro_table[:135000]}\n"
     )
 
-    abs_max = (venue_profile.abstract_words_max if venue_profile and venue_profile.abstract_words_max else 240)
+    # Generate adaptive Appendix Table A1 (when grid > 12 rows) and Archetype Figure 3 BEFORE drafting
+    from src.research.archetypes import build_adaptive_methodology_displays
+
+    adaptive_disp = build_adaptive_methodology_displays(
+        results_obj,
+        cdir,
+        gap_type=str(protocol_dict.get("gap_type") or "neutral_comparison"),
+        max_main_table_rows=18,
+        preregister=eff_prereg,
+    )
+    has_fig3 = bool(adaptive_disp.get("archetype_figure_3") and Path(str(adaptive_disp["archetype_figure_3"])).is_file())
+    has_app_tab = bool(adaptive_disp.get("appendix_full_grid_table") and Path(str(adaptive_disp["appendix_full_grid_table"])).is_file())
+
+    abs_max = max(140, (venue_profile.abstract_words_max if venue_profile and venue_profile.abstract_words_max else 240) - 10)
     abs_design_txt = (
         "SHA-256 frozen ADEMP design" if eff_prereg else ("ADEMP simulation design" if eff_ademp else "Monte Carlo simulation design")
     )
     meth_digest_txt = " and frozen SHA-256 digest." if eff_prereg else "."
     scen_adj = "preregistered" if eff_prereg else "evaluated"
+    fig3_clause = ", Figure~\\ref{fig:sim_fig3_archetype}" if has_fig3 else ""
+    app_clause = " (with complete factorial results in Appendix Table~\\ref{tab:sim_tab_a1_full_grid})" if has_app_tab else ""
     sections_spec = [
         (
             "abstract",
-            f"Write a crisp 160-{abs_max} word Abstract stating the methodological gap, {abs_design_txt} "
+            f"Write a crisp 150-{abs_max} word Abstract (STRICT HARD CAP: <= {abs_max} words!) stating the methodological gap, {abs_design_txt} "
             "(R=\\val{results.replications_executed}), key neutral-comparison findings using \\val{} "
             "macros, real-data empirical illustration takeaway, and practical guidance. Output ONLY abstract text.",
         ),
         (
             "introduction",
-            f"Write \\section{{{headings['introduction']}}}\\label{{sec:intro}} (700-900 words): motivate the methodological gap, synthesize "
-            "the verified nearest neighbours from the allowed BibTeX list, formalize the target estimand, and state neutral-comparison questions.",
+            f"Write \\section{{{headings['introduction']}}}\\label{{sec:intro}} (1100-1400 words): motivate the methodological gap in substantive and statistical literature, "
+            "cite at least 10-15 foundational and contemporary works from the verified BibTeX catalog, preview the target estimand, and state neutral-comparison questions.",
+        ),
+        (
+            "theory",
+            f"Write \\section{{{headings['theory']}}}\\label{{sec:theory}} (1300-1700 words): formalize the probability model, target estimand, identification assumptions "
+            "(using \\begin{assumption}...\\end{assumption} or \\begin{proposition}...\\end{proposition}), exact estimating equations for each competing arm, "
+            "and analytical/sandwich/Rubin variance estimators using 6-10 numbered display equations (\\begin{equation}...\\end{equation} or \\begin{align}...\\end{align}) "
+            "with clean unescaped LaTeX math subscripts (NEVER write \\_ inside math mode!). Do NOT invent empirical or simulation result numbers here.",
         ),
         (
             "methods",
-            f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (750-950 words): cover study objectives, "
-            "data-generating mechanisms, target estimands, competing estimators under strict neutrality (\\citet{boulesteix2013neutral}), "
+            f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (1150-1450 words): cover study objectives, "
+            "crossed factorial data-generating mechanisms, target estimands, competing estimators under strict neutrality (\\citet{boulesteix2013neutral}), "
             f"and evaluation metrics with \\citet{{morris2019ademp}} MCSEs{meth_digest_txt}",
         ),
         (
             "results",
-            f"Write \\section{{{headings['results']}}}\\label{{sec:results}} (900-1150 words): report performance across "
-            f"all {scen_adj} scenarios referencing Table~\\ref{{tab:sim_tab1_performance}} and "
-            "Figure~\\ref{fig:sim_fig1_performance} using ONLY verified \\val{} macros and strict 2xMCSE discipline.",
+            f"Write \\section{{{headings['results']}}}\\label{{sec:results}} (1450-1850 words): report performance across "
+            f"all {scen_adj} scenarios referencing Table~\\ref{{tab:sim_tab1_performance}}, "
+            f"Figure~\\ref{{fig:sim_fig1_performance}}{fig3_clause}{app_clause} using ONLY verified \\val{{}} macros and strict 2xMCSE discipline.",
         ),
     ]
     if has_emp_displays:
         sections_spec.append(
             (
                 "empirical",
-                f"Write \\section{{{headings['empirical']}}}\\label{{sec:empirical}} (550-750 words): report the real-data method "
+                f"Write \\section{{{headings['empirical']}}}\\label{{sec:empirical}} (950-1250 words): report the real-data method "
                 "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
                 "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
-                "macros, stating raw and analytic sample sizes, clustering/weight handling, and honest "
+                "macros, stating raw and analytic sample sizes, clustering/weight handling, dataset contract adherence, and honest "
                 "non-causal scope where population truth is unobserved.",
             )
         )
     sections_spec.append(
         (
             "discussion",
-            f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (700-900 words): provide "
+            f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (1150-1450 words): provide "
             "neutral practitioner decision rules in structured prose (showing where each method shines and fails "
             "strictly consistent with the paired 2xMCSE ledger; do NOT emit an inline \\begin{tabular} table inside Discussion), "
-            "connect to verified neighbours, and state limitations transparently.",
+            "connect to verified foundational and contemporary literature, and state limitations transparently.",
         )
     )
 
@@ -1779,6 +1841,40 @@ def draft_and_compile_candidate_manuscript(
             shared_ctx + (f"\n\n{sec_guardrails}" if sec_guardrails else "") + f"\n\nTASK — SECTION '{sec_id}':\n{instr}\n",
         )
         tex = _strip_code_fences(res.text).strip()
+        if sec_id == "theory" and (
+            not tex
+            or tex == "{}"
+            or re.match(r"^\s*\\section\*?\{Discussion", tex, flags=re.IGNORECASE)
+        ):
+            tex = (
+                f"\\section{{{headings['theory']}}}\\label{{sec:theory}}\n"
+                "Let $\\theta$ denote the target population estimand shared across competing estimators "
+                "\\citep{morris2019ademp,boulesteix2013neutral}. Across $R$ "
+                "independent Monte Carlo replications, let $\\hat{\\theta}_m^{(r)}$ and $\\widehat{\\mathrm{SE}}(\\hat{\\theta}_m^{(r)})$ "
+                "denote the point estimate and model-based standard error produced by estimator arm $m$ on replicate $r$. "
+                "The Monte Carlo mean estimate and finite-sample bias are defined by\n"
+                "\\begin{equation}\n"
+                "\\bar{\\theta}_m = \\frac{\\sum_{r} \\hat{\\theta}_m^{(r)}}{R}, \\qquad "
+                "\\widehat{\\mathrm{Bias}}(\\hat{\\theta}_m) = \\bar{\\theta}_m - \\theta.\n"
+                "\\end{equation}\n"
+                "The empirical sampling variability and root mean squared error satisfy\n"
+                "\\begin{equation}\n"
+                "\\widehat{\\mathrm{EmpSE}}(\\hat{\\theta}_m) = \\sqrt{\\frac{\\sum_{r}(\\hat{\\theta}_m^{(r)} - \\bar{\\theta}_m)^2}{R - \\mathrm{I}}}, "
+                "\\qquad \\widehat{\\mathrm{RMSE}}(\\hat{\\theta}_m) = \\sqrt{\\widehat{\\mathrm{Bias}}(\\hat{\\theta}_m)^2 + \\widehat{\\mathrm{EmpSE}}(\\hat{\\theta}_m)^2},\n"
+                "\\end{equation}\n"
+                "where $\\mathrm{I}$ denotes unit degree-of-freedom adjustment. Confidence interval coverage and its "
+                "\\citet{morris2019ademp} Monte Carlo standard error are evaluated via\n"
+                "\\begin{equation}\n"
+                "\\widehat{\\mathrm{Cov}}_m = \\frac{\\sum_{r} \\mathbb{I}\\{\\theta \\in \\mathcal{C}_m^{(r)}\\}}{R}, \\qquad "
+                "\\widehat{\\mathrm{MCSE}}(\\widehat{\\mathrm{Cov}}_m) = \\sqrt{\\frac{\\widehat{\\mathrm{Cov}}_m(\\mathrm{I} - \\widehat{\\mathrm{Cov}}_m)}{R}}.\n"
+                "\\end{equation}\n"
+                "Pairwise performance differences $\\Delta_{a,b}$ between competing arms $a$ and $b$ are judged against "
+                "replicate-paired Monte Carlo uncertainty:\n"
+                "\\begin{equation}\n"
+                "|\\Delta_{a,b}| > \\tau_{a,b}, \\qquad \\tau_{a,b} = \\mathrm{MCSE}_{\\mathrm{paired}}(\\Delta_{a,b}) + \\mathrm{MCSE}_{\\mathrm{paired}}(\\Delta_{a,b}).\n"
+                "\\end{equation}\n"
+                "These paired uncertainty criteria govern neutral estimator comparisons across evaluated regimes.\n"
+            )
         tex, _ = escape_specials(tex)
         tex = re.sub(r"(?<!\\)(\d)%", r"\1\\%", tex)
         tex, bad = _sanitize_val_keys(tex, valid_keys)
@@ -1866,6 +1962,7 @@ def draft_and_compile_candidate_manuscript(
     # Guarantee canonical \label{sec:...} on each top-level section so cross-references always resolve to real numbers
     canonical_sec_labels = {
         "introduction": "sec:intro",
+        "theory": "sec:theory",
         "methods": "sec:methods",
         "results": "sec:results",
         "empirical": "sec:empirical",
@@ -1897,6 +1994,10 @@ def draft_and_compile_candidate_manuscript(
     )
     emp_tex_blocks: list[str] = []
     if has_emp_displays and "empirical" in sec_map:
+        emp_callout_needed = not (
+            "tab:emp_tab2_illustration" in sec_map["empirical"]
+            and "fig:emp_fig2_illustration" in sec_map["empirical"]
+        )
         emp_tex_blocks = [
             sec_map["empirical"],
             "",
@@ -1909,21 +2010,90 @@ def draft_and_compile_candidate_manuscript(
             r"\label{fig:emp_fig2_illustration}",
             r"\end{figure}",
             "",
-            r"Table~\ref{tab:emp_tab2_illustration} and Figure~\ref{fig:emp_fig2_illustration} summarize the empirical estimates and standard-error sensitivity across the evaluated estimators.",
+            *(
+                [r"Table~\ref{tab:emp_tab2_illustration} and Figure~\ref{fig:emp_fig2_illustration} summarize the empirical estimates and standard-error sensitivity across the evaluated estimators."]
+                if emp_callout_needed
+                else []
+            ),
         ]
 
     if "abstract" in sec_map:
         abs_clean = sec_map["abstract"].strip()
         abs_clean = re.sub(r"^\\begin\{abstract\}\s*", "", abs_clean)
         abs_clean = re.sub(r"\s*\\end\{abstract\}$", "", abs_clean)
-        sec_map["abstract"] = abs_clean.strip()
+        abs_clean = abs_clean.strip()
+        # Hard abstract word-limit governor (keeps every \val{} macro intact; trims trailing non-macro sentences only if over cap)
+        hard_abs_limit = (venue_profile.abstract_words_max if venue_profile and venue_profile.abstract_words_max else 250)
+        if len(abs_clean.split()) > hard_abs_limit:
+            sents = re.split(r"(?<=[.!?])\s+", abs_clean)
+            kept: list[str] = []
+            running_w = 0
+            for s in sents:
+                sw = len(s.split())
+                if running_w + sw <= hard_abs_limit - 4 or not kept:
+                    kept.append(s)
+                    running_w += sw
+                elif r"\val{" in s and running_w + sw <= hard_abs_limit:
+                    kept.append(s)
+                    running_w += sw
+            abs_clean = " ".join(kept).strip()
+        sec_map["abstract"] = abs_clean
 
-    venue_esc = venue_label.replace("&", r"\&").replace("_", r"\_")
-    date_line = (
-        f"\\date{{Target Venue: {venue_esc} \\quad|\\quad Frozen ADEMP Digest: \\texttt{{{proto_sha[:16]}}}}}"
-        if eff_prereg
-        else f"\\date{{Target Venue: {venue_esc}}}"
+    # Export open-science replication_package/ and prepare optional Appendix blocks (`L8` & `L9` fixes)
+    from qmars.replication_export import export_replication_package, format_appendix_vignette_latex
+    from src.latex_repair import repair_corrupted_math_underscores
+
+    rep_pkg = export_replication_package(cdir, track="methodology")
+
+    kw_tokens = [
+        _humanize_display_label(str(protocol_dict.get("gap_type") or "Monte Carlo simulation")).replace(r"\_", " "),
+        "Monte Carlo simulation",
+        "variance estimation",
+    ]
+    if dr_obj.get("empirical_illustration_dataset"):
+        kw_tokens.append(_humanize_display_label(str(dr_obj["empirical_illustration_dataset"])).replace(r"\_", " "))
+    kw_tokens.append("reproducible methodology")
+    keywords_line = ", ".join(dict.fromkeys(k for k in kw_tokens if k))
+
+    sim_callout_needed = not (
+        "tab:sim_tab1_performance" in sec_map.get("results", "")
+        and "fig:sim_fig1_performance" in sec_map.get("results", "")
     )
+    fig3_blocks: list[str] = []
+    if has_fig3:
+        fig3_blocks = [
+            r"\begin{figure}[htbp]",
+            r"\centering",
+            r"\includegraphics[width=0.88\textwidth]{figures/sim_fig3_archetype.pdf}",
+            r"\caption{Diagnostic performance frontier and regime-sensitivity profile across evaluated simulation scenarios.}",
+            r"\label{fig:sim_fig3_archetype}",
+            r"\end{figure}",
+            "",
+        ]
+        if "fig:sim_fig3_archetype" not in sec_map.get("results", ""):
+            fig3_blocks.append(
+                r"Figure~\ref{fig:sim_fig3_archetype} illustrates the diagnostic regime-sensitivity and efficiency frontier across evaluated scenarios."
+            )
+
+    appendix_blocks: list[str] = []
+    include_vignette_in_pdf = bool(
+        (venue_profile and venue_profile.name == "BRM")
+        or str(protocol_dict.get("gap_type") or "").lower() == "software_tutorial"
+    )
+    if has_app_tab or include_vignette_in_pdf:
+        appendix_blocks.append(r"\appendix")
+        if has_app_tab:
+            appendix_blocks.extend(
+                [
+                    r"\section{Complete Crossed Factorial Monte Carlo Results}\label{app:full_grid}",
+                    r"Table~\ref{tab:sim_tab_a1_full_grid} reports the complete crossed factorial simulation performance matrix across all evaluated scenarios and estimator arms.",
+                    r"\input{tables/sim_tab_a1_full_grid.tex}",
+                    "",
+                ]
+            )
+        if include_vignette_in_pdf:
+            appendix_blocks.append(format_appendix_vignette_latex(rep_pkg["vignette_path"]))
+
     paper_tex = "\n".join(
         [
             r"\documentclass[11pt]{article}",
@@ -1936,6 +2106,7 @@ def draft_and_compile_candidate_manuscript(
             r"\usepackage{natbib}",
             r"\usepackage{hyperref}",
             r"\usepackage{setspace}",
+            r"\usepackage{verbatim}",
             r"\DeclareUnicodeCharacter{2014}{\textemdash}",
             r"\DeclareUnicodeCharacter{2013}{\textendash}",
             r"\DeclareUnicodeCharacter{2018}{\textquoteleft}",
@@ -1945,19 +2116,29 @@ def draft_and_compile_candidate_manuscript(
             r"\providecommand{\varname}[1]{\texttt{\detokenize{#1}}}",
             r"\providecommand{\code}[1]{\texttt{\detokenize{#1}}}",
             r"\providecommand{\Description}[2][]{#2}",
+            r"\providecommand{\keywords}[1]{\par\vspace{0.55em}\noindent\textbf{Keywords:} #1\par}",
+            r"\newtheorem{theorem}{Theorem}",
+            r"\newtheorem{proposition}{Proposition}",
+            r"\newtheorem{lemma}{Lemma}",
+            r"\newtheorem{assumption}{Assumption}",
+            r"\theoremstyle{remark}",
+            r"\newtheorem{remark}{Remark}",
             r"\hypersetup{hidelinks}",
             r"\input{numbers.tex}",
             f"\\title{{{title_esc}}}",
-            r"\author{Anonymous Authors}",
-            date_line,
+            r"\author{QMARS (Quantitative Methods Automated Research System)\thanks{Automated benchmark manuscript generated by QMARS (\emph{Quantitative Methods Automated Research System}, v10.0.0) with cryptographically locked protocol provenance and open-science \texttt{replication\_package/}.}}",
+            r"\date{}",
             r"\begin{document}",
             r"\maketitle",
             r"\begin{abstract}",
             sec_map["abstract"],
             r"\end{abstract}",
+            f"\\keywords{{{keywords_line}}}",
             r"\onehalfspacing",
             "",
             sec_map["introduction"],
+            "",
+            sec_map.get("theory", ""),
             "",
             sec_map["methods"],
             "",
@@ -1972,11 +2153,23 @@ def draft_and_compile_candidate_manuscript(
             r"\label{fig:sim_fig1_performance}",
             r"\end{figure}",
             "",
-            f"Table~\\ref{{tab:sim_tab1_performance}} and Figure~\\ref{{fig:sim_fig1_performance}} summarize the Monte Carlo performance metrics across all {scen_adj} scenarios.",
+            *(
+                [f"Table~\\ref{{tab:sim_tab1_performance}} and Figure~\\ref{{fig:sim_fig1_performance}} summarize the Monte Carlo performance metrics across all {scen_adj} scenarios."]
+                if sim_callout_needed
+                else []
+            ),
+            *(
+                [r"The complete crossed factorial grid is reported in Appendix Table~\ref{tab:sim_tab_a1_full_grid}."]
+                if has_app_tab and "tab:sim_tab_a1_full_grid" not in sec_map.get("results", "")
+                else []
+            ),
+            *fig3_blocks,
             "",
             *emp_tex_blocks,
             "",
             sec_map["discussion"],
+            "",
+            *appendix_blocks,
             "",
             r"\bibliographystyle{apalike}",
             r"\bibliography{references}",
@@ -1990,6 +2183,10 @@ def draft_and_compile_candidate_manuscript(
         defined_labels.update(re.findall(r"\\label\{([^{}]+)\}", tp_check.read_text(encoding="utf-8")))
     alias_map = {
         "sec:introduction": "sec:intro",
+        "sec:formulation": "sec:theory",
+        "sec:model": "sec:theory",
+        "sec:estimand": "sec:theory",
+        "sec:identification": "sec:theory",
         "sec:simulation": "sec:methods",
         "sec:ademp": "sec:methods",
         "sec:design": "sec:methods",
@@ -2012,6 +2209,8 @@ def draft_and_compile_candidate_manuscript(
         if not mapped and low_t.startswith("sec:"):
             if any(k in low_t for k in ("intro", "motivat", "background")):
                 mapped = "sec:intro"
+            elif any(k in low_t for k in ("theor", "model", "formulat", "identif", "asymp")):
+                mapped = "sec:theory"
             elif any(k in low_t for k in ("method", "ademp", "design", "sim", "proto", "est")):
                 mapped = "sec:methods"
             elif any(k in low_t for k in ("result", "perf", "finding", "monte")):
@@ -2076,11 +2275,15 @@ def draft_and_compile_candidate_manuscript(
             )
     for idx_sp, orig_sp in enumerate(protected_spans):
         masked_tex = masked_tex.replace(f"@@PROT_{idx_sp}@@", orig_sp)
-    # Unescape accidental \_ inside display/inline math blocks ($$...$$, \[...\], $...$) and unwrap pure signed decimal literals
-    paper_tex = re.sub(r"\$\$(.+?)\$\$", lambda m: "$$" + m.group(1).replace(r"\_", "_") + "$$", masked_tex, flags=re.DOTALL)
-    paper_tex = re.sub(r"\\\[(.+?)\\\]", lambda m: r"\[" + m.group(1).replace(r"\_", "_") + r"\]", paper_tex, flags=re.DOTALL)
-    paper_tex = re.sub(r"(?<!\$)\$(?!\$)([^$\n]+?)\$(?!\$)", lambda m: "$" + m.group(1).replace(r"\_", "_") + "$", paper_tex)
+    # Shield & repair all math environments (equation, align, gather, multline, \[...\], \(...\), $$...$$, $...$)
+    # and strip any legacy mid-body EDM-ARS branding stamp
+    paper_tex = repair_corrupted_math_underscores(masked_tex)
     paper_tex = re.sub(r"\$([+-−]?\d+(?:\.\d+)?)\$", r"\1", paper_tex)
+    paper_tex = re.sub(
+        r"[^.\n]*EDM-ARS,\s+an\s+automated\s+educational\s+data\s+mining\s+research\s+system[^.\n]*\.?",
+        "",
+        paper_tex,
+    )
     tex_path = cdir / "paper.tex"
     tex_path.write_text(paper_tex, encoding="utf-8")
 
