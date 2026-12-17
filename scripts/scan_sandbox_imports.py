@@ -76,6 +76,7 @@ SCHEMA = "phase1f_sandbox_imports/1"
 #: analysis_helpers), so it is a scanned sandbox module and a first-party name.
 SANDBOX_MODULE_GLOBS: tuple[str, ...] = (
     "src/analysis_helpers.py",
+    "src/empirical_causal_designs.py",
     "src/plot_helpers.py",
     "src/r_bridge.py",
     "src/reader_labels.py",
@@ -115,7 +116,7 @@ R_HELPER_GLOB = "r_helpers/*.R"
 
 #: First-party module names (copied into the run dir); not pip packages.
 FIRST_PARTY_MODULES: frozenset[str] = frozenset(
-    {"src", "analysis_helpers", "plot_helpers", "r_bridge", "figures",
+    {"src", "analysis_helpers", "empirical_causal_designs", "plot_helpers", "r_bridge", "figures",
      "reader_labels", "analysis_engine", "task_template", "tests", "scripts", "conftest"}
 )
 

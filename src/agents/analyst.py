@@ -43,6 +43,12 @@ _READER_LABELS_SRC = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
     "reader_labels.py",
 )
+# V9 M3: certified empirical causal batteries (staggered DiD, RD, IV/2SLS)
+# re-exported by analysis_helpers via flat-import fallback inside Docker.
+_EMPIRICAL_CAUSAL_DESIGNS_SRC = os.path.join(
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+    "empirical_causal_designs.py",
+)
 
 
 def copy_sandbox_helpers(output_dir: str) -> tuple[list[str], str | None]:
@@ -60,6 +66,7 @@ def copy_sandbox_helpers(output_dir: str) -> tuple[list[str], str | None]:
         (_R_BRIDGE_SRC, "r_bridge.py"),
         (_READER_LABELS_SRC, "reader_labels.py"),
         (_PLOT_HELPERS_SRC, "plot_helpers.py"),
+        (_EMPIRICAL_CAUSAL_DESIGNS_SRC, "empirical_causal_designs.py"),
     )
     copied: list[str] = []
     try:

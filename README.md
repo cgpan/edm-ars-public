@@ -1,13 +1,14 @@
 # QMARS: Quantitative Methods Automated Research System
 
-QMARS (evolved from **EDM-ARS `v7.0.0`**) is a dual-track multi-agent research system for **quantitative methodology** and **empirical data science**. In its primary methodological track (`python -m qmars`), it discovers open methodological gaps across live academic APIs (arXiv, Crossref, OpenAlex, Semantic Scholar), pauses for human confirmation, freezes a SHA-256-preregistered ADEMP Monte Carlo protocol, passes an `R = 25` Anti-Strawman Sanity Oracle, executes full `R = 1,900` Monte Carlo replications and a real-data empirical illustration on local CPU, compiles code-built tables/figures and typed `\val{}` macros under 5 mandatory Methodology Claim Cards, and certifies the compiled PDF through independent post-hoc falsifiers and a calibrated 7-dimension Methods Paper Review Gate. Its empirical secondary-data pipeline (`python -m qmars empirical`) and unseen-dataset onboarding (`python -m qmars onboard`) remain first-class supported workflows.
+QMARS (evolved from **EDM-ARS `v7.0.0`** and **QMARS `v8.0.0`**) is a unified dual-track multi-agent research system for **empirical secondary-data studies** and **quantitative methodological studies** with end-to-end **W3C PROV-O + RO-Crate 1.1 cryptographic lineage**. Through a single unified kernel (`qmars/kernel/`) and interactive CLI (`python -m qmars discover | confirm | run | status | verify-pipeline | spawn-methods | empirical | onboard`), QMARS discovers open empirical or methodological gaps across live academic APIs (arXiv, Crossref, OpenAlex, Semantic Scholar), pauses for interactive human confirmation by default (`--hands-off` opt-in), freezes a tamper-evident design lock (`frozen_protocol.json` or `frozen_empirical_design.json`) without forcing reader-facing ADEMP/preregistration boilerplate unless explicitly requested (`--preregister` / `--ademp`), executes Docker/sandbox-isolated statistical engines and `R = 1,900` Monte Carlo benchmarks on local CPU, chains every reported `\val{}` macro back to generating code and input data (`macro_lineage.json`), and certifies compiled PDFs via multimodal `claude-sonnet-5-5` native-PDF falsifiers, calibrated 7-D review gates, and offline `python -m qmars verify-pipeline` verification.
 
-> **Version 8 (`v8.0.0` — QMARS).** Promotes preregistered ADEMP methodological simulation + real-data empirical-illustration studies to the default `qmars` CLI (`discover | confirm | run | status | empirical | onboard`) with transparent `QMARS_*` -> `EDM_ARS_*` / `LSAR_HOME` fallback, 7 quantitative-methods venue profiles (*Psychological Methods*, *Psychometrika*, *JEBS*, *MBR*, *BRM*, *Biometrical Journal*, *Statistics in Medicine*), certified simulation primitives + `R = 25` Anti-Strawman Sanity Oracle, 5 mandatory `CLM_METH_*` Claim Cards, a `claude-sonnet-5-5`-calibrated 7-D Methods Paper Review Gate (`4/4` positive anchors passed, `4/4` flawed negative anchors rejected, `+2.015` separation margin), and `81` composable `SKILL.md` units (`205` dedicated V7 + V8 offline tests). Across the M5 6-domain methodological benchmark (`B1..B6`, 6 subfields x 6 methods journals x 6 real datasets including non-education transfer on `ESS_Round_6_2012` and `Leiden_COVID19_EMA`), QMARS achieved **`6/6` (100%) release**, **`6/6` (100%) extracted-text falsifier `0E CLEAN`**, **`5/6` (83.3%) `claude-sonnet-5-5` native-PDF `0E CLEAN`** (median `0.0` errors), **`6/6` (100%) 7-D Methods Gate PASS** (median **`6.400`**), and **`5/6` fail-closed Scientific KG v2 admissions** (see [`V8_REPORT.md`](V8_REPORT.md), [`docs/V8_QMARS_PLAN.md`](docs/V8_QMARS_PLAN.md), and [`V7_REPORT.md`](V7_REPORT.md)).
+> **Version 9 (`v9.0.0` — Unified Dual-Track Architecture & Cryptographic Lineage).** Unifies the empirical and methodological tracks onto `qmars/kernel/` (`ResearchDAG` with hash-verified `--resume` and cascade invalidation, `UnifiedLLMRouter` with penny-verified Anthropic Claude 5.5 & DeepSeek V4 Flash token metering, `UnifiedSandboxRunner`, and `87` acyclic `SKILL.md` units), adds always-on W3C PROV-O (`provenance_manifest.json`), RO-Crate 1.1 (`ro-crate-metadata.json`), hash-chained `pipeline_trace.jsonl`, `\val{}` data-chaining (`macro_lineage.json`), and `python -m qmars verify-pipeline` (`$0` offline verifier), makes standard social-science framing the default (`--preregister` / `--ademp` opt-in), elevates empirical discovery (`qmars discover --track empirical`), 4 domain-general empirical venues (`JASA_APPLICATIONS`, `PSYCHOLOGICAL_SCIENCE`, `AJE_EPIDEMIOLOGY`, `SMR_SOCIOLOGY`), a 7-D Empirical Review Gate, and certified Staggered DiD / Sharp & Fuzzy RD / IV-2SLS + Anderson-Rubin batteries (`src/empirical_causal_designs.py`), activates all 6 methodological archetypes (`src/research/archetypes.py`) + canonical `statsmodels`/Barnard-Rubin reference adapters, and closes the bidirectional `Empirical -> qmars spawn-methods -> Methodological -> CertifiedEstimatorRegistry -> Empirical` loop over Scientific KG v3 (`4` typed relational edge classes, `370+` offline tests; see [`V9_REPORT.md`](V9_REPORT.md), [`V8_REPORT.md`](V8_REPORT.md), and [`V7_REPORT.md`](V7_REPORT.md)).
 
 ---
 
 ## Contents
 
+- [What changed in Version 9 (QMARS v9.0.0)](#what-changed-in-version-9-qmars-v900)
 - [What changed in Version 8 (QMARS)](#what-changed-in-version-8-qmars)
 - [What changed in Version 7](#what-changed-in-version-7)
 - [What changed in Version 6](#what-changed-in-version-6)
@@ -25,6 +26,18 @@ QMARS (evolved from **EDM-ARS `v7.0.0`**) is a dual-track multi-agent research s
 - [Tests](#tests)
 - [Known limitations](#known-limitations)
 - [Credits and citation](#credits-and-citation)
+
+---
+
+## What changed in Version 9 (QMARS v9.0.0)
+
+See [`V9_REPORT.md`](V9_REPORT.md) for the complete V8 evaluation, M0-M6 architecture and defect-closure details, token-meter pricing audit, live Claude Sonnet 5.5 + Haiku 5.5 dual-track certification scorecard, and cryptographic `verify-pipeline` results.
+
+- **Unified Kernel, Interactive Default Workflow, and Standard Social-Science Framing (`qmars/kernel/`, `qmars/cli.py`).** Consolidates DAG execution (`ResearchDAG` with input-hash `--resume` and automatic downstream cascade invalidation), multi-provider routing (`UnifiedLLMRouter` with verified Claude 5.5 cache-write/cache-read/long-context and DeepSeek V4 Flash UTC peak/off-peak metering), sandbox execution (`UnifiedSandboxRunner`), and skill composition (`87` acyclic `SKILL.md` units). `discover -> confirm -> run` is the interactive default (`--hands-off` opt-in), and standard non-ADEMP social-science framing is default (`--preregister` and `--ademp` opt-in) while background SHA-256 protocol locks remain always active.
+- **End-to-End W3C PROV-O + RO-Crate 1.1 Cryptographic Lineage (`qmars/provenance_dag.py`, `python -m qmars verify-pipeline`).** Every empirical and methodological study emits `env_lock.json`, an append-only hash-chained `pipeline_trace.jsonl`, a `\val{}` macro-to-artifact-to-script lineage map (`macro_lineage.json`), W3C PROV-O `provenance_manifest.json`, RO-Crate 1.1 `ro-crate-metadata.json`, and human-readable `PIPELINE_TRACE.md`. `python -m qmars verify-pipeline --run-dir <dir>` audits every SHA-256 digest and `\val{}` chain offline at `$0` API spend, failing closed (`exit 1`) on any post-seal tampering.
+- **First-Class Empirical Discovery, Domain-General Venues, 7-D Empirical Gate, and Causal Suites (`qmars/empirical_design.py`, `src/empirical_causal_designs.py`, `src/research/empirical_review_gate.py`).** Adds zero-peeking schema-only empirical gap discovery (`qmars discover --track empirical`), SHA-256 `frozen_empirical_design.json` + automated exploratory deviation reconciliation, 4 domain-general empirical venue profiles (`JASA_APPLICATIONS`, `PSYCHOLOGICAL_SCIENCE`, `AJE_EPIDEMIOLOGY`, `SMR_SOCIOLOGY`), a calibrated 7-D Empirical Review Gate, and certified Callaway-Sant'Anna Staggered DiD (`staggered_did_att_gt`), Sharp/Fuzzy Imbens-Kalyanaraman RD (`rd_local_linear_battery`), and cluster-robust IV/2SLS + weak-IV Anderson-Rubin (`iv_2sls_battery`) batteries.
+- **Six Methodological Study Archetypes and Canonical Reference Adapters (`src/research/archetypes.py`, `src/research/reference_packages.py`).** Activates tailored contracts, quantitative diagnostics (`evaluate_root_n_consistency`, `compute_pareto_frontier`, `compute_breakdown_crossover`, `verify_tutorial_code_listing`), archetype Claim Cards, full-grid `tables/sim_tab_a1_full_grid.tex`, and adaptive `figures/sim_fig3_archetype.pdf` across all 6 `GAP_TYPES`, paired with canonical `statsmodels` CRVE/MixedLM/GEE and Barnard-Rubin MI adapters and a paired `2 x MCSE` + `>6x` cross-arm SE explosion guard.
+- **Scientific Knowledge Graph v3 and Bidirectional Empirical <-> Methodological Loop (`src/findings_memory.py`, `qmars/research_loop.py`, `qmars/estimators/registry.py`).** Upgrades `FindingsMemory` (`v9-findings-memory/3`) with 4 typed relational edge classes (`IDENTIFIES_METHODOLOGICAL_THREAT`, `CALIBRATED_FROM_DATASET`, `BENCHMARKS_ESTIMATOR`, `SUPERSEDES_OR_EXTENDS`), `>= 0.90` baseline coverage-adequacy enforcement on winning arms, `qmars spawn-methods --from-empirical <dir>` to synthesize data-calibrated Monte Carlo DGPs from real empirical threats, and `CertifiedEstimatorRegistry` to transfer SHA-256-pinned certified estimators back into empirical studies.
 
 ---
 
@@ -318,7 +331,7 @@ Every model call writes raw prompt, cached-prompt, and completion token counts w
 ## Repository layout
 
 ```
-qmars/                      unified QMARS v8.0.0 CLI (discover, confirm, run, status, empirical, onboard) & QMARS_* env fallback
+qmars/                      unified QMARS v9.0.0 CLI (discover, confirm, run, status, verify-pipeline, spawn-methods, empirical, onboard), Unified Kernel (qmars/kernel/), provenance DAG, empirical design & estimator registry
 src/                        pipeline and verification source
   agents/                   ProblemFormulator, RedTeamer, DataEngineer, Analyst, Investigator, ParallelCritic, OutlineAgent, Writer, MicroFalsifier, Verifier
   skills/                   runtime SKILL.md matching and prompt composition
@@ -345,14 +358,14 @@ src/                        pipeline and verification source
   cost.py & run_guard.py    UTC peak/off-peak token pricing and per-run budget guard
   release.py                fail-closed release decision
 agent_prompts/              YAML system prompts for each agent stage
-skills/                     81 SKILL.md knowledge units across dataset, methodology, task-type, figures, writing
-data_registry/              curated dataset schemas, task templates, and 7+ pure-ASCII venue profiles
+skills/                     87 SKILL.md knowledge units across dataset, methodology, task-type, figures, writing
+data_registry/              curated dataset schemas, task templates, and 15 pure-ASCII venue profiles (7 methodology + 4 domain-general empirical + 4 education/data-mining)
 templates/                  ACM sigconf and APA 7 journal LaTeX templates
 r_helpers/                  certified R scripts for IRT, CFA, omega, DIF, invariance, CDM
-runs/                       V8 QMARS profiles (v8_qmars_*.yaml), V7 profiles (v7_*.yaml), benchmark fixtures, Phase 2 frozen protocols
+runs/                       V9 unified profiles (v9_*.yaml), V8 profiles (v8_qmars_*.yaml), V7 profiles (v7_*.yaml), benchmark fixtures, Phase 2 frozen protocols
 scripts/                    qmars.py entrypoint, V8 rubric calibrator & 6-domain benchmark runner, public-path audit, V7 falsifier/LSAR runners
 docs/                       V8 QMARS master plan, capability summary, venue guidelines, Phase 2 protocol guide
-tests/                      offline unit and regression tests (205 dedicated V7 + V8 tests)
+tests/                      offline unit and regression tests (230+ dedicated V7 + V8 + V9 milestone tests; 370+ total offline tests)
 ```
 
 `SPEC.md` defines the inter-agent schemas and architecture contracts. `CLAUDE.md` documents the repository's engineering and coding rules.
@@ -362,7 +375,7 @@ tests/                      offline unit and regression tests (205 dedicated V7 
 ## Tests
 
 ```bash
-pytest -q tests/test_v7_*.py tests/test_v8_*.py  # 205 V7 + V8 milestone regression tests (<15s)
+pytest -q tests/test_v7_*.py tests/test_v8_*.py tests/test_v9_*.py  # V7 + V8 + V9 milestone regression tests (<25s)
 pytest tests/ -q                                 # full offline suite (no live API calls)
 pytest tests/ -q -m "not slow"                   # skip slow R and Monte Carlo certification gates
 pytest tests/ -q -k "not integration"            # skip integration tests requiring local raw CSVs

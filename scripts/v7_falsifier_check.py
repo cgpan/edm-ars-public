@@ -70,16 +70,39 @@ def _extract_pdf_pages_text(pdf_path: Path) -> str:
 def _call_anthropic(
     payload: dict[str, Any], model: str, max_tokens: int, *, text_mode: bool = False
 ) -> tuple[str, str | None, TokenUsage]:
+    prompt_str = str(payload["prompt"])
+    prompt_block: dict[str, Any] = {"type": "text", "text": prompt_str}
+    if len(prompt_str) >= 2048:
+        prompt_block["cache_control"] = {"type": "ephemeral"}
     if text_mode:
         pdf_text = _extract_pdf_pages_text(Path(payload["pdf_path"]))
-        full_prompt = f"{payload['prompt']}\n\n=== RENDERED MANUSCRIPT PDF TEXT (BY PAGE) ===\n{pdf_text}"
         request: dict[str, Any] = {
             "model": model,
             "max_tokens": int(max_tokens),
-            "messages": [{"role": "user", "content": full_prompt}],
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        prompt_block,
+                        {
+                            "type": "text",
+                            "text": f"\n\n=== RENDERED MANUSCRIPT PDF TEXT (BY PAGE) ===\n{pdf_text}",
+                        },
+                    ],
+                }
+            ],
         }
     else:
         request = p1j.build_request(payload, model=model, max_tokens=max_tokens)
+        orig_blocks = list((request.get("messages") or [{}])[0].get("content") or [])
+        doc_blocks = [b for b in orig_blocks if isinstance(b, dict) and b.get("type") == "document"]
+        if doc_blocks:
+            request["messages"] = [
+                {
+                    "role": "user",
+                    "content": [prompt_block, *doc_blocks],
+                }
+            ]
     client = anthropic.Anthropic(api_key=os.environ["ANTHROPIC_API_KEY"])
     with client.messages.stream(**request) as stream:
         message = stream.get_final_message()

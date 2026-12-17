@@ -1,0 +1,369 @@
+# QMARS V9 Empirical Profile — Claude Sonnet 5.5 + Claude Haiku 5.5 (SMR_SOCIOLOGY / causal_did)
+anthropic:
+  prompt_caching: true
+arxiv:
+  abstract_chars: 1200
+  backoff_base_s: 2.0
+  cache_dir: .cache/arxiv
+  cache_ttl_s: 604800
+  enabled: true
+  fail_on_error: false
+  max_attempts: 3
+  max_results_per_query: 10
+  min_interval_s: 3.0
+  timeout_s: 20
+class_imbalance:
+  ablation_enabled: true
+  fbeta_beta: 2
+  minority_threshold: 0.2
+  smote_k_neighbors: 5
+  smote_random_state: 42
+findings_memory:
+  enabled: true
+  n_candidate_specs: 3
+  path: findings_memory/memory.yaml
+ideation:
+  priorart:
+    anchor_corpus: ${LSAR_HOME}/outputs
+    purpose_coverage_min: 0.6
+  routing:
+    computational_venue: EDM
+    policy_venue: AERA_OPEN
+    psychometrics_venue: JEDM
+  tournament:
+    bt_prior_sd: 1.0
+    judge_samples: 3
+    judge_temperature: null
+    max_survivors_to_tournament: 12
+    swiss_rounds: 5
+    weight_feasibility_penalty: 0.2
+    weight_venue_fit: 0.3
+  venue_fit:
+    rules_path: data_registry/venue_fit_rules_v2.yaml
+literature:
+  citation_fidelity:
+    model: claude-haiku-5-5
+    provider: anthropic
+  relevance_judge:
+    model: claude-haiku-5-5
+    provider: anthropic
+llm_provider: anthropic
+models:
+  analyst: claude-sonnet-5-5
+  critic: claude-sonnet-5-5
+  data_engineer: claude-haiku-5-5
+  outline_agent: claude-haiku-5-5
+  problem_formulator: claude-haiku-5-5
+  verifier: claude-sonnet-5-5
+  writer: claude-haiku-5-5
+paths:
+  agent_prompts: agent_prompts/
+  data_registry: data_registry/
+  output_base: output/
+  paper_template: templates/paper_template_v2.tex
+  paper_template_journal: templates/paper_template_journal.tex
+  raw_data: data/raw/
+per_stage_max_tokens:
+  analyst: 24576
+  critic: 16384
+  data_engineer: 16384
+  micro_falsifier: 12288
+  outline_agent: 12288
+  problem_formulator: 16384
+  writer: 24576
+  writer_prose: 16384
+  writer_technical: 16384
+per_stage_providers:
+  analyst:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  critic:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  critic_methodologist:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  critic_substantive:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  data_engineer:
+    effort: low
+    model: claude-haiku-5-5
+    provider: anthropic
+  display_vision:
+    effort: low
+    model: claude-haiku-5-5
+    provider: anthropic
+    thinking: disabled
+  investigator:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  micro_falsifier:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  outline_agent:
+    effort: low
+    model: claude-haiku-5-5
+    provider: anthropic
+  outline_judge:
+    effort: low
+    model: claude-haiku-5-5
+    provider: anthropic
+  problem_formulator:
+    effort: low
+    model: claude-haiku-5-5
+    provider: anthropic
+  red_teamer:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  verifier:
+    effort: medium
+    model: claude-sonnet-5-5
+    provider: anthropic
+  writer:
+    effort: low
+    model: claude-haiku-5-5
+    provider: anthropic
+    thinking: disabled
+  writer_prose:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+  writer_technical:
+    effort: low
+    model: claude-sonnet-5-5
+    provider: anthropic
+pipeline:
+  analysis_exec_timeout_s: null
+  cost_budget_usd: 3.0
+  max_llm_calls: 400
+  max_revision_cycles: 1
+  mlp_enabled: false
+  random_state: 42
+  task_type: causal_did
+pricing:
+  batch:
+    anthropic:
+      discount_multiplier: 0.5
+  currency: USD
+  peak:
+    holidays: []
+    per_million_tokens:
+      deepseek-flash:
+        cached_input: 0.006
+        input: 0.3
+        output: 1.2
+      deepseek-v4-flash:
+        cached_input: 0.006
+        input: 0.3
+        output: 1.2
+      deepseek-v4-pro:
+        cached_input: 0.044
+        input: 1.32
+        output: 3.96
+    timezone: UTC
+    weekdays:
+    - 0
+    - 1
+    - 2
+    - 3
+    - 4
+    windows:
+    - 01:00-04:00
+    - 06:00-10:00
+  per_million_tokens:
+    claude-haiku-5-5:
+      cache_write: 0.125
+      cached_input: 0.01
+      input: 0.1
+      long_context:
+        cache_write: 0.625
+        cached_input: 0.05
+        input: 0.5
+        output: 2.5
+      long_context_threshold: 100000
+      output: 0.5
+    claude-opus-5-5:
+      cache_write: 5.0
+      cached_input: 0.2
+      input: 4.0
+      output: 20.0
+    claude-sonnet-5-5:
+      cache_write: 2.5
+      cached_input: 0.1
+      input: 2.0
+      output: 10.0
+    deepseek-flash:
+      cached_input: 0.003
+      input: 0.15
+      output: 0.6
+    deepseek-v4-flash:
+      cached_input: 0.003
+      input: 0.15
+      output: 0.6
+    deepseek-v4-pro:
+      cached_input: 0.022
+      input: 0.66
+      output: 1.98
+    gemini-2.5-flash:
+      cached_input: 0.03
+      input: 0.3
+      output: 2.5
+    gemini-2.5-pro:
+      cached_input: 0.125
+      input: 1.25
+      long_context:
+        cached_input: 0.25
+        input: 2.5
+        output: 15.0
+      long_context_threshold: 200000
+      output: 10.0
+  source: 'Anthropic Claude 5.5 Platform pricing verified 2026-12-11 (Sonnet 5.5:
+    $2.00/$2.50/$0.10/$10.00; Haiku 5.5 <=100k: $0.10/$0.125/$0.01/$0.50, >100k: $0.50/$0.625/$0.05/$2.50;
+    Opus 5.5: $4.00/$5.00/$0.20/$20.00); DeepSeek https://api-docs.deepseek.com/quick_start/pricing/
+    (2026-11-06); Gemini 2.5 API pricing (2026-12-11)'
+review_gate:
+  calibration_path: ${LSAR_HOME}/calibration/anchors_edm.yaml
+  dimension_floor: 3
+  enabled: false
+  lsar_config_path: ${LSAR_HOME}/config.yaml
+  lsar_project_path: ${LSAR_HOME}
+  max_cycles: 2
+  median_samples: 3
+  median_trigger_band: 1.5
+  pass_threshold: 5.5
+  revision_max_tokens: 16000
+  revision_model: claude-sonnet-5-5
+  venue: SMR_SOCIOLOGY
+sandbox:
+  allow_host_fallback: true
+  auto_build: true
+  cpu_count: 2
+  enabled: true
+  image: edm-ars-sandbox:r4
+  memory_limit: 6g
+  network_disabled: true
+semantic_scholar:
+  backoff_base_s: 1.0
+  backoff_factor: 2.0
+  backoff_jitter: true
+  base_url: https://api.semanticscholar.org/graph/v1
+  max_results: 100
+  max_retries: 3
+  request_delay_s: 0.5
+  seminal_query:
+    enabled: true
+    limit: 20
+    min_citations: 50
+    min_primary_pool: 3
+    reserved_pool_slots: 20
+  year_filter: null
+  year_floor: 1900
+skills:
+  max_chars_per_stage:
+    Critic: 50000
+    ProblemFormulator: 45000
+    Writer: 45000
+    critic: 50000
+    critic_methodologist: 50000
+    critic_substantive: 50000
+    default: 70000
+    problem_formulator: 45000
+    writer: 45000
+    writer_prose: 45000
+    writer_technical: 45000
+v7:
+  adaptive_investigator:
+    adaptive_probes: true
+    diagnostics_self_heal: true
+    enabled: true
+    max_heal_turns: 2
+    max_probes: 2
+  claim_ledger:
+    enabled: true
+    lean_skills: true
+    lean_writer_context: true
+  dataset_memory:
+    cache_dir: findings_memory/dataset_cache
+    enabled: true
+  display_first:
+    compile_preview: true
+    enabled: true
+    max_repair_loops: 2
+    vision_audit: true
+  enabled: true
+  micro_falsifier:
+    cross_section_sync: true
+    enabled: true
+    max_findings_per_section: 8
+    max_repair_turns: 2
+  outline_tournament:
+    bt_prior_sd: 1.0
+    double_orientation: false
+    enabled: true
+    n_candidates: 3
+  parallel_critic:
+    enabled: true
+  pdf_falsifier_repair:
+    enabled: true
+    max_findings_per_pass: 8
+    max_passes: 1
+    model: claude-sonnet-5-5
+    provider: anthropic
+  red_teamer:
+    enabled: true
+    max_critiques: 6
+    min_patch_severity: major
+  scientific_kg:
+    enabled: true
+    require_posthoc_clean: false
+  section_split_writer: true
+verification:
+  assembler:
+    enabled: true
+  blocking: false
+  blocking_codes:
+  - INV_LATEX_NO_PDF
+  consistency_review:
+    enabled: false
+    max_rewrites: 2
+    max_tokens: 32768
+    severity_floor: major
+  enabled: true
+  finalize:
+    compile: true
+    enabled: true
+    fixture_calibration: tests/fixtures/p1j_dropout_r1/check_calibration.json
+    fixture_recall: runs/phase1d_fixture_recall.json
+    max_prose_edits: 40
+    min_verified_share: 0.9
+    page_checks:
+    - table_checks
+    - figure_checks
+    - prose_checks
+    - figures
+    - observed_facts
+    - fact_roles
+    prose_decimal_rule: true
+    released_fact_check: true
+    rewrite_attempts: 2
+    rewrite_sentences: true
+  judge_enabled: false
+  style_pass:
+    calibration_path: runs/phase1g_detector_calibration.json
+    detector_freeze_path: runs/phase1g_detector_freeze.json
+    enabled: true
+    max_paragraphs: 40
+    max_tokens: 1200
+    min_words: 25
+    skip_for_frontier_prose: true
+writer:
+  outline_first: true
+  venue: SMR_SOCIOLOGY

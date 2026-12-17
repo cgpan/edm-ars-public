@@ -23,8 +23,8 @@ qmars:
   max_pdf_falsifier_passes: 3
 
   budget_caps_usd:
-    total_run_cap: 5.50
-    anthropic_run_cap: 5.50
+    total_run_cap: 7.00
+    anthropic_run_cap: 7.00
     deepseek_run_cap: 0.00
     sonnet_cert_extra_cap: 2.00
 

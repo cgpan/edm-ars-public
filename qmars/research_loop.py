@@ -34,15 +34,42 @@ def extract_empirical_moments_and_threats(empirical_run_dir: str | Path) -> dict
     dr = json.loads((rdir / "data_report.json").read_text(encoding="utf-8")) if (rdir / "data_report.json").is_file() else {}
     res = json.loads((rdir / "results.json").read_text(encoding="utf-8")) if (rdir / "results.json").is_file() else {}
 
-    dataset_name = str(dr.get("dataset_name") or spec.get("dataset_name") or spec.get("dataset") or "empirical_dataset")
+    dataset_name = str(
+        dr.get("dataset_name")
+        or dr.get("dataset")
+        or spec.get("dataset_name")
+        or spec.get("dataset")
+        or "empirical_dataset"
+    )
     analytic_n = int(dr.get("analytic_n") or dr.get("n_obs") or 1000)
-    n_clusters = int(dr.get("n_clusters") or dr.get("n_schools") or max(analytic_n // 25, 20))
-    icc = float(dr.get("icc") or res.get("icc") or 0.12)
+    icc_raw = dr.get("icc") if dr.get("icc") is not None else res.get("icc")
+    icc_dict = icc_raw if isinstance(icc_raw, Mapping) else {}
+    n_clusters = int(
+        dr.get("n_clusters")
+        or dr.get("n_schools")
+        or icc_dict.get("n_clusters")
+        or max(analytic_n // 25, 20)
+    )
+    if isinstance(icc_raw, (int, float)):
+        icc = float(icc_raw)
+    elif isinstance(icc_dict.get("icc"), (int, float)):
+        icc = float(icc_dict["icc"])
+    else:
+        icc = 0.12
     cluster_size_cv = float(dr.get("cluster_size_cv") or 0.45)
-    missing_rate = float(dr.get("missing_rate") or dr.get("overall_missing_share") or 0.10)
-    treat_prev = float(dr.get("treatment_prevalence") or dr.get("treated_share") or 0.35)
+    orig_n = int(dr.get("original_n") or analytic_n)
+    derived_miss = (orig_n - analytic_n) / orig_n if orig_n > analytic_n > 0 else 0.10
+    missing_rate = float(dr.get("missing_rate") or dr.get("overall_missing_share") or derived_miss)
+    n_tr = dr.get("n_treated")
+    derived_prev = float(n_tr) / float(analytic_n) if isinstance(n_tr, (int, float)) and analytic_n > 0 else 0.35
+    treat_prev = float(dr.get("treatment_prevalence") or dr.get("treated_share") or derived_prev)
 
     threats: list[str] = []
+    if icc_dict.get("validated") is False:
+        threats.append(
+            f"Reconstructed pseudo-school clustering (G={n_clusters}, ICC={icc:.3f}, validated=False) "
+            "risking cluster-robust variance and individual-vs-cluster estimand misspecification"
+        )
     # 1. Check estimator disagreement in causal estimates
     estimates = res.get("estimates") if isinstance(res.get("estimates"), Mapping) else {}
     att_vals = [

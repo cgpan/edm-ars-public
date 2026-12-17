@@ -1380,7 +1380,8 @@ def _resolve_venue_section_headings(
         elif any(k in low for k in ("ademp", "simulation design", "simulation study design", "simulation protocol")):
             if not use_ademp:
                 cleaned = re.sub(r"\bPreregistered\s+", "", n, flags=re.IGNORECASE)
-                cleaned = re.sub(r"\bADEMP\s+", "", cleaned, flags=re.IGNORECASE).strip()
+                cleaned = re.sub(r"\s*\(ADEMP\)", "", cleaned, flags=re.IGNORECASE)
+                cleaned = re.sub(r"\bADEMP\b\s*", "", cleaned, flags=re.IGNORECASE).strip()
                 out["methods"] = cleaned or "Simulation Study Design"
             else:
                 out["methods"] = n
@@ -1480,8 +1481,37 @@ def _sync_sections_deterministically(
     return {"n_repairs": len(repairs), "repairs": repairs}
 
 
+def _normalize_methodology_callout_tokens(tex_str: str) -> str:
+    """Resolve empirical-style `[[TABLE:<id>]]` / `[[FIGURE:<id>]]` tokens in `paper.tex`."""
+    # 1. Strip standalone placement-marker lines (tables/figures are already included by assembler)
+    out = re.sub(
+        r"^[ \t]*\[\[(?:TABLE|FIGURE):[^\]]+\]\][ \t]*\n?",
+        "",
+        tex_str,
+        flags=re.MULTILINE,
+    )
+    # 2. Convert inline `[[TABLE:<id>]]` / `[[FIGURE:<id>]]` references into LaTeX `\ref{}`
+
+    def _repl_inline(m: re.Match[str]) -> str:
+        kind = m.group(1).upper()
+        raw_id = m.group(2).strip().replace(r"\_", "_")
+        if kind == "TABLE":
+            clean_id = raw_id[4:] if raw_id.startswith("tab:") else raw_id
+            return f"Table~\\ref{{tab:{clean_id}}}"
+        clean_id = raw_id[4:] if raw_id.startswith("fig:") else raw_id
+        return f"Figure~\\ref{{fig:{clean_id}}}"
+
+    return re.sub(r"\[\[(TABLE|FIGURE):([^\]]+)\]\]", _repl_inline, out)
+
+
 def compile_candidate_latex_pdf(candidate_dir: Path) -> dict[str, Any]:
     """Compile `paper.tex` -> `paper.pdf` via `pdflatex + bibtex` and check log cleanliness."""
+    tex_path = candidate_dir / "paper.tex"
+    if tex_path.is_file():
+        orig_tex = tex_path.read_text(encoding="utf-8")
+        norm_tex = _normalize_methodology_callout_tokens(orig_tex)
+        if norm_tex != orig_tex:
+            tex_path.write_text(norm_tex, encoding="utf-8")
     pdf_path = candidate_dir / "paper.pdf"
     log_path = candidate_dir / "paper.log"
     pdflatex = shutil.which("pdflatex") or "/Library/TeX/texbin/pdflatex"
@@ -1771,9 +1801,10 @@ def draft_and_compile_candidate_manuscript(
     sections_spec.append(
         (
             "discussion",
-            f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (700-900 words): provide a "
-            "neutral practitioner decision matrix (showing where each method shines and fails), connect to "
-            "verified neighbours, and state limitations transparently.",
+            f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (700-900 words): provide "
+            "neutral practitioner decision rules in structured prose (showing where each method shines and fails "
+            "strictly consistent with the paired 2xMCSE ledger; do NOT emit an inline \\begin{tabular} table inside Discussion), "
+            "connect to verified neighbours, and state limitations transparently.",
         )
     )
 
@@ -2350,8 +2381,21 @@ def audit_candidate_pdf(
             "stderr": ds_proc.stderr[-600:],
         }
 
-    ds_report = _run_ds_falsifier()
-    # Up to 2 bounded post-hoc surgical repair passes targeting exact quotes flagged by DeepSeek falsifier
+    existing_ds_p = (
+        cdir / "v7_posthoc_falsifier_sonnet_text.json"
+        if router.resolve_route("pdf_falsifier_loop").provider == "anthropic"
+        else cdir / "v7_posthoc_falsifier_deepseek.json"
+    )
+    pdf_p_ds = cdir / "paper.pdf"
+    if (
+        existing_ds_p.is_file()
+        and pdf_p_ds.is_file()
+        and existing_ds_p.stat().st_mtime >= pdf_p_ds.stat().st_mtime
+    ):
+        ds_report = json.loads(existing_ds_p.read_text(encoding="utf-8"))
+    else:
+        ds_report = _run_ds_falsifier()
+    # Up to 2 bounded post-hoc surgical repair passes targeting exact quotes flagged by primary falsifier
     for _post_d3_iter in range(2):
         if (
             not ds_report.get("clean")
@@ -2428,7 +2472,7 @@ def audit_candidate_pdf(
             sonnet_report = json.loads(existing_an_p.read_text(encoding="utf-8"))
         else:
             sonnet_report = _run_an_falsifier()
-        # Bounded up-to-2-pass DeepSeek surgical repair + full dual-family re-verification if Sonnet flagged 1..6 prose errors
+        # Bounded up-to-2-pass surgical repair + re-verification if Sonnet flagged 1..6 prose errors
         for _post_an_iter in range(2):
             if (
                 not sonnet_report.get("clean")
@@ -2445,22 +2489,23 @@ def audit_candidate_pdf(
                     precomputed_findings=list(sonnet_report.get("findings") or []),
                 )
                 if int((d3_post.get("d3_report") or {}).get("total_repairs_applied") or 0) > 0:
-                    ds_report = _run_ds_falsifier()
-                    for _ds_recheck in range(1):
-                        if (
-                            not ds_report.get("clean")
-                            and isinstance(ds_report.get("n_errors"), int)
-                            and int(ds_report["n_errors"]) > 0
-                        ):
-                            run_methodology_step_d3_and_release(
-                                candidate_dir=cdir,
-                                router=router,
-                                compile_fn=lambda: compile_candidate_latex_pdf(cdir),
-                                max_passes=1,
-                                run_citation_check=False,
-                                precomputed_findings=list(ds_report.get("findings") or []),
-                            )
-                            ds_report = _run_ds_falsifier()
+                    if router.resolve_route("pdf_falsifier_loop").provider != "anthropic":
+                        ds_report = _run_ds_falsifier()
+                        for _ds_recheck in range(1):
+                            if (
+                                not ds_report.get("clean")
+                                and isinstance(ds_report.get("n_errors"), int)
+                                and int(ds_report["n_errors"]) > 0
+                            ):
+                                run_methodology_step_d3_and_release(
+                                    candidate_dir=cdir,
+                                    router=router,
+                                    compile_fn=lambda: compile_candidate_latex_pdf(cdir),
+                                    max_passes=1,
+                                    run_citation_check=False,
+                                    precomputed_findings=list(ds_report.get("findings") or []),
+                                )
+                                ds_report = _run_ds_falsifier()
                     sonnet_report = _run_an_falsifier()
                 else:
                     break

@@ -466,12 +466,13 @@ def build_adaptive_methodology_displays(
             if not isinstance(arm_map, Mapping):
                 continue
             scen_lbl = _clean_label(str(dgp_labels.get(scen_id) or scen_id))
-            for a_idx, arm_id in enumerate(arm_map):
+            for a_idx, (arm_id, arm_vals) in enumerate(arm_map.items()):
                 s_col = scen_lbl if a_idx == 0 else ""
                 a_col = _clean_label(str(arm_id))
                 p = f"results.simulation_cells.{scen_id}.{arm_id}"
+                se_field = "empirical_se" if (isinstance(arm_vals, Mapping) and "empirical_se" in arm_vals) else "emp_se"
                 lines.append(
-                    f"{s_col} & {a_col} & \\val{{{p}.bias}} & \\val{{{p}.emp_se}} & "
+                    f"{s_col} & {a_col} & \\val{{{p}.bias}} & \\val{{{p}.{se_field}}} & "
                     f"\\val{{{p}.rmse}} & \\val{{{p}.coverage}} \\\\"
                 )
             if s_idx < len(scen_items) - 1:

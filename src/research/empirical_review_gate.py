@@ -171,9 +171,34 @@ def score_empirical_study(
     caps, flags = compute_empirical_deterministic_caps(rdir)
 
     spec_txt = (rdir / "research_spec.json").read_text(encoding="utf-8") if (rdir / "research_spec.json").is_file() else "{}"
-    dr_txt = (rdir / "data_report.json").read_text(encoding="utf-8")[:6000] if (rdir / "data_report.json").is_file() else "{}"
-    res_txt = (rdir / "results.json").read_text(encoding="utf-8")[:10000] if (rdir / "results.json").is_file() else "{}"
-    paper_txt = (rdir / "paper.tex").read_text(encoding="utf-8")[:24000] if (rdir / "paper.tex").is_file() else ""
+    dr_txt = (rdir / "data_report.json").read_text(encoding="utf-8")[:10000] if (rdir / "data_report.json").is_file() else "{}"
+    res_txt = (rdir / "results.json").read_text(encoding="utf-8")[:14000] if (rdir / "results.json").is_file() else "{}"
+    if (rdir / "paper.pdf").is_file():
+        paper_txt = "\n\n".join(extract_pdf_pages_text(str(rdir / "paper.pdf")))[:85000]
+    elif (rdir / "paper.tex").is_file():
+        paper_txt = (rdir / "paper.tex").read_text(encoding="utf-8")[:85000]
+    else:
+        paper_txt = ""
+
+    lineage_summary: dict[str, Any] = {
+        "has_frozen_empirical_design": (rdir / "frozen_empirical_design.json").is_file(),
+        "has_provenance_manifest": (rdir / "provenance_manifest.json").is_file(),
+        "has_ro_crate": (rdir / "ro-crate-metadata.json").is_file(),
+        "has_macro_lineage": (rdir / "macro_lineage.json").is_file(),
+        "has_display_schemas": (rdir / "display_schemas.json").is_file(),
+    }
+    if (rdir / "provenance_manifest.json").is_file():
+        vrep_gate = verify_pipeline_bundle(rdir)
+        lineage_summary["provenance_verified"] = bool(vrep_gate.get("verified"))
+        lineage_summary["n_hashed_artifacts"] = vrep_gate.get("n_artifacts")
+        lineage_summary["n_chained_val_macros"] = vrep_gate.get("n_macros")
+    if (rdir / "display_schemas.json").is_file():
+        ds_gate = json.loads((rdir / "display_schemas.json").read_text(encoding="utf-8"))
+        lineage_summary["display_summary"] = ds_gate.get("summary")
+    if (rdir / "v7_posthoc_falsifier_anthropic.json").is_file():
+        an_gate = json.loads((rdir / "v7_posthoc_falsifier_anthropic.json").read_text(encoding="utf-8"))
+        lineage_summary["native_pdf_falsifier_clean"] = an_gate.get("clean")
+        lineage_summary["native_pdf_falsifier_n_errors"] = an_gate.get("n_errors")
 
     stage_name = "methods_reviewer"
     route = router.resolve_route(stage_name)
@@ -181,15 +206,17 @@ def score_empirical_study(
         "You are a calibrated quantitative empirical journal reviewer scoring a manuscript across 7 dimensions "
         "(1.0 to 10.0 scale). Do NOT penalize standard non-preregistered social-science framing; evaluate "
         "identification clarity, honest primary-vs-exploratory separation, measurement/missingness rigor, "
-        "diagnostic honesty, domain contribution, display quality, and lineage. Return ONLY JSON: "
+        "diagnostic honesty, domain contribution, display quality, and lineage (accounting for both the full "
+        "rendered manuscript and the verified lineage/display bundle metadata). Return ONLY JSON: "
         "{\"scores\": {<dim>: <float>, ...}, \"strengths\": [...], \"weaknesses\": [...]}."
     )
     usr_p = (
         f"CALIBRATION ANCHORS:\n{json.dumps(manifest, indent=2)}\n\n"
+        f"VERIFIED LINEAGE & DISPLAY BUNDLE SUMMARY:\n{json.dumps(lineage_summary, indent=2)}\n\n"
         f"RESEARCH SPEC:\n{spec_txt}\n\n"
         f"DATA REPORT EXCERPT:\n{dr_txt}\n\n"
         f"RESULTS EXCERPT:\n{res_txt}\n\n"
-        f"MANUSCRIPT EXCERPT:\n{paper_txt}\n"
+        f"FULL RENDERED MANUSCRIPT:\n{paper_txt}\n"
     )
 
     reviews: list[dict[str, Any]] = []

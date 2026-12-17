@@ -7430,9 +7430,21 @@ def weighted_prediction_metrics(
     return out
 
 
-# V9 M3: Certified empirical causal designs (Staggered DiD, RD, IV/2SLS)
-from src.empirical_causal_designs import (  # noqa: E402, F401
-    iv_2sls_battery,
-    rd_local_linear_battery,
-    staggered_did_att_gt,
-)
+# V9 M3: Certified empirical causal designs (Staggered DiD, RD, IV/2SLS).
+# Guarded with flat-import fallback because analysis_helpers.py is copied flat
+# into /workspace/ inside the Docker sandbox without the src/ package prefix.
+try:
+    from src.empirical_causal_designs import (  # noqa: E402, F401
+        iv_2sls_battery,
+        rd_local_linear_battery,
+        staggered_did_att_gt,
+    )
+except ImportError:
+    try:
+        from empirical_causal_designs import (  # type: ignore[no-redef]  # noqa: E402, F401
+            iv_2sls_battery,
+            rd_local_linear_battery,
+            staggered_did_att_gt,
+        )
+    except ImportError:
+        pass

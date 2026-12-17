@@ -1,8 +1,9 @@
-"""QMARS — Quantitative Methods Automated Research System (Version 8).
+"""QMARS — Quantitative Methods Automated Research System (Version 9).
 
 Primary Python package and CLI namespace (`python -m qmars`), supporting:
-- Prompt-driven quantitative methodology research (`discover`, `confirm`, `run`, `status`)
-- Full V7 empirical 12-state research pipeline (`empirical`)
+- Unified empirical & methodological research discovery, confirmation, execution & verification
+  (`discover`, `confirm`, `run`, `status`, `verify-pipeline`, `spawn-methods`)
+- Full empirical 12-state research pipeline (`empirical`)
 - Automated unseen-dataset onboarding (`onboard`)
 - Transparent `QMARS_*` -> `EDM_ARS_*` / `LSAR_HOME` environment variable fallback.
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 
 from qmars.env import ENV_FALLBACK_MAP, get_env, sync_legacy_env
 
-__version__ = "8.0.0"
+__version__ = "9.0.0"
 SYSTEM_NAME = "QMARS"
 SYSTEM_FULL_NAME = "Quantitative Methods Automated Research System"
 
