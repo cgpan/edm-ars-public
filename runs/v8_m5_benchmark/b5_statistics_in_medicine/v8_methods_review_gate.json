@@ -1,0 +1,98 @@
+{
+  "schema_version": "v8-methods-review-gate/1",
+  "timestamp": "2026-12-17T02:25:57+00:00",
+  "passed": true,
+  "overall_median": 6.314,
+  "pass_threshold": 6.2,
+  "dimension_floor": 4.5,
+  "dimension_medians": {
+    "estimand_and_identification": 6.3,
+    "ademp_design_and_mcse_sizing": 6.4,
+    "boulesteix_neutrality_and_parity": 6.2,
+    "mathematical_and_algorithmic_fidelity": 5.3,
+    "empirical_illustration_honesty": 6.2,
+    "practitioner_decision_guidance": 6.4,
+    "reproducibility_and_provenance": 7.2
+  },
+  "failed_dimensions": [],
+  "deterministic_caps": {
+    "estimand_and_identification": 10.0,
+    "ademp_design_and_mcse_sizing": 10.0,
+    "boulesteix_neutrality_and_parity": 10.0,
+    "mathematical_and_algorithmic_fidelity": 10.0,
+    "empirical_illustration_honesty": 10.0,
+    "practitioner_decision_guidance": 10.0,
+    "reproducibility_and_provenance": 10.0
+  },
+  "deterministic_flags": [],
+  "n_reviews": 5,
+  "reviewer_stage": "final_sonnet_cert",
+  "reviewer_model": "claude-sonnet-5-5",
+  "individual_reviews": [
+    {
+      "scores": {
+        "estimand_and_identification": 6.3,
+        "ademp_design_and_mcse_sizing": 6.6,
+        "boulesteix_neutrality_and_parity": 6.3,
+        "mathematical_and_algorithmic_fidelity": 5.0,
+        "empirical_illustration_honesty": 6.4,
+        "practitioner_decision_guidance": 6.4,
+        "reproducibility_and_provenance": 7.2
+      },
+      "overall": 6.314,
+      "summary": "The SHA-256 protocol is intact (no audit flags), and the manuscript gives Morris MCSEs, explicit non-win boundaries and a properly hedged non-causal ESS illustration. However, it has internal inconsistencies: Arm E is said to use a different point estimator, yet Table 1 shows identical bias and RMSE for all arms in gamma=0 cells; ties are declared inconsistently, e.g. a 0.013 difference described "
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.4,
+        "ademp_design_and_mcse_sizing": 6.6,
+        "boulesteix_neutrality_and_parity": 6.0,
+        "mathematical_and_algorithmic_fidelity": 5.3,
+        "empirical_illustration_honesty": 6.6,
+        "practitioner_decision_guidance": 6.3,
+        "reproducibility_and_provenance": 7.4
+      },
+      "overall": 6.371,
+      "summary": "The SHA-256 freeze is intact and the 2xMCSE tie discipline, non-win boundaries, and non-causal ESS framing are mostly sound. Several problems keep it below the publishable band: the Arm A vs B few-PSU 'tie' is an internal inconsistency (0.013 vs a 0.014 threshold), Arm E coverage is described inconsistently with Table 1, and the Arm E RMSE 'win' is correctly attributed to a different estimand but "
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.3,
+        "ademp_design_and_mcse_sizing": 6.0,
+        "boulesteix_neutrality_and_parity": 6.2,
+        "mathematical_and_algorithmic_fidelity": 5.3,
+        "empirical_illustration_honesty": 6.0,
+        "practitioner_decision_guidance": 6.3,
+        "reproducibility_and_provenance": 7.0
+      },
+      "overall": 6.157,
+      "summary": "The SHA-256 freeze is intact, with no audit flags. The protocol is neutral, discloses non-win boundaries, and the ESS illustration is hedged as non-causal. However, the manuscript has several internal inconsistencies. The Arm A vs B tie in the few-PSU cell is called 'below threshold' although 0.013 is not clearly less than 0.014 once rounding is considered, and the model SEs for Arm A are lower th"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.4,
+        "ademp_design_and_mcse_sizing": 6.3,
+        "boulesteix_neutrality_and_parity": 6.3,
+        "mathematical_and_algorithmic_fidelity": 5.3,
+        "empirical_illustration_honesty": 6.2,
+        "practitioner_decision_guidance": 6.4,
+        "reproducibility_and_provenance": 7.4
+      },
+      "overall": 6.329,
+      "summary": "The SHA-256 freeze is intact, the ADEMP structure and 2xMCSE tie discipline are largely followed, and the non-win boundaries and ESS non-causal caveats are honest. However, the work has real fidelity gaps: all weighted arms have identical bias and RMSE; Arm E equals the weighted arms in gamma=0 cells; Arm E shows a different RMSE only under informative sampling, yet is described as targeting a dif"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.3,
+        "ademp_design_and_mcse_sizing": 6.4,
+        "boulesteix_neutrality_and_parity": 6.2,
+        "mathematical_and_algorithmic_fidelity": 5.0,
+        "empirical_illustration_honesty": 6.2,
+        "practitioner_decision_guidance": 6.4,
+        "reproducibility_and_provenance": 7.0
+      },
+      "overall": 6.214,
+      "summary": "The SHA-256 freeze is intact, ties are reported against 2xMCSE, non-win boundaries are disclosed, and the ESS illustration is correctly framed as non-causal. However, there are fidelity and consistency problems: the sandwich arm's mean model SE (0.030) is well below the empirical SE in places, DAGJK model SEs run noticeably above empirical SE, and the Arm A and Arm D weighted point estimates are i"
+    }
+  ]
+}

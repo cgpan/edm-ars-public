@@ -1,0 +1,64 @@
+{
+  "schema_version": "v7-phase2-bridge/1",
+  "ran": true,
+  "pre_freeze_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "critiques": [
+    {
+      "severity": "critical",
+      "code": "ESTIMAND_MISMATCH_ARM_C",
+      "issue": "Pooled uncentered AR regression does not target phi_w under the stated DGP, since trait variance leaks into the slope. Scoring Arm C against the same phi_w=0.40 truth and claiming a shared estimand makes its bias partly definitional.",
+      "concrete_fix": "Derive and report the probability limit of each arm's slope under the DGP. Score each arm against its own pseudo-true value and against phi_w separately, and drop the claim that all arms share one estimand."
+    },
+    {
+      "severity": "critical",
+      "code": "UNDERSPECIFIED_FACTORIAL",
+      "issue": "The memo specifies a full factorial (T, missingness rate, mechanism, centering, heterogeneity), but the protocol lists only five stress cells. Stress cell 2 also changes T and mechanism simultaneously, so effects cannot be separated.",
+      "concrete_fix": "Pre-specify the full crossed grid or a named fractional design. Vary one factor at a time from the baseline, and give the exact cell count and total replication budget."
+    },
+    {
+      "severity": "major",
+      "code": "NICKELL_FORMULA_MISSTATED",
+      "issue": "The bias term is described as analytic -1/(T-1) subtracted, which misstates the Nickell bias (it depends on phi and T). The BCMM variance estimator and the tau_0^2 'residual between-person variance' are also undefined.",
+      "concrete_fix": "Give the exact Breitung-type bias-corrected estimator and its variance formula with an explicit citation. Define tau_0^2 for Arm B algebraically, with the estimating equation."
+    },
+    {
+      "severity": "major",
+      "code": "LAG_AND_MISSING_HANDLING",
+      "issue": "Lags are built from the last observed beep, which creates variable time gaps and changes the lag-1 interpretation. Structured nonresponse depends on the unobserved mu_i, which no arm can use, so the unobservable confounding is not handled by any estimator.",
+      "concrete_fix": "Specify whether lags are used only for consecutive beeps or gap-adjusted. Add a complete-case or gap-aware arm for missingness, and state which arms can and cannot condition on mu_i."
+    },
+    {
+      "severity": "major",
+      "code": "FEASIBILITY_CPU_CONFLICT",
+      "issue": "Random-slope MixedLM fits for N=300 over 1,900 reps times 5 cells times 3 arms plus oracle cannot plausibly run within the stated 3-minute CPU target. The memo estimates 12 minutes, and the convergence kill criterion lacks a fixed threshold.",
+      "concrete_fix": "Benchmark a pilot run and state realistic runtime. Pre-specify the convergence-failure handling rule and the exact kill threshold, such as a percentage of non-converged fits per cell."
+    },
+    {
+      "severity": "minor",
+      "code": "EMPIRICAL_UNDERSPECIFIED",
+      "issue": "The Leiden_COVID19_EMA plan lacks N, T distribution, and missingness rates, and the 'structured-nonresponse weighting' sensitivity analysis has no weights specified. Divergence hypotheses are not stated in advance.",
+      "concrete_fix": "Report descriptive data counts before analysis. Specify the weighting model and a directional prediction for |phi_A-phi_C| and |phi_B-phi_C| by T stratum, labeled as exploratory."
+    }
+  ],
+  "verdict": "PATCH_REQUIRED",
+  "patched_pre_freeze": true,
+  "post_patch_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "final_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "frozen_protocol_sha256": "05e3be5d9f3218d01f0bb51daeed5e08d337ab1e680a716a81413006168713b6",
+  "timestamp": "2026-12-16T23:36:47+00:00"
+}

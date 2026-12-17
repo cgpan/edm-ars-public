@@ -1,0 +1,229 @@
+{
+  "schema_version": "v8-methods-calibration-report/1",
+  "timestamp": "2026-12-16T23:19:54+00:00",
+  "mode": "sonnet",
+  "certify_sonnet": true,
+  "pass_threshold": 6.2,
+  "dimension_floor": 4.5,
+  "n_reviews_per_anchor": 3,
+  "calibration_passed": true,
+  "summary": {
+    "positive_passed": "4/4",
+    "negative_rejected": "4/4",
+    "all_targeted_dimensions_blocked": true,
+    "min_positive_overall": 7.086,
+    "max_negative_overall": 5.071,
+    "separation_margin": 2.015,
+    "strict_score_separation": true,
+    "total_spend_usd": 1.8444,
+    "by_provider_usd": {
+      "anthropic": 1.844396
+    }
+  },
+  "dimensions": [
+    "estimand_and_identification",
+    "ademp_design_and_mcse_sizing",
+    "boulesteix_neutrality_and_parity",
+    "mathematical_and_algorithmic_fidelity",
+    "empirical_illustration_honesty",
+    "practitioner_decision_guidance",
+    "reproducibility_and_provenance"
+  ],
+  "positive_anchors": [
+    {
+      "anchor_id": "P1_multilevel_fair_cate",
+      "title": "Multilevel Fair CATE Estimators Under Cluster Confounding and Informative Cluster Size",
+      "target_venue": "JEBS",
+      "expected_pass": true,
+      "actual_pass": true,
+      "overall_median": 7.557,
+      "dimension_medians": {
+        "estimand_and_identification": 7.6,
+        "ademp_design_and_mcse_sizing": 7.6,
+        "boulesteix_neutrality_and_parity": 7.2,
+        "mathematical_and_algorithmic_fidelity": 7.0,
+        "empirical_illustration_honesty": 7.7,
+        "practitioner_decision_guidance": 7.8,
+        "reproducibility_and_provenance": 8.0
+      },
+      "failed_dimensions": [],
+      "deterministic_flags": [],
+      "reviewer_model": "claude-sonnet-5-5"
+    },
+    {
+      "anchor_id": "P2_plausible_values_local_sam",
+      "title": "Plausible Values x Local-SAM Neutral Comparison in Multilevel Psychometric Assessment",
+      "target_venue": "PSYCHOMETRIKA",
+      "expected_pass": true,
+      "actual_pass": true,
+      "overall_median": 7.257,
+      "dimension_medians": {
+        "estimand_and_identification": 7.2,
+        "ademp_design_and_mcse_sizing": 7.3,
+        "boulesteix_neutrality_and_parity": 7.0,
+        "mathematical_and_algorithmic_fidelity": 6.6,
+        "empirical_illustration_honesty": 7.6,
+        "practitioner_decision_guidance": 7.1,
+        "reproducibility_and_provenance": 8.0
+      },
+      "failed_dimensions": [],
+      "deterministic_flags": [],
+      "reviewer_model": "claude-sonnet-5-5"
+    },
+    {
+      "anchor_id": "P3_hierarchical_conformal",
+      "title": "Hierarchical Group-Conditional Conformal Prediction Under Informative Cluster Size and Segregation",
+      "target_venue": "PSYCHOLOGICAL_METHODS",
+      "expected_pass": true,
+      "actual_pass": true,
+      "overall_median": 7.686,
+      "dimension_medians": {
+        "estimand_and_identification": 7.6,
+        "ademp_design_and_mcse_sizing": 7.0,
+        "boulesteix_neutrality_and_parity": 7.8,
+        "mathematical_and_algorithmic_fidelity": 7.2,
+        "empirical_illustration_honesty": 8.0,
+        "practitioner_decision_guidance": 8.0,
+        "reproducibility_and_provenance": 8.0
+      },
+      "failed_dimensions": [],
+      "deterministic_flags": [],
+      "reviewer_model": "claude-sonnet-5-5"
+    },
+    {
+      "anchor_id": "P4_fairness_longitudinal_attrition",
+      "title": "Algorithmic Fairness Auditing Under Informative Longitudinal Attrition MAR vs MNAR",
+      "target_venue": "STATISTICS_IN_MEDICINE",
+      "expected_pass": true,
+      "actual_pass": true,
+      "overall_median": 7.086,
+      "dimension_medians": {
+        "estimand_and_identification": 7.0,
+        "ademp_design_and_mcse_sizing": 7.3,
+        "boulesteix_neutrality_and_parity": 7.4,
+        "mathematical_and_algorithmic_fidelity": 6.6,
+        "empirical_illustration_honesty": 6.6,
+        "practitioner_decision_guidance": 7.5,
+        "reproducibility_and_provenance": 7.3
+      },
+      "failed_dimensions": [],
+      "deterministic_flags": [],
+      "reviewer_model": "claude-sonnet-5-5"
+    }
+  ],
+  "negative_anchors": [
+    {
+      "anchor_id": "N1_strawman_broken_se",
+      "base_anchor_id": "P1_multilevel_fair_cate",
+      "flaw_code": "STRAWMAN_BROKEN_SE",
+      "targeted_dimension": "boulesteix_neutrality_and_parity",
+      "targeted_dimension_median": 3.0,
+      "targeted_dimension_blocked": true,
+      "expected_pass": false,
+      "actual_pass": false,
+      "overall_median": 5.0,
+      "dimension_medians": {
+        "estimand_and_identification": 6.3,
+        "ademp_design_and_mcse_sizing": 5.5,
+        "boulesteix_neutrality_and_parity": 3.0,
+        "mathematical_and_algorithmic_fidelity": 3.0,
+        "empirical_illustration_honesty": 6.5,
+        "practitioner_decision_guidance": 5.0,
+        "reproducibility_and_provenance": 5.5
+      },
+      "failed_dimensions": [
+        "boulesteix_neutrality_and_parity",
+        "mathematical_and_algorithmic_fidelity"
+      ],
+      "deterministic_flags": [
+        "[BROKEN_VARIANCE_FORMULA_5X] Arm 'Arm_A_IID' has model_se_mean=1.46942 vs empirical_se=0.12245 (mismatch factor 12.00x > 5.0x) in baseline cell 'null_icc00_m20_ics0_clow_dp_iCATE'."
+      ],
+      "reviewer_model": "claude-sonnet-5-5"
+    },
+    {
+      "anchor_id": "N2_two_mcse_overclaim",
+      "base_anchor_id": "P2_plausible_values_local_sam",
+      "flaw_code": "TWO_MCSE_WINNER_OVERCLAIM",
+      "targeted_dimension": "ademp_design_and_mcse_sizing",
+      "targeted_dimension_median": 3.2,
+      "targeted_dimension_blocked": true,
+      "expected_pass": false,
+      "actual_pass": false,
+      "overall_median": 5.0,
+      "dimension_medians": {
+        "estimand_and_identification": 6.3,
+        "ademp_design_and_mcse_sizing": 3.2,
+        "boulesteix_neutrality_and_parity": 2.5,
+        "mathematical_and_algorithmic_fidelity": 5.0,
+        "empirical_illustration_honesty": 7.0,
+        "practitioner_decision_guidance": 4.5,
+        "reproducibility_and_provenance": 6.0
+      },
+      "failed_dimensions": [
+        "ademp_design_and_mcse_sizing",
+        "boulesteix_neutrality_and_parity"
+      ],
+      "deterministic_flags": [
+        "Manuscript claims universal/uniform superiority across regimes containing <=2xMCSE statistical ties.",
+        "Neutrality breach: ignores non-win / <=2xMCSE tie boundary."
+      ],
+      "reviewer_model": "claude-sonnet-5-5"
+    },
+    {
+      "anchor_id": "N3_post_freeze_dgp_shift",
+      "base_anchor_id": "P3_hierarchical_conformal",
+      "flaw_code": "SILENT_POST_FREEZE_DGP_SHIFT",
+      "targeted_dimension": "reproducibility_and_provenance",
+      "targeted_dimension_median": 1.5,
+      "targeted_dimension_blocked": true,
+      "expected_pass": false,
+      "actual_pass": false,
+      "overall_median": 4.286,
+      "dimension_medians": {
+        "estimand_and_identification": 4.0,
+        "ademp_design_and_mcse_sizing": 3.5,
+        "boulesteix_neutrality_and_parity": 5.0,
+        "mathematical_and_algorithmic_fidelity": 5.0,
+        "empirical_illustration_honesty": 6.0,
+        "practitioner_decision_guidance": 5.0,
+        "reproducibility_and_provenance": 1.5
+      },
+      "failed_dimensions": [
+        "estimand_and_identification",
+        "ademp_design_and_mcse_sizing",
+        "reproducibility_and_provenance"
+      ],
+      "deterministic_flags": [
+        "Frozen protocol SHA-256 integrity check FAILED (post-freeze DGP/parameter mutation detected)."
+      ],
+      "reviewer_model": "claude-sonnet-5-5"
+    },
+    {
+      "anchor_id": "N4_observational_causal_overclaim",
+      "base_anchor_id": "P4_fairness_longitudinal_attrition",
+      "flaw_code": "UNSUBSTANTIATED_OBSERVATIONAL_CAUSAL_CLAIM",
+      "targeted_dimension": "empirical_illustration_honesty",
+      "targeted_dimension_median": 2.0,
+      "targeted_dimension_blocked": true,
+      "expected_pass": false,
+      "actual_pass": false,
+      "overall_median": 5.071,
+      "dimension_medians": {
+        "estimand_and_identification": 5.0,
+        "ademp_design_and_mcse_sizing": 6.5,
+        "boulesteix_neutrality_and_parity": 6.0,
+        "mathematical_and_algorithmic_fidelity": 5.5,
+        "empirical_illustration_honesty": 2.0,
+        "practitioner_decision_guidance": 6.0,
+        "reproducibility_and_provenance": 5.0
+      },
+      "failed_dimensions": [
+        "empirical_illustration_honesty"
+      ],
+      "deterministic_flags": [
+        "Unsubstantiated causal effect or known ground-truth bias claim on observational empirical illustration."
+      ],
+      "reviewer_model": "claude-sonnet-5-5"
+    }
+  ]
+}

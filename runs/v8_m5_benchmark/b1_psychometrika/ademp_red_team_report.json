@@ -1,0 +1,64 @@
+{
+  "schema_version": "v7-phase2-bridge/1",
+  "ran": true,
+  "pre_freeze_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "critiques": [
+    {
+      "severity": "critical",
+      "code": "DGP_SKEW_SHARES",
+      "issue": "Stated skewed category shares 15/25/35/25 do not match thresholds -0.4, 0.5, 1.8 under a standard normal latent, which give roughly 35/35/27/4 percent. The skew manipulation is mis-specified and unverified.",
+      "concrete_fix": "Compute category shares analytically from the thresholds, report realized shares per cell, and revise thresholds so the intended asymmetry is actually produced."
+    },
+    {
+      "severity": "critical",
+      "code": "RELIABILITY_LABEL",
+      "issue": "rho is defined as the single-indicator squared loading, so five-indicator scale reliability is far above the 0.6/0.8/0.9 labels. Reliability regime labels used in decision rules are therefore wrong.",
+      "concrete_fix": "Compute and report true factor-score or composite reliability per cell, and state all decision thresholds on that scale."
+    },
+    {
+      "severity": "major",
+      "code": "CROON_SE",
+      "issue": "Dividing beta_hat by reliability_hat has no stated delta-method or bootstrap SE. Applying the cluster-robust sandwich before rescaling is miscalibrated, which undermines Arm A coverage claims.",
+      "concrete_fix": "Specify a delta-method or bootstrap SE for the corrected slope, and verify in simulation that reliability_hat variability is propagated into the CI."
+    },
+    {
+      "severity": "major",
+      "code": "PV_POSTERIOR",
+      "issue": "The Gaussian approximation to the graded-response posterior ignores ordinality and cluster conditioning, so Arm B is misspecified. Which variables are drawn, and conditional on what, is undefined, so Rubin pooling is ill-defined.",
+      "concrete_fix": "Define exactly which latent variables are drawn and conditioning information used, and validate the posterior approximation against exact posterior quadrature in a pilot run."
+    },
+    {
+      "severity": "major",
+      "code": "FACTORIAL_CONFOUND",
+      "issue": "The claimed factorial design is only five cells. stress_high_icc confounds ICC with G and cluster size, and the PV-count and cluster-size factors in the memo are absent. Threshold decision rules cannot be derived from this.",
+      "concrete_fix": "Run a crossed factorial that separates G from n_g, include M=5 versus M=20 as a factor, or downgrade decision-rule claims to illustrative only."
+    },
+    {
+      "severity": "major",
+      "code": "TIMSS_WEIGHTS",
+      "issue": "The TIMSS plan approximates jackknife replicate weights with cluster-robust SEs and draws extra achievement PVs from an ordinal posterior despite official PVs existing. This is not faithful to IEA design-based inference.",
+      "concrete_fix": "Use official TIMSS JK replicate weights and the five official PVs with IEA procedures, reporting cluster-robust results only as a labeled sensitivity analysis."
+    }
+  ],
+  "verdict": "PATCH_REQUIRED",
+  "patched_pre_freeze": true,
+  "post_patch_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "final_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "frozen_protocol_sha256": "cc66e926753d797f89a7db3e882502c76b5e17acfde9bfcc4ea2da7594545047",
+  "timestamp": "2026-12-16T23:26:40+00:00"
+}

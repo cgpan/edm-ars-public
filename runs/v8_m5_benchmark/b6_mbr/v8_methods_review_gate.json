@@ -1,0 +1,72 @@
+{
+  "schema_version": "v8-methods-review-gate/1",
+  "timestamp": "2026-12-17T03:56:32+00:00",
+  "passed": true,
+  "overall_median": 6.929,
+  "pass_threshold": 6.2,
+  "dimension_floor": 4.5,
+  "dimension_medians": {
+    "estimand_and_identification": 7.3,
+    "ademp_design_and_mcse_sizing": 7.0,
+    "boulesteix_neutrality_and_parity": 6.4,
+    "mathematical_and_algorithmic_fidelity": 5.6,
+    "empirical_illustration_honesty": 7.4,
+    "practitioner_decision_guidance": 7.0,
+    "reproducibility_and_provenance": 7.8
+  },
+  "failed_dimensions": [],
+  "deterministic_caps": {
+    "estimand_and_identification": 10.0,
+    "ademp_design_and_mcse_sizing": 10.0,
+    "boulesteix_neutrality_and_parity": 10.0,
+    "mathematical_and_algorithmic_fidelity": 10.0,
+    "empirical_illustration_honesty": 10.0,
+    "practitioner_decision_guidance": 10.0,
+    "reproducibility_and_provenance": 10.0
+  },
+  "deterministic_flags": [],
+  "n_reviews": 3,
+  "reviewer_stage": "final_sonnet_cert",
+  "reviewer_model": "claude-sonnet-5-5",
+  "individual_reviews": [
+    {
+      "scores": {
+        "estimand_and_identification": 7.3,
+        "ademp_design_and_mcse_sizing": 7.0,
+        "boulesteix_neutrality_and_parity": 6.4,
+        "mathematical_and_algorithmic_fidelity": 5.6,
+        "empirical_illustration_honesty": 7.4,
+        "practitioner_decision_guidance": 7.0,
+        "reproducibility_and_provenance": 7.8
+      },
+      "overall": 6.929,
+      "summary": "The SHA-256 freeze is intact, the dual scoring against pseudo-true values and phi_w is sound, MCSEs and 2xMCSE ties are reported, and the non-win boundary and observational caveats are disclosed honestly. Fidelity and parity are weakened by implausible results: Arm A shows 0.000 coverage with a \u22120.12 bias that suggests a mis-specified centered estimator, which makes it a possible strawman. Arm B's"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 7.3,
+        "ademp_design_and_mcse_sizing": 6.6,
+        "boulesteix_neutrality_and_parity": 6.3,
+        "mathematical_and_algorithmic_fidelity": 5.6,
+        "empirical_illustration_honesty": 7.3,
+        "practitioner_decision_guidance": 6.5,
+        "reproducibility_and_provenance": 7.6
+      },
+      "overall": 6.743,
+      "summary": "The SHA-256 freeze is intact (no audit flags), the dual-scoring estimand design is sound, and the manuscript reports MCSEs, 2xMCSE ties, a non-win boundary, and an honest non-causal real-data illustration with raw vs analytic N. However, the numerical fidelity is doubtful: Arm A's coverage is 0.000 with a bias that appears definitional, Arm B's coverage is under-nominal (0.74-0.88) while the abstr"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 7.6,
+        "ademp_design_and_mcse_sizing": 7.3,
+        "boulesteix_neutrality_and_parity": 6.6,
+        "mathematical_and_algorithmic_fidelity": 6.2,
+        "empirical_illustration_honesty": 7.5,
+        "practitioner_decision_guidance": 7.2,
+        "reproducibility_and_provenance": 7.8
+      },
+      "overall": 7.171,
+      "summary": "The SHA-256 freeze is intact (no audit flags), and the manuscript has a clear dual-scored estimand with Arm C's pseudo-true limit, Morris MCSEs, 2xMCSE tie reporting, an explicit non-win boundary, and an honest non-causal Leiden illustration with raw vs analytic N and clustering. Fidelity and parity are weaker: Arm A shows 0.000 coverage and Arm B 0.74-0.88 coverage for phi_w (suggesting an Arm A "
+    }
+  ]
+}

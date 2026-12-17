@@ -1,0 +1,72 @@
+{
+  "schema_version": "v8-methods-review-gate/1",
+  "timestamp": "2026-12-17T01:12:59+00:00",
+  "passed": true,
+  "overall_median": 6.457,
+  "pass_threshold": 6.2,
+  "dimension_floor": 4.5,
+  "dimension_medians": {
+    "estimand_and_identification": 6.6,
+    "ademp_design_and_mcse_sizing": 6.2,
+    "boulesteix_neutrality_and_parity": 6.2,
+    "mathematical_and_algorithmic_fidelity": 5.2,
+    "empirical_illustration_honesty": 6.8,
+    "practitioner_decision_guidance": 7.0,
+    "reproducibility_and_provenance": 7.4
+  },
+  "failed_dimensions": [],
+  "deterministic_caps": {
+    "estimand_and_identification": 10.0,
+    "ademp_design_and_mcse_sizing": 10.0,
+    "boulesteix_neutrality_and_parity": 10.0,
+    "mathematical_and_algorithmic_fidelity": 10.0,
+    "empirical_illustration_honesty": 10.0,
+    "practitioner_decision_guidance": 10.0,
+    "reproducibility_and_provenance": 10.0
+  },
+  "deterministic_flags": [],
+  "n_reviews": 3,
+  "reviewer_stage": "final_sonnet_cert",
+  "reviewer_model": "claude-sonnet-5-5",
+  "individual_reviews": [
+    {
+      "scores": {
+        "estimand_and_identification": 7.0,
+        "ademp_design_and_mcse_sizing": 6.6,
+        "boulesteix_neutrality_and_parity": 6.3,
+        "mathematical_and_algorithmic_fidelity": 5.3,
+        "empirical_illustration_honesty": 7.2,
+        "practitioner_decision_guidance": 7.0,
+        "reproducibility_and_provenance": 7.6
+      },
+      "overall": 6.714,
+      "summary": "The SHA-256 freeze is intact with no audit flags, and the paper is transparent about ties, non-win boundaries and the observational/descriptive scope of the Project STAR illustration. However, Arm C's model SEs are about half its empirical SEs, and its RMSE is 4-10x larger than the regression arms, which suggests an implementation problem. Both arms A and B also show severe coverage failure for iA"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.6,
+        "ademp_design_and_mcse_sizing": 6.2,
+        "boulesteix_neutrality_and_parity": 5.6,
+        "mathematical_and_algorithmic_fidelity": 4.6,
+        "empirical_illustration_honesty": 6.6,
+        "practitioner_decision_guidance": 6.5,
+        "reproducibility_and_provenance": 7.3
+      },
+      "overall": 6.2,
+      "summary": "The manuscript has intact SHA-256 freeze provenance, explicit estimand definitions, and 2xMCSE tie reporting with honest non-win boundaries and a carefully hedged non-causal Project STAR illustration. However, Arm C's model SEs and RMSEs are implausibly inflated (RMSE 4.36 vs 0.55 for the regression arms, and empirical SE far above those arms), which suggests an implementation or weighting flaw (a"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.6,
+        "ademp_design_and_mcse_sizing": 6.0,
+        "boulesteix_neutrality_and_parity": 6.2,
+        "mathematical_and_algorithmic_fidelity": 5.2,
+        "empirical_illustration_honesty": 6.8,
+        "practitioner_decision_guidance": 7.0,
+        "reproducibility_and_provenance": 7.4
+      },
+      "overall": 6.457,
+      "summary": "The SHA-256 freeze is intact with no audit flags, and the paper reports MCSEs, non-win boundaries and a cautious Project STAR illustration, with regime-conditional guidance. The Table 1 and Section 3 numbers have problems: Arm C's model SEs (0.674 against empirical 1.154) and RMSEs of 3.7\u20134.4 imply a broken or unstable AIPW implementation; Arm A and B iATE/cATE are identical in the equal-size and "
+    }
+  ]
+}

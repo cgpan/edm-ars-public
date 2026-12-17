@@ -1,0 +1,99 @@
+[
+  {
+    "source": "semantic_scholar",
+    "title": "Socio-Conformal Calibration in Complex Survey Data: Marginal Validity Is Not Enough for Subgroup Reliability",
+    "identifier": "https://doi.org/10.48550/arXiv.2605.05562",
+    "year": 2026,
+    "abstract": "Machine-learning systems used in survey-based social measurement require uncertainty estimates that are reliable across population subgroups, not merely valid in aggregate. We study ordinal conformal prediction for five-level AI-attitude forecasting on the Pew American Trends Panel (Wave 152; n=4,591; 12 race x education subgroups), comparing standard split conformal, Mondrian (group-specific) conformal, and a regularized Mondrian comparator across 100 respondent-disjoint splits with survey-weighted evaluation. Standard conformal achieves nominal marginal coverage for all four base predictors but leaves weighted subgroup gaps of ~13 percentage points. For the strongest predictor (XGBoost), Mondrian worsens the fairness-efficiency trade-off: weighted set size rises by +0.036 (dz =1.66) while the weighted subgroup gap grows by +0.013 (dz =0.30). A regularized comparator that shrinks group thresholds toward the global quantile mitigates this instability (Delta gap = -0.001, Delta size = +0.012) but does not yield a decisive fairness gain. Failure analysis traces the mechanism to calibration-cell fragmentation interacting with group-specific confidence mismatch. The negative result persists across alternate outcome codings and subgroup granularities, demonstrating that nominal marginal validity is insufficient for subgroup reliability and that naive group-specific calibration is not a dependable fairness remedy in complex survey settings.",
+    "authors": [
+      "Amir Rafe",
+      "Subasish Das"
+    ],
+    "venue": "arXiv.org",
+    "doi": "10.48550/arXiv.2605.05562",
+    "arxiv_id": "2605.05562",
+    "citation_count": 2,
+    "short_citation": "Rafe & Das (2026, arXiv.org)",
+    "resolves": "doi:10.48550/arXiv.2605.05562",
+    "paper_id": "P1"
+  },
+  {
+    "source": "arxiv",
+    "title": "Distribution-free inference with hierarchical data",
+    "identifier": "http://arxiv.org/abs/2306.06342v4",
+    "year": 2023,
+    "abstract": "This paper studies distribution-free inference in settings where the data set has a hierarchical structure -- for example, groups of observations, or repeated measurements. In such settings, standard notions of exchangeability may not hold. To address this challenge, a hierarchical form of exchangeability is derived, facilitating extensions of distribution-free methods, including conformal prediction and jackknife+. While the standard theoretical guarantee obtained by the conformal prediction framework is a marginal predictive coverage guarantee, in the special case of independent repeated measurements, it is possible to achieve a stronger form of coverage -- the \"second-moment coverage\" property -- to provide better control of conditional miscoverage rates, and distribution-free prediction sets that achieve this property are constructed. Simulations illustrate that this guarantee indeed leads to uniformly small conditional miscoverage rates. Empirically, this stronger guarantee comes at the cost of a larger width of the prediction set in scenarios where the fitted model is poorly calibrated, but this cost is very mild in cases where the fitted model is accurate.",
+    "authors": [
+      "Yonghoon Lee",
+      "Rina Foygel Barber",
+      "Rebecca Willett"
+    ],
+    "venue": "arXiv preprint",
+    "doi": "",
+    "arxiv_id": "2306.06342v4",
+    "citation_count": null,
+    "short_citation": "Lee et al. (2023, arXiv preprint)",
+    "resolves": "arXiv:2306.06342v4",
+    "paper_id": "P25"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Generalized Hierarchical Conformal Prediction",
+    "identifier": "arXiv:2608.15500",
+    "year": 2026,
+    "abstract": "Many prediction problems arise with data collected in groups. In this setting, hierarchical conformal prediction (HCP) (Lee et al., 2026) provides distribution-free prediction sets for a new observation from a previously unseen group under hierarchical exchangeability. In many applications, however, prediction is conducted only after a few observations from the group of interest have already been collected. Standard HCP cannot leverage these observations, as its required symmetry conditions do not hold in this setting. At the same time, the initial sample may still be too small for standard conformal prediction applied within the test group to be informative. We develop predictive inference methods for this setting. Our proposed method, Generalized HCP (GHCP), restores the relevant symmetry needed for conformal inference by assigning the test group a randomly\"donated\"reference group size. GHCP further leverages the initial test group observations to improve the quality of the nonconformity scores for prediction within that group. To improve efficiency, we introduce a variant that restricts the set of eligible donors. We demonstrate the performance of the proposed method through simulations and an illustration on the American Community Survey dataset.",
+    "authors": [
+      "Soham Mallick",
+      "E. T. Tchetgen Tchetgen",
+      "Edgar Dobriban",
+      "Yonghoon Lee"
+    ],
+    "venue": "",
+    "doi": "",
+    "arxiv_id": "2608.15500",
+    "citation_count": 3,
+    "short_citation": "Mallick et al. (2026)",
+    "resolves": "arXiv:2608.15500",
+    "paper_id": "P22"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Class-Conditional Conformal Prediction With Many Classes",
+    "identifier": "https://doi.org/10.48550/arXiv.2306.09335",
+    "year": 2023,
+    "abstract": "Standard conformal prediction methods provide a marginal coverage guarantee, which means that for a random test point, the conformal prediction set contains the true label with a user-specified probability. In many classification problems, we would like to obtain a stronger guarantee--that for test points of a specific class, the prediction set contains the true label with the same user-chosen probability. For the latter goal, existing conformal prediction methods do not work well when there is a limited amount of labeled data per class, as is often the case in real applications where the number of classes is large. We propose a method called clustered conformal prediction that clusters together classes having\"similar\"conformal scores and performs conformal prediction at the cluster level. Based on empirical evaluation across four image data sets with many (up to 1000) classes, we find that clustered conformal typically outperforms existing methods in terms of class-conditional coverage and set size metrics.",
+    "authors": [
+      "Tiffany Ding",
+      "Anastasios Nikolas Angelopoulos",
+      "Stephen Bates",
+      "Michael I. Jordan",
+      "R. Tibshirani"
+    ],
+    "venue": "Neural Information Processing Systems",
+    "doi": "10.48550/arXiv.2306.09335",
+    "arxiv_id": "2306.09335",
+    "citation_count": 216,
+    "short_citation": "Ding et al. (2023, Neural Information Processing Systems)",
+    "resolves": "doi:10.48550/arXiv.2306.09335",
+    "paper_id": "P7"
+  },
+  {
+    "source": "arxiv",
+    "title": "Conformal Prediction With Conditional Guarantees",
+    "identifier": "http://arxiv.org/abs/2305.12616v4",
+    "year": 2023,
+    "abstract": "We consider the problem of constructing distribution-free prediction sets with finite-sample conditional guarantees. Prior work has shown that it is impossible to provide exact conditional coverage universally in finite samples. Thus, most popular methods only guarantee marginal coverage over the covariates or are restricted to a limited set of conditional targets, e.g. coverage over a finite set of pre-specified subgroups. This paper bridges this gap by defining a spectrum of problems that interpolate between marginal and conditional validity. We motivate these problems by reformulating conditional coverage as coverage over a class of covariate shifts. When the target class of shifts is finite-dimensional, we show how to simultaneously obtain exact finite-sample coverage over all possible shifts. For example, given a collection of subgroups, our prediction sets guarantee coverage over each group. For more flexible, infinite-dimensional classes where exact coverage is impossible, we provide a procedure for quantifying the coverage errors of our algorithm. Moreover, by tuning interpretable hyperparameters, we allow the practitioner to control the size of these errors across shifts of interest. Our methods can be incorporated into existing split conformal inference pipelines, and thus can be used to quantify the uncertainty of modern black-box algorithms without distributional assumptions.",
+    "authors": [
+      "Isaac Gibbs",
+      "John J. Cherian",
+      "Emmanuel J. Cand\u00e8s"
+    ],
+    "venue": "arXiv preprint",
+    "doi": "",
+    "arxiv_id": "2305.12616v4",
+    "citation_count": null,
+    "short_citation": "Gibbs et al. (2023, arXiv preprint)",
+    "resolves": "arXiv:2305.12616v4",
+    "paper_id": "P24"
+  }
+]

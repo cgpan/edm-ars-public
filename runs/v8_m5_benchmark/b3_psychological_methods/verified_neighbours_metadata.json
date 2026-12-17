@@ -1,0 +1,103 @@
+[
+  {
+    "source": "arxiv",
+    "title": "Nonresponse Bias Analysis in Longitudinal Studies: A Comparative Review with an Application to the Early Childhood Longitudinal Study",
+    "identifier": "http://arxiv.org/abs/2204.07105v5",
+    "year": 2022,
+    "abstract": "Longitudinal studies are subject to nonresponse when individuals fail to provide data for entire waves or particular questions of the survey. We compare approaches to nonresponse bias analysis (NRBA) in longitudinal studies and illustrate them on the Early Childhood Longitudinal Study, Kindergarten Class of 2010-11 (ECLS-K:2011). Wave nonresponse with attrition often yields a monotone missingness pattern, and the missingness mechanism can be missing at random (MAR) or missing not at random (MNAR). We discuss weighting, multiple imputation (MI), incomplete data modeling, and Bayesian approaches to NRBA for monotone patterns. Weighting adjustments are effective when the constructed weights are correlated to the survey outcome of interest. MI allows for variables with missing values to be included in the imputation model, yielding potentially less biased and more efficient estimates. Multilevel models with maximum likelihood estimation and marginal models estimated using generalized estimating equations can also handle incomplete longitudinal data. Bayesian methods introduce prior information and potentially stabilize model estimation. We add offsets in the MAR results to provide sensitivity analyses to assess MNAR deviations. We conduct NRBA for descriptive summaries and analytic model estimates and find that in the ECLS-K:2011 application, NRBA yields minor changes to the substantive conclusions. The strength of evidence about our NRBA depends on the strength of the relationship between the characteristics in the nonresponse adjustment and the key survey outcomes, so the key to a successful NRBA is to include strong predictors.",
+    "authors": [
+      "Yajuan Si",
+      "Roderick Little",
+      "Ya Mo",
+      "Nell Sedransk"
+    ],
+    "venue": "arXiv preprint",
+    "doi": "",
+    "arxiv_id": "2204.07105v5",
+    "citation_count": null,
+    "short_citation": "Si et al. (2022, arXiv preprint)",
+    "resolves": "arXiv:2204.07105v5",
+    "paper_id": "P6"
+  },
+  {
+    "source": "crossref",
+    "title": "Inverse probability weighting to handle attrition in cohort studies: some guidance and a call for caution",
+    "identifier": "https://doi.org/10.1186/s12874-022-01533-9",
+    "year": 2022,
+    "abstract": "Abstract Background Attrition in cohort studies challenges causal inference. Although inverse probability weighting (IPW) has been proposed to handle attrition in association analyses, its relevance has been little studied in this context. We aimed to investigate its ability to correct for selection bias in exposure-outcome estimation by addressing an important methodological issue: the specification of the response model. Methods A simulation study compared the IPW method with complete-case analysis (CCA) for nine response-mechanism scenarios (3 missing at random \u2013 MAR and 6 missing not at random - MNAR). Eighteen response models differing by the type of variables included were assessed. Results The IPW method was equivalent to CCA in terms of bias and consistently less efficient in all scenarios, regardless of the response model tested. The most effective response model included only the confounding factors of the association model. Conclusion Our study questions the ability of the IPW method to correct for selection bias in situations of attrition leading to missing outcomes. If the method is to be used, we encourage including only the confounding variables of the association of interest in the response model.",
+    "authors": [
+      "Marie-Astrid Metten",
+      "Nathalie Costet",
+      "Luc Multigner",
+      "Jean-Fran\u00e7ois Viel",
+      "Guillaume Chauvet"
+    ],
+    "venue": "BMC Medical Research Methodology",
+    "doi": "10.1186/s12874-022-01533-9",
+    "arxiv_id": "",
+    "citation_count": 97,
+    "short_citation": "Metten et al. (2022, BMC Medical Research Methodology)",
+    "resolves": "doi:10.1186/s12874-022-01533-9",
+    "paper_id": "P7"
+  },
+  {
+    "source": "arxiv",
+    "title": "Reflection on modern methods: a note on variance estimation when using inverse probability weighting to handle attrition in cohort studies",
+    "identifier": "http://arxiv.org/abs/2105.01330v1",
+    "year": 2021,
+    "abstract": "The inverse probability weighting (IPW) method is used to handle attrition in association analyses derived from cohort studies. It consists in weighting the respondents at a given follow-up by their inverse probability to participate. Weights are estimated first and then used in a weighted association model. When the IPW method is used, instead of using a so-called na{\u00ef}ve variance estimator, the literature recommends using a robust variance estimator. However, the latter may overestimate the variance because the weights are considered known rather than estimated. In this note, we develop, by a linearization technique, an estimator accounting for the weight estimation phase and explain how it differs from na{\u00ef}ve and robust variance estimators. We compare the three variance estimators through simulations under several MAR and MNAR scenarios. We found that both the robust and linearized variance estimators were approximately unbiased, even in MNAR scenarios. The naive variance estimator severely underestimated the variance. We encourage researchers to be careful with variance estimation when using the IPW method, avoiding na{\u00ef}ve estimator and opting for a robust or linearized estimator. R and SAS codes are provided to implement them in their own studies.",
+    "authors": [
+      "Marie-Astrid Metten",
+      "Nathalie Costet",
+      "J. -F. Viel",
+      "Guillaume Chauvet"
+    ],
+    "venue": "arXiv preprint",
+    "doi": "",
+    "arxiv_id": "2105.01330v1",
+    "citation_count": null,
+    "short_citation": "Metten et al. (2021, arXiv preprint)",
+    "resolves": "arXiv:2105.01330v1",
+    "paper_id": "P17"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "How much missing data is too much to impute for longitudinal health indicators? A preliminary guideline for the choice of the extent of missing proportion to impute with multiple imputation by chained equations",
+    "identifier": "https://doi.org/10.1186/s12963-025-00364-2",
+    "year": 2025,
+    "abstract": "The multiple imputation by chained equations (MICE) is a widely used approach for handling missing data. However, its robustness, especially for high missing proportions in health indicators, is under-researched. The study aimed to provide a preliminary guideline for the choice of the extent of missing proportion to impute longitudinal health-related data using the MICE method. The study obtained complete data on five mortality-related health indicators of 100 countries (2015\u20132019) from the Global Health Observatory. Nine incomplete datasets with missing rates from 10 to 90% were generated and imputed using MICE. The robustness of MICE was assessed through three approaches: comparison of means using the Repeated Measures- Analysis of variance, estimation of evaluation metrics (Root mean square error, mean absolute deviation, Bias, and proportionate variance), and visual inspection of box plots of imputed and non-imputed data. The Repeated Measures- Analysis of variance revealed significant differences between complete and imputed data, primarily in imputed data with over 50% missing proportions. Evaluation metrics exhibited \u2018high performance\u2019 for the dataset with a 50% missing proportion for various health indicators However, with missing proportions exceeding 70%, the majority of indicators demonstrated a \u2018low\u2019 performance level in terms of most evaluation metrics. The visual inspection of the box plot revealed severe variance shrinkage in imputed datasets with missing proportions beyond 70%, corroborating the findings from the evaluation metrics. It demonstrates high robustness up to 50% missing values, with marginal deviations from complete datasets. Caution is warranted for missing proportions between 50 and 70%, as moderate alterations are observed. Proportions beyond 70% lead to significant variance shrinkage and compromised data reliability, emphasizing the importance of acknowledging imputation limitations for practical decision-making.",
+    "authors": [
+      "K. Junaid",
+      "T. Kiran",
+      "M. Gupta",
+      "K. Kishore",
+      "S. Siwatch"
+    ],
+    "venue": "Population Health Metrics",
+    "doi": "10.1186/s12963-025-00364-2",
+    "arxiv_id": "",
+    "citation_count": 94,
+    "short_citation": "Junaid et al. (2025, Population Health Metrics)",
+    "resolves": "doi:10.1186/s12963-025-00364-2",
+    "paper_id": "P18"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Sensitivity analysis for missing-not-at-random mechanisms in complex survey data using delta-adjusted multiple imputation",
+    "identifier": "https://doi.org/10.19139/soic-2310-5070-3694",
+    "year": 2026,
+    "abstract": "Missing data are common in complex surveys studies and can compromise statistical inference when assumptions about the missing data mechanism are violated. Although multiple imputation is widely used under the missing at random (MAR) assumption, MAR is inherently unverifiable and may be implausible in large population-based surveys. This study aimed to evaluate delta-adjustment sensitivity analysis as a principled approach for assessing the robustness of MAR-based inferences to missing not at random (MNAR) mechanisms in complex survey data. We assessed the performance of complete case analysis, multiple imputation under MAR and delta-adjusted pattern-mixture models in a survey-weighted logistic regression framework with data on 20,200 children from the 2022\u20132023 Yemen Multiple Indicator Cluster Survey. The assumption of missing completely at random (MCAR) was\u2002rejected. Multiple imputation yielded more efficient estimates than complete case analysis. Effect estimates were robust in terms of direction and magnitude and the inferential conclusions\u2002did not change across a wide range of prespecified delta values which represent increasingly extreme MNAR scenarios. No tipping point was found where the substantive conclusions diverged\u2002from those under MAR. These findings demonstrate the potential to routinely embed delta-adjustment sensitivity analysis within multiple imputation in order to enhance the transparency, believability and interpretability of analyses of incomplete complex survey data.",
+    "authors": [
+      "Mohyaldein Salih",
+      "A. Satty",
+      "H. Mwambi"
+    ],
+    "venue": "Statistics, Optimization &amp; Information Computing",
+    "doi": "10.19139/soic-2310-5070-3694",
+    "arxiv_id": "",
+    "citation_count": 0,
+    "short_citation": "Salih et al. (2026, Statistics, Optimization &amp; Information Computing)",
+    "resolves": "doi:10.19139/soic-2310-5070-3694",
+    "paper_id": "P2"
+  }
+]

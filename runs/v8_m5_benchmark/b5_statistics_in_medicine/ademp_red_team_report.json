@@ -1,0 +1,64 @@
+{
+  "schema_version": "v7-phase2-bridge/1",
+  "ran": true,
+  "pre_freeze_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "critiques": [
+    {
+      "severity": "critical",
+      "code": "ESTIMAND_VAGUE",
+      "issue": "beta_1_true is given only as an approximate formula with adjusted for weighting and no closed form. The integration procedure is unspecified, so bias and coverage cannot be verified against truth.",
+      "concrete_fix": "Give the exact per-cell expression for beta_1_true, derive it symbolically, verify it by large-N simulation, and report the Monte Carlo error of that check."
+    },
+    {
+      "severity": "critical",
+      "code": "SANDWICH_FORMULA",
+      "issue": "The sandwich omits the bread (X'WX)^-1 and residual scaling, and M_h is undefined in the finite-population correction. As written it is not a valid regression sandwich estimator.",
+      "concrete_fix": "Specify V = B^-1 M B^-1 with explicit score contributions, define M_h or justify dropping the correction, and give code-level specification in the freeze."
+    },
+    {
+      "severity": "major",
+      "code": "DAGJK_DESIGN",
+      "issue": "Delete-a-group construction is ambiguous. Mapping G=10 or 20 groups onto H=50 strata of m PSUs is nonstandard, and deleting PSU groups when m=2 is undefined. The G/(G-1) weighting ignores stratum scaling.",
+      "concrete_fix": "Specify the stratum-wise delete-one-PSU or delete-a-group scheme, how G maps to strata, the replicate weight formula, and feasibility rules for each m."
+    },
+    {
+      "severity": "major",
+      "code": "DGP_INTEGRITY",
+      "issue": "n_h = 40/m gives non-integer cluster sizes for m=16 (2.5 elements per PSU), yet N=2000 is claimed. Whether a finite population or superpopulation is sampled, and the realized sample size, are unclear.",
+      "concrete_fix": "Fix integer cluster sizes, state whether a finite population is sampled, and report realized sample size and weight summaries per cell."
+    },
+    {
+      "severity": "major",
+      "code": "PREDICTED_RESULTS",
+      "issue": "Confounding scenarios pre-state outcomes such as coverage below 0.90 and DAGJK restoring calibration inside the frozen protocol. This risks confirmation framing and undermines the neutral-comparison claim.",
+      "concrete_fix": "Recast these as directional hypotheses with pre-registered thresholds, and state explicitly that the comparison is reported neutrally regardless of direction."
+    },
+    {
+      "severity": "major",
+      "code": "EMPIRICAL_COVERAGE",
+      "issue": "ESS has no known regression truth, so a coverage proxy cannot be computed; only SE ratios are feasible. Arm D, an unweighted HC3 baseline ignoring clustering and weights, is a strawman.",
+      "concrete_fix": "Drop ESS coverage claims and report SE ratios only. Add a weighted cluster-robust model-based arm as a fair baseline alongside Arm D."
+    }
+  ],
+  "verdict": "PATCH_REQUIRED",
+  "patched_pre_freeze": true,
+  "post_patch_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "final_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "frozen_protocol_sha256": "c32f6ea7681df743829b8404b98ca50f277a0c58c659c0a6d41b0064ad34d431",
+  "timestamp": "2026-12-16T23:26:39+00:00"
+}

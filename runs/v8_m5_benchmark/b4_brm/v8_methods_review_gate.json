@@ -1,0 +1,98 @@
+{
+  "schema_version": "v8-methods-review-gate/1",
+  "timestamp": "2026-12-17T03:53:27+00:00",
+  "passed": true,
+  "overall_median": 6.343,
+  "pass_threshold": 6.2,
+  "dimension_floor": 4.5,
+  "dimension_medians": {
+    "estimand_and_identification": 6.6,
+    "ademp_design_and_mcse_sizing": 6.2,
+    "boulesteix_neutrality_and_parity": 6.9,
+    "mathematical_and_algorithmic_fidelity": 5.6,
+    "empirical_illustration_honesty": 6.0,
+    "practitioner_decision_guidance": 6.2,
+    "reproducibility_and_provenance": 7.2
+  },
+  "failed_dimensions": [],
+  "deterministic_caps": {
+    "estimand_and_identification": 10.0,
+    "ademp_design_and_mcse_sizing": 10.0,
+    "boulesteix_neutrality_and_parity": 10.0,
+    "mathematical_and_algorithmic_fidelity": 10.0,
+    "empirical_illustration_honesty": 10.0,
+    "practitioner_decision_guidance": 10.0,
+    "reproducibility_and_provenance": 10.0
+  },
+  "deterministic_flags": [],
+  "n_reviews": 5,
+  "reviewer_stage": "final_sonnet_cert",
+  "reviewer_model": "claude-sonnet-5-5",
+  "individual_reviews": [
+    {
+      "scores": {
+        "estimand_and_identification": 6.6,
+        "ademp_design_and_mcse_sizing": 6.0,
+        "boulesteix_neutrality_and_parity": 6.9,
+        "mathematical_and_algorithmic_fidelity": 5.3,
+        "empirical_illustration_honesty": 6.2,
+        "practitioner_decision_guidance": 6.2,
+        "reproducibility_and_provenance": 7.2
+      },
+      "overall": 6.343,
+      "summary": "The SHA-256 freeze is intact (no audit flags), the neutrality framing is careful, and non-win boundaries and regime-conditional guidance are stated clearly. However, the manuscript has internal inconsistencies: the 'MCSE' values (0.007 at R=1,900) are plausible for coverage, but the 'Cov. RMSE' and 'Rep. SD' columns are conceptually muddled; the Stress Hetero text calls a 0.001 difference 'exceedi"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.6,
+        "ademp_design_and_mcse_sizing": 6.2,
+        "boulesteix_neutrality_and_parity": 6.3,
+        "mathematical_and_algorithmic_fidelity": 5.6,
+        "empirical_illustration_honesty": 6.0,
+        "practitioner_decision_guidance": 5.9,
+        "reproducibility_and_provenance": 7.2
+      },
+      "overall": 6.257,
+      "summary": "The SHA-256 freeze is intact (no audit flags), the ADEMP structure and tie/non-win framing are strong, and the estimand is clearly defined. However, there are internal inconsistencies: some contrasts are called separable when the difference equals the threshold (0.001 vs 0.001), and the 'Cov. RMSE' and 'Rep. SD' metrics are confusingly defined. The practitioner advice on sparse subgroups contradic"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.8,
+        "ademp_design_and_mcse_sizing": 6.3,
+        "boulesteix_neutrality_and_parity": 7.0,
+        "mathematical_and_algorithmic_fidelity": 5.6,
+        "empirical_illustration_honesty": 6.3,
+        "practitioner_decision_guidance": 6.4,
+        "reproducibility_and_provenance": 7.3
+      },
+      "overall": 6.529,
+      "summary": "The SHA-256 freeze is intact with no audit flags, and the study offers regime-conditional guidance, an explicit non-win boundary, and honest non-causal caveats. It is held back by mathematical and reporting inconsistencies: coverage 'RMSE' and 'Rep. SD' are used as accuracy metrics although coverage is a binary indicator, and a 0.001 difference is called separable against a 0.001 threshold. The pr"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.6,
+        "ademp_design_and_mcse_sizing": 5.6,
+        "boulesteix_neutrality_and_parity": 6.3,
+        "mathematical_and_algorithmic_fidelity": 4.8,
+        "empirical_illustration_honesty": 5.6,
+        "practitioner_decision_guidance": 5.2,
+        "reproducibility_and_provenance": 6.8
+      },
+      "overall": 5.843,
+      "summary": "The SHA-256 freeze is intact and the estimand, non-win boundaries and observational caveats are well handled, but the execution has serious internal problems. The 'RMSE' and 'Rep. SD' are really coverage-deviation summaries with tiny values, and the 'separable' RMSE claims rest on differences of 0.001 against a threshold of 0.001. The small-subgroup recommendation contradicts Table 1: CW-HCP is sa"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.8,
+        "ademp_design_and_mcse_sizing": 6.3,
+        "boulesteix_neutrality_and_parity": 6.9,
+        "mathematical_and_algorithmic_fidelity": 5.6,
+        "empirical_illustration_honesty": 6.0,
+        "practitioner_decision_guidance": 6.4,
+        "reproducibility_and_provenance": 7.3
+      },
+      "overall": 6.471,
+      "summary": "The SHA-256 freeze is intact with no audit flags, and the manuscript gives a candid non-win boundary, regime-conditional guidance, and honest non-causal caveats. However, it has internal inconsistencies: an RMSE difference of 0.001 is called separable against a 0.001 threshold, and the practitioner advice that unshrunk CW-HCP should be preferred for sparse subgroups conflicts with its own results,"
+    }
+  ]
+}

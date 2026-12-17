@@ -1,0 +1,94 @@
+[
+  {
+    "source": "semantic_scholar",
+    "title": "A Small Sample Correction for Factor Score Regression",
+    "identifier": "https://doi.org/10.1177/00131644221105505",
+    "year": 2022,
+    "abstract": "Factor score regression (FSR) is widely used as a convenient alternative to traditional structural equation modeling (SEM) for assessing structural relations between latent variables. But when latent variables are simply replaced by factor scores, biases in the structural parameter estimates often have to be corrected, due to the measurement error in the factor scores. The method of Croon (MOC) is a well-known bias correction technique. However, its standard implementation can render poor quality estimates in small samples (e.g. less than 100). This article aims to develop a small sample correction (SSC) that integrates two different modifications to the standard MOC. We conducted a simulation study to compare the empirical performance of (a) standard SEM, (b) the standard MOC, (c) naive FSR, and (d) the MOC with the proposed SSC. In addition, we assessed the robustness of the performance of the SSC in various models with a different number of predictors and indicators. The results showed that the MOC with the proposed SSC yielded smaller mean squared errors than SEM and the standard MOC in small samples and performed similarly to naive FSR. However, naive FSR yielded more biased estimates than the proposed MOC with SSC, by failing to account for measurement error in the factor scores.",
+    "authors": [
+      "Jasper Bogaert",
+      "Wen Wei Loh",
+      "Y. Rosseel"
+    ],
+    "venue": "Educational and Psychological Measurement",
+    "doi": "10.1177/00131644221105505",
+    "arxiv_id": "",
+    "citation_count": 12,
+    "short_citation": "Bogaert et al. (2022, Educational and Psychological Measurement)",
+    "resolves": "doi:10.1177/00131644221105505",
+    "paper_id": "P1"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Multilevel Factor Score Regression",
+    "identifier": "https://doi.org/10.1080/00273171.2019.1661817",
+    "year": 2020,
+    "abstract": "Abstract Multilevel SEM is an increasingly popular technique to analyze data that are both hierarchical and contain latent variables. The parameters are usually jointly estimated using a maximum likelihood estimator (MLE). This has the disadvantage that a large sample size is needed and misspecifications in one part of the model may influence the whole model. We propose an alternative stepwise estimation method, which is an extension of the Croon method for factor score regression. In this article, we extend this method to the multilevel setting. A simulation study was used to compare this new estimation method to the standard MLE. The Croon method outperformed MLE with regard to convergence rate, bias, MSE, and coverage, in particular when models contained a structural misspecification. In conclusion, the Croon method seems to be a promising alternative to MLE.",
+    "authors": [
+      "Ines Devlieger",
+      "Y. Rosseel"
+    ],
+    "venue": "Multivariate Behavioral Research",
+    "doi": "10.1080/00273171.2019.1661817",
+    "arxiv_id": "",
+    "citation_count": 33,
+    "short_citation": "Devlieger & Rosseel (2020, Multivariate Behavioral Research)",
+    "resolves": "doi:10.1080/00273171.2019.1661817",
+    "paper_id": "P8"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "On generating plausible values for multilevel modelling with large-scale-assessment data.",
+    "identifier": "https://doi.org/10.1111/bmsp.12326",
+    "year": 2023,
+    "abstract": "Large-scale assessments (LSAs) routinely employ latent regressions to generate plausible values (PVs) for unbiased estimation of the relationship between examinees' background variables and performance. To handle the clustering effect common in LSA data, multilevel modelling is a popular choice. However, most LSAs use single-level conditioning methods, resulting in a mismatch between the imputation model and the multilevel analytic model. While some LSAs have implemented special techniques in single-level latent regressions to support random-intercept modelling, these techniques are not expected to support random-slope models. To address this gap, this study proposed two new single-level methods to support random-slope estimation. The existing and proposed methods were compared to the theoretically unbiased multilevel latent regression method in terms of their ability to support multilevel models. The findings indicate that the two existing single-level methods can support random-intercept-only models. The multilevel latent regression method provided mostly adequate estimates but was limited by computational burden and did not have the best performance across all conditions. One of our proposed single-level methods presented an efficient alternative to multilevel latent regression and was able to recover acceptable estimates for all parameters. We provide recommendations for situations where each method can be applied, with some caveats.",
+    "authors": [
+      "Xia-Ying Zheng"
+    ],
+    "venue": "British Journal of Mathematical & Statistical Psychology",
+    "doi": "10.1111/bmsp.12326",
+    "arxiv_id": "",
+    "citation_count": 3,
+    "short_citation": "Zheng (2023, British Journal of Mathematical & Statistical Psychology)",
+    "resolves": "doi:10.1111/bmsp.12326",
+    "paper_id": "P14"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Consistent Factor Score Regression: A Better Alternative for Uncorrected Factor Score Regression?",
+    "identifier": "https://doi.org/10.1177/00131644251399588",
+    "year": 2026,
+    "abstract": "Researchers in the behavioral, educational, and social sciences often aim to analyze relationships among latent variables. Structural equation modeling (SEM) is widely regarded as the gold standard for this purpose. A straightforward alternative for estimating the structural model parameters is uncorrected factor score regression (UFSR), where factor scores are first computed and then employed in regression or path analysis. Unfortunately, the most commonly used factor scores (i.e., Regression and Bartlett factor scores) may yield biased estimates and invalid inferences when using this approach. In recent years, factor score regression (FSR) has enjoyed several methodological advancements to address this inconsistency. Despite these advancements, the use of FSR with correlation-preserving factor scores, here termed consistent factor score regression (cFSR), has received limited attention. In this paper, we revisit cFSR and compare its advantages and disadvantages relative to other recent FSR and SEM methods. We conducted an extensive simulation study comparing cFSR with other estimation approaches, assessing their performance in terms of convergence rate, bias, efficiency, and type I error rate. The findings indicate that cFSR outperforms UFSR while maintaining the conceptual simplicity of UFSR. We encourage behavioral, educational, and social science researchers to avoid UFSR and adopt cFSR as an alternative to SEM.",
+    "authors": [
+      "Jasper Bogaert",
+      "Wen Wei Loh",
+      "Y. Rosseel"
+    ],
+    "venue": "Educational and Psychological Measurement",
+    "doi": "10.1177/00131644251399588",
+    "arxiv_id": "",
+    "citation_count": 2,
+    "short_citation": "Bogaert et al. (2026, Educational and Psychological Measurement)",
+    "resolves": "doi:10.1177/00131644251399588",
+    "paper_id": "P15"
+  },
+  {
+    "source": "arxiv",
+    "title": "Identification and Scaling of Latent Variables in Ordinal Factor Analysis",
+    "identifier": "http://arxiv.org/abs/2501.06094v3",
+    "year": 2025,
+    "abstract": "Social science researchers are generally accustomed to treating ordinal variables as though they are continuous. In this paper, we consider how identification constraints in ordinal factor analysis can mimic the treatment of ordinal variables as continuous. We describe model constraints that lead to latent variable predictions equaling the average of ordinal variables. This result leads us to propose minimal identification constraints, which we call \"integer constraints,\" that center the latent variables around the scale of the observed, integer-coded ordinal variables. The integer constraints lead to intuitive model parameterizations because researchers are already accustomed to thinking about ordinal variables as though they are continuous. We provide a proof that our proposed integer constraints are indeed minimal identification constraints, as well as an illustration of how integer constraints work with real data. We also provide simulation results indicating that integer constraints are similar to other identification constraints in terms of estimation convergence and admissibility.",
+    "authors": [
+      "Edgar C. Merkle",
+      "Sonja D. Winter",
+      "Ellen Fitzsimmons"
+    ],
+    "venue": "arXiv preprint",
+    "doi": "",
+    "arxiv_id": "2501.06094v3",
+    "citation_count": null,
+    "short_citation": "Merkle et al. (2025, arXiv preprint)",
+    "resolves": "arXiv:2501.06094v3",
+    "paper_id": "P29"
+  }
+]

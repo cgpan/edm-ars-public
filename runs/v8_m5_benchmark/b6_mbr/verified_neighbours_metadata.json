@@ -1,0 +1,92 @@
+[
+  {
+    "source": "semantic_scholar",
+    "title": "Bias-corrected method of moments estimators for dynamic panel data models",
+    "identifier": "https://doi.org/10.1016/J.ECOSTA.2021.07.001",
+    "year": 2021,
+    "abstract": "A computationally simple bias correction for linear dynamic panel data models is proposed and its asymptotic properties are studied when the number of time periods is \ufb01xed or tends to in\ufb01nity with the number of panel units. The approach can accommodate both \ufb01xed-e\ufb00ects and random-e\ufb00ects assumptions, heteroskedastic errors, as well as higher-order autoregressive models. Panel-corrected standard errors are proposed that allow for robust inference in dynamic models with cross-sectionally correlated errors. Monte Carlo experiments suggest that under the assumption of strictly exogenous regressors the bias-corrected method of moment estimator outperforms popular GMM estimators in terms of e\ufb03ciency and correctly sized tests.",
+    "authors": [
+      "J. Breitung",
+      "S. Kripfganz",
+      "K. Hayakawa"
+    ],
+    "venue": "Econometrics and Statistics",
+    "doi": "10.1016/J.ECOSTA.2021.07.001",
+    "arxiv_id": "",
+    "citation_count": 116,
+    "short_citation": "Breitung et al. (2021, Econometrics and Statistics)",
+    "resolves": "doi:10.1016/J.ECOSTA.2021.07.001",
+    "paper_id": "P20"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Dynamic Structural Equation Models with Missing Data: Data Requirements on N and T",
+    "identifier": "https://doi.org/10.1080/10705511.2023.2287967",
+    "year": 2024,
+    "abstract": "Abstract Dynamic structural equation modeling (DSEM) is a useful technique for analyzing intensive longitudinal data. A challenge of applying DSEM is the missing data problem. The impact of missing data on DSEM, especially on widely applied DSEM such as the two-level vector autoregressive (VAR) cross-lagged models, however, is understudied. To fill the research gap, we evaluated how well the fixed effects and variance parameters in two-level bivariate VAR models are recovered under different missingness percentages, sample sizes, the number of time points, and heterogeneity in missingness distributions through two simulation studies. To facilitate the use of DSEM under customized data and model scenarios (different from those in our simulations), we provided illustrative examples of how to conduct Monte Carlo simulations in Mplus to determine whether a data configuration is sufficient to obtain accurate and precise results from a specific DSEM.",
+    "authors": [
+      "Yuan Fang",
+      "Li-Juan Wang"
+    ],
+    "venue": "Structural equation modeling : a multidisciplinary journal",
+    "doi": "10.1080/10705511.2023.2287967",
+    "arxiv_id": "",
+    "citation_count": 30,
+    "short_citation": "Fang & Wang (2024, Structural equation modeling : a multidisciplinary journal)",
+    "resolves": "doi:10.1080/10705511.2023.2287967",
+    "paper_id": "P28"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Skewness and Staging: Does the Floor Effect Induce Bias in Multilevel AR(1) Models?",
+    "identifier": "https://doi.org/10.1080/00273171.2023.2254769",
+    "year": 2023,
+    "abstract": "Abstract Multilevel autoregressive models are popular choices for the analysis of intensive longitudinal data in psychology. Empirical studies have found a positive correlation between autoregressive parameters of affective time series and the between-person measures of psychopathology, a phenomenon known as the staging effect. However, it has been argued that such findings may represent a statistical artifact: Although common models assume normal error distributions, empirical data (for instance, measurements of negative affect among healthy individuals) often exhibit the floor effect, that is response distributions with high skewness, low mean, and low variability. In this paper, we investigated whether\u2014and to what extent\u2014the floor effect leads to erroneous conclusions by means of a simulation study. We describe three dynamic models which have meaningful substantive interpretations and can produce floor-effect data. We simulate multilevel data from these models, varying skewness independent of individuals\u2019 autoregressive parameters, while also varying the number of time points and cases. Analyzing these data with the standard multilevel AR(1) model we found that positive bias only occurs when modeling with random residual variance, whereas modeling with fixed residual variance leads to negative bias. We discuss the implications of our study for data collection and modeling choices",
+    "authors": [
+      "M. M. Haqiqatkhah",
+      "O. Ryan",
+      "E. Hamaker"
+    ],
+    "venue": "Multivariate Behavioral Research",
+    "doi": "10.1080/00273171.2023.2254769",
+    "arxiv_id": "",
+    "citation_count": 17,
+    "short_citation": "Haqiqatkhah et al. (2023, Multivariate Behavioral Research)",
+    "resolves": "doi:10.1080/00273171.2023.2254769",
+    "paper_id": "P5"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "A \"Within/Between Problem\" Primer: About (Not) Separating Within-Person Variance and Between-Person Variance in Psychology.",
+    "identifier": "https://doi.org/10.31234/osf.io/7zgkx",
+    "year": 2023,
+    "abstract": "Whenever we measure a psychological variable for multiple persons we typically capture both stable differences between persons, resulting in ``between-person variance'', and fluctuations within a person over time, resulting in ``within-person variance''. Both types of variance are of key interest to psychology: Stable differences between persons are the main interest in psychological research on, for example, traits and risk factors. Variation in variables over time are the main interest in studies that focus on psychological processes, change, and development. Failing to distinguishing between these sources of variance in our data can quickly result in wrong conclusions about both types of variation. This is an essential problem for all studies with data from multiple persons \u2013 cross-sectional and longitudinal. However, for many psychologists the problem with failing to distinguish within- and between-person variance remains obscure. My aim is to provide an entry-level review of the problem: To elucidate related jargon, the potential consequences of the problem, and various practical solutions to it. To illustrate the problem, I provide an online app in which researchers can change various settings to see how they influence the conclusions of analyses.",
+    "authors": [
+      "N. Schuurman"
+    ],
+    "venue": "",
+    "doi": "10.31234/osf.io/7zgkx",
+    "arxiv_id": "",
+    "citation_count": 18,
+    "short_citation": "Schuurman (2023)",
+    "resolves": "doi:10.31234/osf.io/7zgkx",
+    "paper_id": "P30"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "When Do Missed Prompts Matter? A Simulation and Empirical Sensitivity Study of Structured Nonresponse in Intensive Longitudinal Assessment",
+    "identifier": "https://doi.org/10.1037/pas0001513",
+    "year": 2026,
+    "abstract": "Inference in intensive longitudinal assessment depends on whether observed prompts adequately represent the construct or phenomenon under scrutiny. When missed prompts are systematically related to unobserved momentary states, response rate summaries and missing-data-adjusted estimates may underestimate clinically meaningful outcomes. Using suicidal ideation as a high-stakes exemplar, this project evaluated structured nonresponse in two linked studies. Study 1 used Monte Carlo simulation to examine recovery of complete-schedule momentary SI prevalence across response mechanism (MCAR, MAR, symptom-dependent MNAR, disengagement-driven MNAR), target response rate, and volatility-dependent missingness. Simulation parameters were determined based on empirical research and calibration to varied MNAR assumptions. Six estimators were evaluated: observed-response mean, last observation carried forward, G-computation, inverse probability weighting, augmented inverse probability weighting, targeted maximum likelihood estimation. Under MCAR and MAR estimators were approximately unbiased or modest with coverage deterioration in lower-response and volatility-dependent conditions. Under MNAR mechanisms, all estimators underestimated complete-schedule prevalence. Study 2 applied delta-shift sensitivity analysis to an open EMA dataset. Even with 90.3% item observability, stronger outcome-enrichment assumptions for missed prompts increased estimated complete-schedule prevalence from 5.94% to 7.24%. Findings indicate that high response rates and robust estimators do not guarantee valid intensive longitudinal assessment when nonresponse is structured by unobserved risk states. Simulation and empirical illustration results should be considered in the context of study parameter and calibration decisions. Design-stage planning and delta-shift sensitivity analyses can help researchers evaluate, reduce, and transparently report potential bias from structured nonresponse.",
+    "authors": [
+      "Aleksandrs Karnick"
+    ],
+    "venue": "Psychological Assessment",
+    "doi": "10.1037/pas0001513",
+    "arxiv_id": "",
+    "citation_count": 0,
+    "short_citation": "Karnick (2026, Psychological Assessment)",
+    "resolves": "doi:10.1037/pas0001513",
+    "paper_id": "P17"
+  }
+]

@@ -1,0 +1,75 @@
+[
+  {
+    "source": "semantic_scholar",
+    "title": "When the sandwich makes you hesitate, replicate: on sampling variance estimation of multilevel models under complex sample design",
+    "identifier": "https://doi.org/10.1186/s40536-026-00285-y",
+    "year": 2026,
+    "abstract": "Large-scale surveys routinely rely on complex sample designs, necessitating special consideration of sampling variance estimation in multilevel models (MLM). While the sandwich estimator is widely used for this purpose, its implementation, particularly regarding stratification and weighting, remains challenging. Alternatively, the lesser-known replication methods provide a valid alternative; but they are often misunderstood as being only suitable for single-level models and are not widely supported by software packages. This paper clarifies key aspects of implementing both methods under two-level MLM common in large-scale surveys. We provide practical guidance on incorporating sample weights, correctly identifying variance strata for sandwich estimation, and applying replication-based variance estimation in MLM. Two simulation studies evaluate the performance of each method under correct and incorrect specifications, including omission of informative level-1 weights. Results demonstrate that the sandwich estimator and replication methods yield comparable variance estimates when implemented correctly and highlight the consequences of common misapplications. An empirical example using TIMSS 2015 Australia data is used to illustrate these issues in practice. This work contributes to improved methodological soundness in multilevel modeling and calls for expanded software support for replication methods in MLM.",
+    "authors": [
+      "Xia-Ying Zheng",
+      "Sheng-Hai Dai",
+      "Antranik T. Kirakosian"
+    ],
+    "venue": "Large-scale Assessments in Education",
+    "doi": "10.1186/s40536-026-00285-y",
+    "arxiv_id": "",
+    "citation_count": 1,
+    "short_citation": "Zheng et al. (2026, Large-scale Assessments in Education)",
+    "resolves": "doi:10.1186/s40536-026-00285-y",
+    "paper_id": "P8"
+  },
+  {
+    "source": "crossref",
+    "title": "A Bootstrap Variance Estimation Method for Multistage Sampling and Two-Phase Sampling When Poisson Sampling Is Used at the Second Phase",
+    "identifier": "https://doi.org/10.3390/stats5020019",
+    "year": 2022,
+    "abstract": "The bootstrap method is often used for variance estimation in sample surveys with a stratified multistage sampling design. It is typically implemented by producing a set of bootstrap weights that is made available to users and that accounts for the complexity of the sampling design. The Rao\u2013Wu\u2013Yue method is often used to produce the required bootstrap weights. It is valid under stratified with-replacement sampling at the first stage or fixed-size without-replacement sampling provided the first-stage sampling fractions are negligible. Some surveys use designs that do not satisfy these conditions. We propose a simple and unified bootstrap method that addresses this limitation of the Rao\u2013Wu\u2013Yue bootstrap weights. This method is applicable to any multistage sampling design as long as valid bootstrap weights can be produced for each distinct stage of sampling. Our method is also applicable to two-phase sampling designs provided that Poisson sampling is used at the second phase. We use this design to model survey nonresponse and derive bootstrap weights that account for nonresponse weighting. The properties of our bootstrap method are evaluated in three limited simulation studies.",
+    "authors": [
+      "Jean-Fran\u00e7ois Beaumont",
+      "Nelson \u00c9mond"
+    ],
+    "venue": "Stats",
+    "doi": "10.3390/stats5020019",
+    "arxiv_id": "",
+    "citation_count": 17,
+    "short_citation": "Beaumont & \u00c9mond (2022, Stats)",
+    "resolves": "doi:10.3390/stats5020019",
+    "paper_id": "P30"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Fitting marginalized two-part models to semicontinuous survey data arising from complex samples.",
+    "identifier": "https://doi.org/10.1111/1475-6773.13648",
+    "year": 2021,
+    "abstract": "OBJECTIVE\nTo accurately model semicontinuous data from complex surveys, we extend marginalized two-part models to a design-based inferential framework and provide guidance on incorporating complex sample designs.\n\n\nDATA SOURCES\n2014 Medical Expenditure Panel Survey (MEPS).\n\n\nSTUDY DESIGN\nWe describe the use of pseudo-Maximum Likelihood Estimation and Jackknife Repeated Replication for estimating model parameters and sampling variance, respectively. We illustrate our approach using MEPS, modeling total healthcare expenditures in 2014 as a function of respondents' age and family income. We provide SAS and R code for implementing the extension, assessing model-fit indices, and evaluating the need to incorporate complex sampling features.\n\n\nDATA EXTRACTION METHODS\nData obtained from www.meps.ahrq.gov.\n\n\nPRINCIPLE FINDINGS\nA 100 percentage-point increase in family income as a percent of the federal poverty level was associated with a 5%-6% increase in healthcare spending. People over 65 had an increase of 4-5 times compared to those younger. Accounting for complex sampling in the models led to different parameter estimates and wider confidence intervals than the unweighted models. Ignoring complex sampling could lead to inaccurate finite population inference.\n\n\nCONCLUSION\nResearchers should account for complex sampling features when analyzing semicontinuous data from surveys.",
+    "authors": [
+      "V. Smith",
+      "Brady T. West",
+      "Shi-Yu Zhang"
+    ],
+    "venue": "Health Services Research",
+    "doi": "10.1111/1475-6773.13648",
+    "arxiv_id": "",
+    "citation_count": 4,
+    "short_citation": "Smith et al. (2021, Health Services Research)",
+    "resolves": "doi:10.1111/1475-6773.13648",
+    "paper_id": "P24"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Design-Based Variance Estimation for Modern Heterogeneity-Robust Difference-in-Differences Estimators",
+    "identifier": "arXiv:2605.04124",
+    "year": 2026,
+    "abstract": "Modern heterogeneity-robust difference-in-differences estimators derive their asymptotic properties under iid, cluster, or fixed-design frameworks that abstract from complex survey sampling, yet practitioners routinely apply them to nationally representative surveys with stratified cluster designs. We show that, under standard regularity conditions, the influence functions of each smooth IF-based or regression-based modern DiD estimator satisfy Binder's (1983) smoothness conditions, so the standard stratified-cluster variance formula applied to their values produces design-consistent standard errors. A Monte Carlo study with 66,000 replications shows where the design effect comes from. HC1 standard errors that treat observations as iid produce coverage as low as 34% under a baseline survey design and below 11% under informative sampling. Combining the survey-weighted point estimate with PSU-level clustering - the practitioner's cluster=psu heuristic - recovers near-nominal coverage across all scenarios. Adding strata and finite-population corrections yields incremental precision but is not required for valid coverage. Survey-weighted doubly robust estimation produces well-calibrated inference when parallel trends hold only conditionally. An NHANES illustration of the ACA dependent coverage provision shows that point estimates and standard errors change substantively - enough to reverse significance conclusions - when the survey design is accounted for. We provide diff-diff (https://github.com/igerber/diff-diff), an open-source Python package implementing design-based variance for fifteen modern DiD estimators.",
+    "authors": [
+      "I. Gerber"
+    ],
+    "venue": "",
+    "doi": "",
+    "arxiv_id": "2605.04124",
+    "citation_count": 0,
+    "short_citation": "Gerber (2026)",
+    "resolves": "arXiv:2605.04124",
+    "paper_id": "P4"
+  }
+]

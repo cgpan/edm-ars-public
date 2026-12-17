@@ -1,0 +1,64 @@
+{
+  "schema_version": "v7-phase2-bridge/1",
+  "ran": true,
+  "pre_freeze_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "critiques": [
+    {
+      "severity": "critical",
+      "code": "ALPHA_INCONSISTENCY",
+      "issue": "Nominal level conflicts across the protocol: extra.nominal_coverage is 0.95, the performance measure assumes 0.95, focal cells use alpha=0.10, and stress_small_subgroup uses alpha=0.05. Coverage targets and MCSE claims are therefore not reproducible.",
+      "concrete_fix": "Fix one nominal level per cell in the ADEMP, state the target coverage explicitly for each cell, and recompute MCSE at that target (0.0067 at 0.90, 0.0050 at 0.95) before freezing."
+    },
+    {
+      "severity": "critical",
+      "code": "ESTIMAND_UNIT_WEIGHTING",
+      "issue": "The target population is ambiguous: a new observation drawn uniformly over units versus a new cluster drawn with equal weight. Cluster-size weighting in CW-HCP only corrects a mismatch under one of these definitions, and the DGP makes N_j independent of Y.",
+      "concrete_fix": "Define the sampling mechanism for test units and clusters, state whether N_j affects the target, and pre-specify the weighting rationale. Report results under both definitions as a sensitivity analysis."
+    },
+    {
+      "severity": "major",
+      "code": "NEUTRALITY_ARM_MISMATCH",
+      "issue": "CW-HCP adds cluster weights, a finite-sample correction, and a shrinkage constant of 25 plus a fallback threshold of 20, none of which are tuned for MCP or SCP. The comparison is therefore not matched and favours the proposed method.",
+      "concrete_fix": "Give all arms the same finite-sample correction and fallback rules, pre-specify the shrinkage constant with a sensitivity grid applied equally, and add an ablation arm that isolates the weighting from the shrinkage."
+    },
+    {
+      "severity": "major",
+      "code": "DGP_SPEC_GAPS",
+      "issue": "The kappa labels 1, 2, 4 do not measure imbalance, the balanced truncation is unspecified, and K=8 has no mean effects for groups 4 to 8 and unnormalised 1/g probabilities. Subgroup G also drives variance, so subgroup coverage is confounded with heteroskedasticity.",
+      "concrete_fix": "Report the realised cluster-size coefficient of variation per cell, normalise all subgroup probabilities, specify mean effects for every subgroup, and state the variance-subgroup confound as a limitation or add a variance-independent subgroup."
+    },
+    {
+      "severity": "major",
+      "code": "ELS_EMPIRICAL_VALIDITY",
+      "issue": "The ELS:2002 illustration ignores complex survey weights and design effects in calibration, uses a single split, and has a small number of schools. Its rankings may not validate the simulation claims, and the kill criteria are not operationalised for it.",
+      "concrete_fix": "Use repeated random school splits with reported spread, apply design-based weights in a weighted arm, define numerical thresholds for the kill comparison, and state that the empirical section tests transportability only."
+    },
+    {
+      "severity": "minor",
+      "code": "SEED_REPLICATION_UNCLEAR",
+      "issue": "Three seeds are listed, but it is unclear whether each seed runs the full 1,900 replications per cell or whether seeds are pooled. The gap memo hash is also not verified against the frozen memo.",
+      "concrete_fix": "State that each seed runs 1,900 replications per cell, report seed-level results and their spread, and verify the memo SHA-256 against the frozen file before execution."
+    }
+  ],
+  "verdict": "PATCH_REQUIRED",
+  "patched_pre_freeze": true,
+  "post_patch_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "final_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "frozen_protocol_sha256": "0fe4213f3a9c2f09b361805bd35ae0b7725faaa223f881c4ca5067347341b1bd",
+  "timestamp": "2026-12-16T23:36:20+00:00"
+}

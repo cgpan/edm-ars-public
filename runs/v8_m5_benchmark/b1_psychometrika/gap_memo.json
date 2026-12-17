@@ -1,0 +1,94 @@
+{
+  "assumptions": [
+    "Ordinal indicators follow a graded response / ordinal CFA model with configural invariance across clusters.",
+    "Cluster-level latent means may vary; within-cluster measurement model is correctly specified.",
+    "Plausible values are drawn from the posterior of the latent variable conditional on item responses and covariates.",
+    "Croon correction uses consistent estimates of factor-score reliability and measurement-error covariance."
+  ],
+  "candidate_contribution": "A factorial simulation and TIMSS 2023 empirical comparison of three secondary-regression estimators for ordinal multi-item scales under varying reliability, item skewness, and cluster ICC: (1) Croon bias-corrected two-step factor-score regression, (2) plausible-value imputation with Rubin pooling, and (3) uncorrected factor-score regression as a baseline. The study derives finite-sample bias and coverage conditions for each estimator when the measurement model is ordinal (WLSMV/polychoric) and the structural model includes school-level clustering, and provides practical decision rules for Psychometrika readers.",
+  "estimand": "Population structural regression coefficient beta relating a latent predictor eta to a latent outcome zeta (or observed outcome) in a two-level model with ordinal indicators, plus its standard error and 95% confidence-interval coverage.",
+  "extra": {
+    "ai_proposed_requires_human_confirmation": false,
+    "candidate_id": 1,
+    "critic_scores": {
+      "feasibility": 5.5,
+      "novelty": 6.5,
+      "overall": 6.2,
+      "rigor": 6.5
+    },
+    "domain": "psychology",
+    "estimated_cpu_minutes": 12,
+    "human_confirmed_at": "2026-12-16T23:25:11+00:00",
+    "proposed_arms": [
+      "Arm A: Croon bias-corrected two-step estimator with ordinal CFA (WLSMV) first stage and cluster-robust second-stage covariance.",
+      "Arm B: Plausible-value imputation (multiple draws from the ordinal latent posterior) with Rubin's rules and cluster-aware pooling.",
+      "Arm C: Uncorrected factor-score regression (regression/Bartlett scores) as a naive baseline."
+    ],
+    "proposed_factorial_factors": [
+      "Scale reliability (low 0.6, medium 0.8, high 0.9)",
+      "Item skewness / threshold asymmetry (symmetric vs. skewed ordinal categories)",
+      "Cluster ICC (0.0, 0.1, 0.25)",
+      "Number of plausible values (5 vs. 20) for Arm B",
+      "Cluster size (small vs. large)"
+    ],
+    "recommended_dataset": "TIMSS_2023",
+    "short_title": "Ordinal Two-Step Structural Estimation under Clustering: Croon, Plausible Values, and Factor-Score Regression Compared",
+    "slug": "ordinal_two_step_clustered_comparison",
+    "target_journal": "PSYCHOMETRIKA",
+    "target_venue": "PSYCHOMETRIKA",
+    "verified_neighbours_count": 5
+  },
+  "failure_evidence": "Existing work compares factor-score regression and SEM mostly for continuous indicators and single-level data (Bogaert et al. (2022, Educational and Psychological Measurement), Bogaert et al. (2026, Educational and Psychological Measurement), Williams et al. (2024, Clinical psychological science : a journal of the Association for Psychological Science)); multilevel factor-score regression (Devlieger & Rosseel (2020, Multivariate Behavioral Research)) and plausible-value generation for multilevel models (Zheng (2023, British Journal of Mathematical & Statistical Psychology)) are developed separately, and ordinal factor analysis identification/scaling issues (Merkle et al. (2025, arXiv preprint), Mar\u00f4co (2024, Stats)) are not integrated into a unified comparison of secondary-regression estimators under clustering.",
+  "gap_type": "neutral_comparison",
+  "kill_criteria": [
+    "All three estimators produce indistinguishable bias and coverage across the entire factorial grid.",
+    "Croon correction fails to improve over uncorrected FSR even at high reliability.",
+    "PV imputation cannot be implemented reliably for ordinal indicators in the available software."
+  ],
+  "nearest_neighbours": [
+    {
+      "citation": "Bogaert et al. (2022, Educational and Psychological Measurement) \u2014 A Small Sample Correction for Factor Score Regression",
+      "contribution": "Small-sample correction for factor-score regression and comparison with Croon's method.",
+      "leaves_open": "Does not address ordinal indicators, clustering, or plausible-value imputation.",
+      "resolves": "doi:10.1177/00131644221105505"
+    },
+    {
+      "citation": "Devlieger & Rosseel (2020, Multivariate Behavioral Research) \u2014 Multilevel Factor Score Regression",
+      "contribution": "Multilevel factor-score regression extending Croon's approach.",
+      "leaves_open": "Does not compare against plausible-value imputation or ordinal measurement models.",
+      "resolves": "doi:10.1080/00273171.2019.1661817"
+    },
+    {
+      "citation": "Zheng (2023, British Journal of Mathematical & Statistical Psychology) \u2014 On generating plausible values for multilevel modelling with large-scale-assessment data.",
+      "contribution": "Plausible-value generation for multilevel modeling in large-scale assessments.",
+      "leaves_open": "Focuses on PV generation, not on head-to-head comparison with Croon-corrected two-step estimators under ordinality.",
+      "resolves": "doi:10.1111/bmsp.12326"
+    },
+    {
+      "citation": "Bogaert et al. (2026, Educational and Psychological Measurement) \u2014 Consistent Factor Score Regression: A Better Alternative for Uncorrected Factor Score Regression?",
+      "contribution": "Consistent factor-score regression as an alternative to uncorrected FSR.",
+      "leaves_open": "Single-level, continuous-indicator focus; no ordinal or clustered comparison.",
+      "resolves": "doi:10.1177/00131644251399588"
+    },
+    {
+      "citation": "Merkle et al. (2025, arXiv preprint) \u2014 Identification and Scaling of Latent Variables in Ordinal Factor Analysis",
+      "contribution": "Identification and scaling issues in ordinal factor analysis.",
+      "leaves_open": "Does not evaluate downstream structural regression estimators or clustering.",
+      "resolves": "arXiv:2501.06094v3"
+    }
+  ],
+  "sign_off": "approved",
+  "sign_off_note": "[B1] Owner-approved M5 6-domain benchmark execution",
+  "success_criteria": [
+    "Simulation identifies clear regimes where each estimator achieves nominal 95% CI coverage.",
+    "Empirical TIMSS 2023 illustration shows non-trivial differences among estimators that are explained by simulation findings.",
+    "Decision rules are stated in terms of reliability, skewness, and ICC thresholds."
+  ],
+  "what_real_data_would_show": "On TIMSS 2023 Grade 8 mathematics, comparing school-context regression coefficients estimated via the three approaches using ordinal multi-item scales and 5 plausible values, quantifying practical differences in beta, SE, and substantive conclusions.",
+  "what_simulation_would_show": "Bias, RMSE, and CI coverage of beta across reliability, skewness, and ICC; expected to show Croon correction removes attenuation bias at high reliability but degrades under severe skewness and high ICC, while PV imputation has higher variance but better coverage when the ordinal posterior is well approximated.",
+  "when_the_new_method_should_not_win": [
+    "When indicators are continuous and reliability is high, uncorrected FSR may be adequate and simpler.",
+    "When ICC is near zero and sample size is large, single-level PV imputation may match Croon correction with less complexity.",
+    "When the measurement model is misspecified, no two-step correction is guaranteed to outperform full-information SEM."
+  ]
+}

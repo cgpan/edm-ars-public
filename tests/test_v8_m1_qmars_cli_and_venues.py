@@ -44,7 +44,7 @@ LEGACY_VENUES = ("AERA_OPEN", "EDM", "JEDM", "JLA")
 
 
 def test_qmars_package_identity() -> None:
-    assert qmars.__version__ == "8.0.0-dev"
+    assert qmars.__version__ == "8.0.0"
     assert qmars.SYSTEM_NAME == "QMARS"
     assert qmars.SYSTEM_FULL_NAME == "Quantitative Methods Automated Research System"
 
@@ -432,7 +432,7 @@ def test_qmars_cli_subcommands_and_delegation_via_subprocess(tmp_path: Path) -> 
         timeout=30,
         check=True,
     )
-    assert "QMARS 8.0.0-dev" in ver_proc.stdout
+    assert "QMARS 8.0.0" in ver_proc.stdout
 
     # 2. `python -m qmars onboard --help` delegates to src.dataset_stage
     onb_proc = subprocess.run(

@@ -1,0 +1,58 @@
+{
+  "schema_version": "v7-phase2-bridge/1",
+  "ran": true,
+  "pre_freeze_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "critiques": [
+    {
+      "severity": "critical",
+      "code": "DGP_NULL_NOT_MCAR",
+      "issue": "The null_baseline cell is labelled MCAR-like, but its attrition logit keeps the covariate slopes 0.5 X1, 0.4 X2 and 0.3 Y0. Only delta is varied, so this cell is MAR, and no true MCAR condition is tested.",
+      "concrete_fix": "Add a true MCAR cell with all covariate and outcome slopes set to zero, and relabel null_baseline as MAR-null or drop it. Report MCAR, MAR and MNAR results separately."
+    },
+    {
+      "severity": "major",
+      "code": "SENS_GRID_ORACLE",
+      "issue": "The AIPW sensitivity grid uses the same delta values as the true DGP cells. Evaluating at the true delta is an oracle analysis, and the grid's scale and dependence on the outcome model are not defined.",
+      "concrete_fix": "Fix the analysis-side delta grid independently of the true delta. Report bias across a misspecified grid and state the delta scale, for example as a shift in SD units of Y1 on the logit scale."
+    },
+    {
+      "severity": "major",
+      "code": "FACTORIAL_DEVIATION",
+      "issue": "The approved memo specifies a full factorial over attrition 20/40/60%, auxiliary availability, variance type, and gap size 0/0.3/0.6. The protocol fixes attrition at 30%, gap at 0.6, and runs only five cells, which is an undocumented deviation from the approved design.",
+      "concrete_fix": "Either implement the approved factorial factors or record a documented, approved amendment that reduces the design before SHA-256 freeze, with its justification."
+    },
+    {
+      "severity": "major",
+      "code": "MNAR_SCALE_UNDEFINED",
+      "issue": "The MNAR parameter delta multiplies Y1 on the logit scale, but Y1 units and the SD-based labels (0.25, 0.5, 1.0 SD) are not reconciled. The severity of cells is therefore not comparable across outcome scales or the real-data illustration.",
+      "concrete_fix": "Standardize Y1 before the attrition model, define delta as a log-odds change per SD of Y1, and report the implied attrition difference across the retained and dropped groups in each cell."
+    },
+    {
+      "severity": "minor",
+      "code": "MCSE_BIAS_MISSING",
+      "issue": "The coverage MCSE of 0.005 at R=1,900 is correct, but no MCSE is specified for bias or RMSE. The seeds list gives three seeds with no stated role in the analysis.",
+      "concrete_fix": "State MCSE formulas for bias and RMSE per cell. Explain whether the three seeds are replicate streams or a sensitivity check, and pre-specify how results across seeds are pooled."
+    }
+  ],
+  "verdict": "PATCH_REQUIRED",
+  "patched_pre_freeze": true,
+  "post_patch_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "final_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "frozen_protocol_sha256": "f462f1bbec9b3376273f728678ab4fac83d8b69c6b5c118cfe5964274132b01a",
+  "timestamp": "2026-12-16T23:26:42+00:00"
+}

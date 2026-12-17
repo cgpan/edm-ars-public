@@ -1,0 +1,90 @@
+{
+  "assumptions": [
+    "The survey design is stratified with clusters (PSUs) and unequal inclusion probabilities.",
+    "Taylor sandwich SEs rely on asymptotic normality and correct linearization of the weighted regression estimator.",
+    "Delete-a-group jackknife replicate weights are constructed by deleting groups of PSUs within strata.",
+    "Informative sampling may induce correlation between weights and outcomes."
+  ],
+  "candidate_contribution": "A neutral comparison of Taylor linearization sandwich SEs and delete-a-group jackknife replicate variance estimation for design-weighted regression, focusing on how the number of PSUs per stratum, stratification strength, and informative sampling affect SE calibration and CI coverage. The study identifies practical thresholds where sandwich SEs become unreliable and jackknife is necessary, using ESS Round 6 as a cross-national illustration.",
+  "estimand": "Design-based sampling variance of regression coefficients beta and coverage of 95% confidence intervals under stratified multistage sampling.",
+  "extra": {
+    "ai_proposed_requires_human_confirmation": false,
+    "candidate_id": 1,
+    "critic_scores": {
+      "feasibility": 6.0,
+      "novelty": 4.5,
+      "overall": 5.25,
+      "rigor": 5.5
+    },
+    "domain": "biostatistics",
+    "estimated_cpu_minutes": 15,
+    "human_confirmed_at": "2026-12-16T23:25:11+00:00",
+    "proposed_arms": [
+      "Arm A: Design-weighted regression with Taylor linearization sandwich SEs.",
+      "Arm B: Design-weighted regression with delete-a-group jackknife replicate variance estimation (G=10 groups).",
+      "Arm C: Design-weighted regression with delete-a-group jackknife (G=20 groups).",
+      "Arm D: Unweighted OLS with model-based SEs (naive baseline)."
+    ],
+    "proposed_factorial_factors": [
+      "Number of PSUs per stratum (small: 2-5, moderate: 6-15, large: >15)",
+      "Stratification strength (weak, moderate, strong)",
+      "Weight informativeness (none, moderate, strong)",
+      "Jackknife group count (G=10, G=20)",
+      "Sample size"
+    ],
+    "recommended_dataset": "ESS_Round_6_2012",
+    "short_title": "Delete-a-group jackknife vs Taylor sandwich SEs for design-weighted regression: PSU count and stratification effects",
+    "slug": "jackknife_vs_sandwich_psu_stratification",
+    "target_journal": "Statistics in Medicine",
+    "target_venue": "STATISTICS_IN_MEDICINE",
+    "verified_neighbours_count": 4
+  },
+  "failure_evidence": "Zheng et al. (2026, Large-scale Assessments in Education) notes sandwich SE implementation challenges with stratification and weighting and that replicate methods are often misunderstood; Beaumont & \u00c9mond (2022, Stats) develops bootstrap variance for multistage designs but does not compare delete-a-group jackknife to sandwich SEs for regression; Smith et al. (2021, Health Services Research) uses jackknife repeated replication without a systematic comparison to sandwich SEs; no study quantifies PSU-count thresholds for sandwich SE reliability under informative sampling.",
+  "gap_type": "neutral_comparison",
+  "kill_criteria": [
+    "If sandwich and jackknife SEs are nearly identical across all PSU-count conditions, the comparison is uninformative.",
+    "If ESS_Round_6_2012 lacks sufficient design information to construct delete-a-group jackknife replicates, the candidate must be revised or killed.",
+    "If coverage differences are negligible even with few PSUs, the study lacks practical impact."
+  ],
+  "nearest_neighbours": [
+    {
+      "citation": "Zheng et al. (2026, Large-scale Assessments in Education) \u2014 When the sandwich makes you hesitate, replicate: on sampling variance estimation of multilevel models under complex sample design",
+      "contribution": "Discusses sandwich vs replicate variance estimation for multilevel models under complex designs.",
+      "leaves_open": "Does not provide a systematic comparison of sandwich SEs and delete-a-group jackknife for linear regression across PSU-count and stratification conditions.",
+      "resolves": "doi:10.1186/s40536-026-00285-y"
+    },
+    {
+      "citation": "Beaumont & \u00c9mond (2022, Stats) \u2014 A Bootstrap Variance Estimation Method for Multistage Sampling and Two-Phase Sampling When Poisson Sampling Is Used at the Second Phase",
+      "contribution": "Develops bootstrap variance estimation for multistage and two-phase sampling.",
+      "leaves_open": "Does not compare delete-a-group jackknife to Taylor sandwich SEs or evaluate PSU-count thresholds.",
+      "resolves": "doi:10.3390/stats5020019"
+    },
+    {
+      "citation": "Smith et al. (2021, Health Services Research) \u2014 Fitting marginalized two-part models to semicontinuous survey data arising from complex samples.",
+      "contribution": "Applies jackknife repeated replication to two-part models in complex surveys.",
+      "leaves_open": "Does not compare jackknife to sandwich SEs or study PSU-count effects on SE calibration.",
+      "resolves": "doi:10.1111/1475-6773.13648"
+    },
+    {
+      "citation": "Gerber (2026) \u2014 Design-Based Variance Estimation for Modern Heterogeneity-Robust Difference-in-Differences Estimators",
+      "contribution": "Develops design-based variance estimation for heterogeneity-robust DiD estimators under complex surveys.",
+      "leaves_open": "Focuses on DiD estimators, not a neutral comparison of sandwich vs jackknife for regression under varying PSU counts.",
+      "resolves": "arXiv:2605.04124"
+    }
+  ],
+  "sign_off": "approved",
+  "sign_off_note": "[B5] Owner-approved M5 6-domain benchmark execution",
+  "success_criteria": [
+    "Simulation quantifies SE ratio and coverage across PSU-count and stratification conditions.",
+    "Real-data analysis demonstrates practical differences between sandwich and jackknife SEs on ESS_Round_6_2012.",
+    "Identification of PSU-count thresholds where sandwich SEs become unreliable.",
+    "Reproducible implementation of delete-a-group jackknife for ESS design."
+  ],
+  "what_real_data_would_show": "On ESS Round 6, countries with small PSU counts per stratum show larger discrepancies between sandwich and jackknife SEs; cross-national variation in design complexity illustrates when jackknife is necessary; regression coefficients are similar across arms but CI widths differ.",
+  "what_simulation_would_show": "With few PSUs per stratum, Taylor sandwich SEs undercover and can be unstable, while delete-a-group jackknife yields better-calibrated coverage; as PSU counts increase, sandwich and jackknife SEs converge; strong stratification amplifies sandwich SE miscalibration; informative sampling increases variance but affects both estimators similarly; G=20 jackknife improves stability over G=10 at higher cost.",
+  "when_the_new_method_should_not_win": [
+    "When the number of PSUs per stratum is large, Taylor sandwich SEs are computationally simpler and asymptotically equivalent to jackknife.",
+    "When the design is simple random sampling, model-based SEs are adequate and jackknife is unnecessary.",
+    "When computational cost is prohibitive and PSU counts are moderate, sandwich SEs may be a reasonable compromise."
+  ]
+}

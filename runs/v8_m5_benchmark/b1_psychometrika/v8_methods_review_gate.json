@@ -1,0 +1,72 @@
+{
+  "schema_version": "v8-methods-review-gate/1",
+  "timestamp": "2026-12-17T00:59:27+00:00",
+  "passed": true,
+  "overall_median": 6.286,
+  "pass_threshold": 6.2,
+  "dimension_floor": 4.5,
+  "dimension_medians": {
+    "estimand_and_identification": 6.8,
+    "ademp_design_and_mcse_sizing": 6.6,
+    "boulesteix_neutrality_and_parity": 6.6,
+    "mathematical_and_algorithmic_fidelity": 4.6,
+    "empirical_illustration_honesty": 5.2,
+    "practitioner_decision_guidance": 6.6,
+    "reproducibility_and_provenance": 7.2
+  },
+  "failed_dimensions": [],
+  "deterministic_caps": {
+    "estimand_and_identification": 10.0,
+    "ademp_design_and_mcse_sizing": 10.0,
+    "boulesteix_neutrality_and_parity": 10.0,
+    "mathematical_and_algorithmic_fidelity": 10.0,
+    "empirical_illustration_honesty": 10.0,
+    "practitioner_decision_guidance": 10.0,
+    "reproducibility_and_provenance": 10.0
+  },
+  "deterministic_flags": [],
+  "n_reviews": 3,
+  "reviewer_stage": "final_sonnet_cert",
+  "reviewer_model": "claude-sonnet-5-5",
+  "individual_reviews": [
+    {
+      "scores": {
+        "estimand_and_identification": 6.8,
+        "ademp_design_and_mcse_sizing": 7.0,
+        "boulesteix_neutrality_and_parity": 6.6,
+        "mathematical_and_algorithmic_fidelity": 4.6,
+        "empirical_illustration_honesty": 5.2,
+        "practitioner_decision_guidance": 6.8,
+        "reproducibility_and_provenance": 7.4
+      },
+      "overall": 6.343,
+      "summary": "The SHA-256 freeze is intact, with Morris MCSEs, explicit 2xMCSE tie reporting and non-win boundaries, and the regime-conditional guidance is honest. However, the Croon arm shows large positive bias (0.116 to 0.126 in the low-reliability and combined cells) that suggests an implementation or correction problem. Arm B reports exactly the same TIMSS point estimate as Arm C (30.623), while Arm A repo"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 6.8,
+        "ademp_design_and_mcse_sizing": 6.3,
+        "boulesteix_neutrality_and_parity": 5.6,
+        "mathematical_and_algorithmic_fidelity": 4.6,
+        "empirical_illustration_honesty": 5.2,
+        "practitioner_decision_guidance": 6.0,
+        "reproducibility_and_provenance": 7.2
+      },
+      "overall": 5.957,
+      "summary": "The SHA-256 freeze is intact, with a clear shared analytic estimand, Morris MCSEs, explicit 2xMCSE tie reporting and a stated non-win boundary, plus regime-conditional guidance. However, the Croon arm shows large positive bias (0.116-0.126) in low-reliability cells, and the Croon correction is described as dividing by sqrt(reliability), inconsistent with the stated beta_hat/reliability; Arm B mode"
+    },
+    {
+      "scores": {
+        "estimand_and_identification": 7.0,
+        "ademp_design_and_mcse_sizing": 6.6,
+        "boulesteix_neutrality_and_parity": 6.6,
+        "mathematical_and_algorithmic_fidelity": 4.6,
+        "empirical_illustration_honesty": 5.4,
+        "practitioner_decision_guidance": 6.6,
+        "reproducibility_and_provenance": 7.2
+      },
+      "overall": 6.286,
+      "summary": "The SHA-256 freeze is intact with no audit flags, and the paper reports Morris MCSEs, explicit 2xMCSE ties, non-win boundaries and a regime-conditional discussion. However, the Croon arm shows large positive bias that grows with low reliability, and the Arm B and Arm C SEs are poorly calibrated or inconsistent with the cluster-aware SE machinery, which points to an implementation problem. The TIMS"
+    }
+  ]
+}

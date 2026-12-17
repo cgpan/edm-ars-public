@@ -1,0 +1,64 @@
+{
+  "schema_version": "v7-phase2-bridge/1",
+  "ran": true,
+  "pre_freeze_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "critiques": [
+    {
+      "severity": "critical",
+      "code": "ARM_A_NONIDENTIFIED",
+      "issue": "Cluster-level treatment A_j is perfectly collinear with cluster fixed effects, so Arm A as specified cannot identify tau or the interaction delta. The estimator is not defined.",
+      "concrete_fix": "Drop cluster fixed effects. Regress Y on A, centered S, and A times centered S with CR2 cluster-robust SEs, or analyze cluster means. Re-derive the iATE and cATE predictions from this model."
+    },
+    {
+      "severity": "critical",
+      "code": "ARM_B_SLOPE_UNIDENTIFIED",
+      "issue": "A random slope on cluster-level treatment A_j is not identified because each cluster has one treatment value. Random intercept and slope variances are confounded with the cluster effect.",
+      "concrete_fix": "Specify a random-intercept-only model with the S interaction, or a random slope only on an individual-level covariate. State explicitly why the chosen random-effects structure is identified under the DGP."
+    },
+    {
+      "severity": "major",
+      "code": "TAU_J_UNDEFINED",
+      "issue": "The DGP writes tau_j * A_j but defines tau as a constant. Cluster-level effect heterogeneity is unspecified, so the population truths and each arm's target are ambiguous.",
+      "concrete_fix": "Either set tau_j equal to tau for all clusters and state homogeneity, or define tau_j = tau + eta_j with a distribution for eta_j. Restate the iATE and cATE formulas accordingly."
+    },
+    {
+      "severity": "major",
+      "code": "AIM2_J_NOT_CROSSED",
+      "issue": "Aim 2 claims bias and coverage mapping across J = 20, 40, 80, but only J = 20 appears in stress_3. The factorial factors in the gap memo are not fully crossed.",
+      "concrete_fix": "Either run the full crossed design over J in {20, 40, 80}, or restrict Aim 2 claims to the five listed cells and state the limitation explicitly."
+    },
+    {
+      "severity": "major",
+      "code": "NONCONVERGENCE_RULE_MISSING",
+      "issue": "No pre-specified handling of nonconvergence, boundary random-effect fits, or unstable AIPW variance. The memo's kill criterion of more than 20 percent failures at J = 20 is absent from the protocol.",
+      "concrete_fix": "Add a frozen rule for failed or boundary fits, report convergence rates with MCSEs, and include the memo's 20 percent kill threshold at J = 20. Also specify fold-size handling when J = 20 with 5 folds."
+    },
+    {
+      "severity": "minor",
+      "code": "PREREG_CLAIMS_AND_ICS_THRESHOLD",
+      "issue": "Expected-result statements, such as FE and EB targeting neither estimand and AIPW being approximately unbiased, are written as findings. The Project_STAR ICS diagnostic has no numeric threshold for declaring ICS present.",
+      "concrete_fix": "Label these as directional hypotheses, not expected results. Set a numeric ICS threshold, such as a minimum correlation of cluster size with cluster-mean outcome, that defines measurable ICS for the real-data illustration."
+    }
+  ],
+  "verdict": "PATCH_REQUIRED",
+  "patched_pre_freeze": true,
+  "post_patch_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "final_audit": {
+    "passed": true,
+    "n_critical": 0,
+    "n_major": 0,
+    "issues": []
+  },
+  "frozen_protocol_sha256": "ff613eab2a5e4a8d86cc3795e00200755e499d4bce9948d4a893cbdb270254fd",
+  "timestamp": "2026-12-16T23:40:13+00:00"
+}

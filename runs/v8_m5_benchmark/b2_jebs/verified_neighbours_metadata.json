@@ -1,0 +1,106 @@
+[
+  {
+    "source": "semantic_scholar",
+    "title": "What is estimated in cluster randomized crossover trials with informative sizes? A survey of estimands and common estimators",
+    "identifier": "https://doi.org/10.1177/09622802261470087",
+    "year": 2025,
+    "abstract": "The cluster randomized crossover (CRXO) trial, among other multi-period cluster randomized trial designs, can target average treatment effect (ATE) estimands that equally weigh the contributions of individuals (iATE), clusters (cATE), cluster-periods (cpATE), or periods (pATE). With these weighted ATE estimands, we define different forms of informative sizes, where the treatment effects vary according to cluster, period, and/or cluster-period sizes, causing these estimands to differ. Under such informative sizes, we survey which of the unweighted, inverse cluster-period size weighted, inverse cluster size weighted, and inverse period size weighted: (i) independence estimating equation, (ii) fixed effects model, (iii) exchangeable mixed effects model, and (iv) nested exchangeable mixed effects model treatment effect estimators are consistent for the aforementioned estimands in cross-sectional CRXO designs with continuous outcomes. We demonstrate that with informative sizes, the unweighted and weighted nested exchangeable mixed effects model estimators are not consistent for any meaningful estimand and can yield biased results. In contrast, the unweighted and weighted independence estimating equation, and under specific scenarios, the fixed effects model and exchangeable mixed effects model, can yield consistent and empirically unbiased estimators for meaningful estimands in CRXO trials.",
+    "authors": [
+      "Kenneth M. Lee",
+      "A. Forbes",
+      "J. Kasza",
+      "A. Copas",
+      "B. Kahan",
+      "P. Young",
+      "M. Harhay",
+      "Fan Li"
+    ],
+    "venue": "Statistical Methods in Medical Research",
+    "doi": "10.1177/09622802261470087",
+    "arxiv_id": "2505.00925",
+    "citation_count": 6,
+    "short_citation": "Lee et al. (2025, Statistical Methods in Medical Research)",
+    "resolves": "doi:10.1177/09622802261470087",
+    "paper_id": "P1"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Include an Interaction: simple and robust causal inference in cluster randomized trials with informative cluster sizes",
+    "identifier": "arXiv:2608.28943",
+    "year": 2026,
+    "abstract": "Cluster randomized trials (CRTs) can exhibit informative cluster sizes (ICS) where cluster sizes are associated with outcomes and/or treatment effects. In parallel CRTs (P-CRTs) with ICS, the individual and cluster-average treatment effects (iATE, cATE) can diverge, and the conventional linear mixed-effects model (LMM) and generalized estimating equation (GEE) with an exchangeable working correlation can yield treatment effect coefficients that are not consistent for either estimand. In light of this concern, we propose easy to implement\"cluster-size interacted models with g-computation\"(CS-g), which employ a simple two-step adjustment to standard practice: (1.) augment the appropriately weighted working LMM or GEE with a continuous cluster-size main effect and treatment x cluster-size interaction, and (2.) apply g-computation to target an interpretable marginal treatment effect estimand. We prove in P-CRTs that the appropriately weighted cluster-size interacted LMM with g-computation and more general cluster-size interacted GEE with g-computation can consistently target the iATE and cATE, among a broad class of interpretable estimands, even while allowing for ICS. Crucially, the consistency of this CS-g approach holds under arbitrary model misspecification. Furthermore, we demonstrate exact finite-sample equivalence between these robust CS-g estimators and their model-robust standardization counterparts. Across simulations with continuous and binary outcomes, the proposed CS-g estimators were unbiased, more efficient than existing consistent estimators, and returned greater power in tests for detecting ICS. Altogether, CS-g offers a simple, robust, and efficient route to target interpretable marginal estimands in P-CRTs with ICS.",
+    "authors": [
+      "Kenneth M. Lee",
+      "M. Harhay",
+      "Fan Li"
+    ],
+    "venue": "",
+    "doi": "",
+    "arxiv_id": "2608.28943",
+    "citation_count": 0,
+    "short_citation": "Lee et al. (2026)",
+    "resolves": "arXiv:2608.28943",
+    "paper_id": "P2"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Evaluating Informative Cluster Size in Cluster Randomized Trials",
+    "identifier": "https://doi.org/10.1002/sim.70762",
+    "year": 2025,
+    "abstract": "In cluster randomized trials, the individual\u2010average treatment effect (i\u2010ATE) can be different from the cluster\u2010average treatment effect (c\u2010ATE) when informative cluster size (ICS) is present, that is, when treatment effects or participant outcomes depend on cluster size. In such scenarios, mixed\u2010effects models and generalized estimating equations (GEEs) with exchangeable correlation structure are biased for both the i\u2010ATE and c\u2010ATE estimands, whereas GEEs with an independence correlation structure or analyses of cluster\u2010level summaries are recommended in practice. However, when cluster size is non\u2010informative, mixed\u2010effects models and GEEs with exchangeable correlation structure can provide unbiased estimation and notable efficiency gains over other methods. Thus, hypothesis tests for ICS would be useful to assess this key phenomenon under cluster randomization. In this work, we develop model\u2010based, model\u2010assisted, and randomization\u2010based tests for ICS in cluster randomized trials. We conduct simulation studies to examine the operating characteristics of these tests, show they have appropriate Type I error rate control and meaningful power, and contrast them to existing model\u2010based tests used in the observational study setting. The proposed tests are then applied to data from a recent cluster randomized trial, and practical recommendations for using these tests are discussed.",
+    "authors": [
+      "B. Blette",
+      "Zhe Chen",
+      "B. Kahan",
+      "A. Forbes",
+      "M. Harhay",
+      "Fan Li"
+    ],
+    "venue": "Statistics in Medicine",
+    "doi": "10.1002/sim.70762",
+    "arxiv_id": "2510.01127",
+    "citation_count": 0,
+    "short_citation": "Blette et al. (2025, Statistics in Medicine)",
+    "resolves": "doi:10.1002/sim.70762",
+    "paper_id": "P19"
+  },
+  {
+    "source": "semantic_scholar",
+    "title": "Finite-population inference for cross-fitted estimators of treatment contrasts in stratified multistage surveys",
+    "identifier": "arXiv:2610.36402",
+    "year": 2026,
+    "abstract": "Health surveys often sample clusters within strata and then individuals within clusters, and flexible outcome and treatment models complicate inference for adjusted contrasts from such surveys. We establish finite-population limit theory for survey-weighted augmented inverse-probability-weighted estimation within the double machine learning framework, using cross-fitting that keeps whole clusters together; a cross-fitted targeted maximum likelihood estimator inherits the results under additional targeting conditions. With first-stage clusters drawn by simple random sampling without replacement within strata, the theory allows arbitrary within-cluster dependence, appreciable sampling fractions, and many small strata, a few large strata, or both. Under bounded cluster sizes, a cluster-generation model and nuisance convergence-rate conditions, the estimator is asymptotically normal about the finite-population contrast, and a stability property derived from the cluster model controls the cross-fitting error without entropy conditions. The stratified ultimate-cluster variance estimator, without a first-stage finite-population correction, consistently estimates a with-replacement variance that is at least the without-replacement design variance of the normal limit, so the resulting intervals are asymptotically conservative, and exact when the excess is negligible. In simulations, near-nominal or higher coverage coexisted, in different settings, with remainder diagnostics above the study's negligibility benchmark and with inaccurate standard errors. In three Service Provision Assessment surveys from Malawi and Haiti, each frame treated as a fixed population and resampled 500 times, mean reported standard errors were 4%-20% larger than the empirical standard deviations, while coverage of whole-frame reference values was near or above nominal.",
+    "authors": [
+      "M. Karim"
+    ],
+    "venue": "",
+    "doi": "",
+    "arxiv_id": "2610.36402",
+    "citation_count": 1,
+    "short_citation": "Karim (2026)",
+    "resolves": "arXiv:2610.36402",
+    "paper_id": "P13"
+  },
+  {
+    "source": "arxiv",
+    "title": "A General Form of Covariate Adjustment in Randomized Clinical Trials",
+    "identifier": "http://arxiv.org/abs/2306.10213v2",
+    "year": 2023,
+    "abstract": "In randomized clinical trials, adjusting for baseline covariates can improve credibility and efficiency for demonstrating and quantifying treatment effects. This article studies the augmented inverse propensity weighted (AIPW) estimator, which is a general form of covariate adjustment that uses linear, generalized linear, and non-parametric or machine learning models for the conditional mean of the response given covariates. Under covariate-adaptive randomization, we establish general theorems that show a complete picture of the asymptotic normality, {efficiency gain, and applicability of AIPW estimators}. In particular, we provide for the first time a rigorous theoretical justification of using machine learning methods with cross-fitting for dependent data under covariate-adaptive randomization. Based on the general theorems, we offer insights on the conditions for guaranteed efficiency gain and universal applicability {under different randomization schemes}, which also motivate a joint calibration strategy using some constructed covariates after applying AIPW. Our methods are implemented in the R package RobinCar.",
+    "authors": [
+      "Marlena S. Bannick",
+      "Jun Shao",
+      "Jingyi Liu",
+      "Yu Du",
+      "Yanyao Yi",
+      "Ting Ye"
+    ],
+    "venue": "arXiv preprint",
+    "doi": "",
+    "arxiv_id": "2306.10213v2",
+    "citation_count": null,
+    "short_citation": "Bannick et al. (2023, arXiv preprint)",
+    "resolves": "arXiv:2306.10213v2",
+    "paper_id": "P21"
+  }
+]
