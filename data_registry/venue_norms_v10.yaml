@@ -1,0 +1,1779 @@
+# QMARS Version 10 (v10.0.0) Per-Venue Empirical & Bibliometric Manuscript Norms
+# Pure 7-bit ASCII YAML (data_registry invariant).
+# Consumed by src/research/venue_parity.py (VenueParityComparator) and V10 review gates.
+schema_version: v10-venue-norms/1
+generated_by: scripts/mine_venue_norms_v10.py
+corpus_policy: 40_local_target_anchor_pdfs_plus_40_sister_lsar_pdfs_and_bibliometric_guideline_synthesis
+venues:
+  AERA_OPEN:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2025
+    pages:
+      min: 14.0
+      p10: 16.7
+      p25: 18.2
+      median: 19.5
+      p75: 21.8
+      max: 24.0
+    body_words:
+      min: 7624
+      p10: 9913
+      p25: 10374
+      median: 11410
+      p75: 12457
+      max: 16446
+    total_words:
+      min: 8640
+      p10: 11035
+      p25: 11881
+      median: 13092
+      p75: 14529
+      max: 18428
+    refs:
+      min: 35.0
+      p10: 35.9
+      p25: 54.2
+      median: 66.5
+      p75: 69.8
+      max: 84.0
+    display_equations:
+      min: 0.0
+      p10: 0.0
+      p25: 0.0
+      median: 0.0
+      p75: 1.5
+      max: 8.0
+    tables:
+      min: 0.0
+      p10: 0.0
+      p25: 4.0
+      median: 5.0
+      p75: 7.5
+      max: 12.0
+    figures:
+      min: 0.0
+      p10: 0.0
+      p25: 0.0
+      median: 1.0
+      p75: 2.8
+      max: 8.0
+    has_appendix_rate: 0.8
+    open_code_rate: 0.3
+    ref_age:
+      assumed_pub_year: 2025
+      median_age: 6
+      frac_older_than_10y: 0.329
+      n_refs_dated: 803
+      buckets:
+        le2: 0.248
+        '3_5': 0.214
+        '6_10': 0.209
+        '11_20': 0.218
+        gt20: 0.111
+    anchors_summary:
+      01_2025_Between_Transaction_and_Collaboration_Struggles_for_Cohe:
+        pages: 20
+        body_words: 12693
+        refs: 84
+        display_equations: 0
+        tables: 0
+        figures: 1
+      02_2025_A_Planet_Shaker_Educational_Impacts_of_USAIDs_Dismantlin:
+        pages: 18
+        body_words: 11749
+        refs: 71
+        display_equations: 0
+        tables: 0
+        figures: 0
+      03_2025_De_Facto_Suspensions_Informal_Exclusionary_Discipline_Pr:
+        pages: 24
+        body_words: 16446
+        refs: 66
+        display_equations: 0
+        tables: 8
+        figures: 0
+      04_2025_Development_and_Initial_Validation_of_the_Transformative:
+        pages: 14
+        body_words: 7624
+        refs: 35
+        display_equations: 0
+        tables: 4
+        figures: 0
+      05_2025_The_Conference_Room_Where_it_Happens_Explaining_Dispropo:
+        pages: 21
+        body_words: 10904
+        refs: 48
+        display_equations: 0
+        tables: 12
+        figures: 8
+      06_2025_Educational_Equity_for_Street_Youth_Examining_Street_Sch:
+        pages: 19
+        body_words: 12837
+        refs: 55
+        display_equations: 0
+        tables: 5
+        figures: 0
+      07_2025_Teacher_Candidates_Perceptions_of_Mixed_Reality_Simulati:
+        pages: 17
+        body_words: 10167
+        refs: 58
+        display_equations: 8
+        tables: 4
+        figures: 1
+      08_2025_How_Academic_Preparation_Shapes_College_Students_Own_Suc:
+        pages: 19
+        body_words: 10198
+        refs: 36
+        display_equations: 0
+        tables: 5
+        figures: 4
+      09_2025_Benchmark_Modules_A_Better_Interim_Assessment_Evidence_F:
+        pages: 22
+        body_words: 11181
+        refs: 49
+        display_equations: 2
+        tables: 12
+        figures: 3
+      10_2025_Replicating_a_Middle_School_Belonging_Intervention_Evide:
+        pages: 22
+        body_words: 11640
+        refs: 75
+        display_equations: 4
+        tables: 6
+        figures: 2
+    rigor_contract:
+      allowed_domains:
+      - education
+      - educational_policy
+      - higher_education
+      - sociology_of_education
+      - educational_psychology
+      disallowed_outcomes: []
+      display_equations_floor: 2
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 3
+      figures_floor: 2
+      open_code_expected: false
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 8000
+      body_words_target: 10000
+      body_words_max: 12000
+      abstract_words_min: 100
+      abstract_words_max: 150
+  AJE_EPIDEMIOLOGY:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: Oxford University Press American Journal of Epidemiology original
+      contribution guidelines.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 3400
+      p25: 3800
+      median: 4400
+      p75: 5200
+    refs:
+      min: 25
+      p25: 32.0
+      median: 42.0
+      p75: 54.0
+      max: 75
+    display_equations:
+      p25: 1.0
+      median: 3.0
+      p75: 6.0
+    tables:
+      p25: 3.0
+      median: 4.0
+      p75: 5.0
+    figures:
+      p25: 2.0
+      median: 3.0
+      p75: 5.0
+    ref_age:
+      median_age: 7
+      frac_older_than_10y: 0.39
+      buckets:
+        le2: 0.15
+        '3_5': 0.23
+        '6_10': 0.23
+        '11_20': 0.23
+        gt20: 0.16
+    rigor_contract:
+      allowed_domains:
+      - epidemiology
+      - public_health
+      - clinical_medicine
+      - biostatistics
+      disallowed_outcomes:
+      - trstprl
+      - trust_in_parliament
+      - math_score
+      - reading_score
+      - college_attendance
+      display_equations_floor: 2
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 3
+      figures_floor: 2
+      open_code_expected: false
+      requires_theory_section: false
+    guideline_limits:
+      body_words_min: 4000
+      body_words_target: 6700
+      body_words_max: 8000
+      abstract_words_min: null
+      abstract_words_max: 200
+  BIOMETRICAL_JOURNAL:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: Wiley Biometrical Journal neutral comparison & Pawel et al. (2024)
+      reproducible methodological article norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 5600
+      p25: 6500
+      median: 7900
+      p75: 9400
+    refs:
+      min: 25
+      p25: 34.0
+      median: 44.0
+      p75: 56.0
+      max: 80
+    display_equations:
+      p25: 5.0
+      median: 10.0
+      p75: 16.0
+    tables:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    figures:
+      p25: 3.0
+      median: 5.0
+      p75: 7.0
+    ref_age:
+      median_age: 8
+      frac_older_than_10y: 0.42
+      buckets:
+        le2: 0.15
+        '3_5': 0.22
+        '6_10': 0.21
+        '11_20': 0.24
+        gt20: 0.18
+    rigor_contract:
+      allowed_domains:
+      - biostatistics
+      - clinical_medicine
+      - epidemiology
+      - public_health
+      - survival_analysis
+      - biometrics
+      disallowed_outcomes:
+      - trstprl
+      - trust_in_parliament
+      - math_score
+      - reading_score
+      - college_attendance
+      display_equations_floor: 5
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6000
+      body_words_target: 8900
+      body_words_max: 11500
+      abstract_words_min: null
+      abstract_words_max: 250
+  BRM:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: Psychonomic Society / Springer Behavior Research Methods guidelines
+      & statistical software/simulation norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 5600
+      p25: 6500
+      median: 8200
+      p75: 9900
+    refs:
+      min: 28
+      p25: 38.0
+      median: 50.0
+      p75: 64.0
+      max: 95
+    display_equations:
+      p25: 3.0
+      median: 6.0
+      p75: 11.0
+    tables:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    figures:
+      p25: 3.0
+      median: 5.0
+      p75: 8.0
+    ref_age:
+      median_age: 7
+      frac_older_than_10y: 0.38
+      buckets:
+        le2: 0.16
+        '3_5': 0.24
+        '6_10': 0.22
+        '11_20': 0.22
+        gt20: 0.16
+    rigor_contract:
+      allowed_domains:
+      - psychology
+      - behavioral_statistics
+      - psychometrics
+      - cognitive_science
+      - computational_methods
+      - education
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 3
+      propositions_or_algorithms_floor: 1
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+      requires_code_vignette: true
+    guideline_limits:
+      body_words_min: 6000
+      body_words_target: 8800
+      body_words_max: 11500
+      abstract_words_min: null
+      abstract_words_max: 250
+  EDM:
+    source_type: empirical_lsar_anchor_corpus
+    n_anchors: 12
+    assumed_pub_year: 2024
+    body_words:
+      p10: 5800
+      p25: 6746
+      median: 7226
+      p75: 8400
+    refs:
+      max: 72
+      median: 34.0
+      min: 13
+      p25: 15.0
+    display_equations:
+      p25: 1.0
+      median: 3.0
+      p75: 6.0
+    tables:
+      p25: 2.0
+      median: 3.0
+      p75: 5.0
+    figures:
+      p25: 2.0
+      median: 3.0
+      p75: 5.0
+    ref_age:
+      assumed_pub_year: 2024
+      buckets:
+        '11_20': 0.226
+        '3_5': 0.259
+        '6_10': 0.228
+        gt20: 0.108
+        le2: 0.18
+      frac_older_than_10y: 0.334
+      median_age: 7
+      n_refs_dated: 518
+      tolerance_pp: 12.0
+    rigor_contract:
+      allowed_domains:
+      - education
+      - educational_data_mining
+      - learning_analytics
+      - psychometrics
+      disallowed_outcomes: []
+      display_equations_floor: 1
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 2
+      figures_floor: 2
+      open_code_expected: false
+      requires_theory_section: false
+    guideline_limits:
+      body_words_min: null
+      body_words_target: 7200
+      body_words_max: null
+      abstract_words_min: null
+      abstract_words_max: null
+  JASA_APPLICATIONS:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: ASA / Taylor & Francis JASA Applications and Case Studies guidelines
+      & bibliometric norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 6200
+      p25: 7200
+      median: 8800
+      p75: 10500
+    refs:
+      min: 28
+      p25: 38.0
+      median: 48.0
+      p75: 62.0
+      max: 90
+    display_equations:
+      p25: 6.0
+      median: 12.0
+      p75: 20.0
+    tables:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    figures:
+      p25: 3.0
+      median: 5.0
+      p75: 8.0
+    ref_age:
+      median_age: 8
+      frac_older_than_10y: 0.43
+      buckets:
+        le2: 0.15
+        '3_5': 0.21
+        '6_10': 0.21
+        '11_20': 0.24
+        gt20: 0.19
+    rigor_contract:
+      allowed_domains:
+      - statistics
+      - biostatistics
+      - econometrics
+      - survey_methodology
+      - social_science
+      - education
+      - epidemiology
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 6
+      propositions_or_algorithms_floor: 1
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 7000
+      body_words_target: 9200
+      body_words_max: 12000
+      abstract_words_min: null
+      abstract_words_max: 200
+  JEBS:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2026
+    pages:
+      min: 24.0
+      p10: 24.9
+      p25: 27.2
+      median: 35.5
+      p75: 41.0
+      max: 72.0
+    body_words:
+      min: 5303
+      p10: 6054
+      p25: 7454
+      median: 8377
+      p75: 9661
+      max: 12550
+    total_words:
+      min: 6305
+      p10: 8466
+      p25: 8742
+      median: 9190
+      p75: 10687
+      max: 15352
+    refs:
+      min: 28.0
+      p10: 31.6
+      p25: 32.5
+      median: 38.5
+      p75: 49.0
+      max: 81.0
+    display_equations:
+      min: 0.0
+      p10: 0.0
+      p25: 3.2
+      median: 8.5
+      p75: 14.8
+      max: 24.0
+    tables:
+      min: 0.0
+      p10: 0.9
+      p25: 2.0
+      median: 4.0
+      p75: 8.5
+      max: 18.0
+    figures:
+      min: 2.0
+      p10: 2.9
+      p25: 5.0
+      median: 7.5
+      p75: 12.8
+      max: 16.0
+    has_appendix_rate: 0.7
+    open_code_rate: 0.6
+    ref_age:
+      assumed_pub_year: 2026
+      median_age: 12
+      frac_older_than_10y: 0.57
+      n_refs_dated: 551
+      buckets:
+        le2: 0.036
+        '3_5': 0.154
+        '6_10': 0.24
+        '11_20': 0.276
+        gt20: 0.294
+    anchors_summary:
+      01_2024_Combining_Human_and_Automated_Scoring_Methods_in_Experim:
+        pages: 37
+        body_words: 12335
+        refs: 79
+        display_equations: 0
+        tables: 2
+        figures: 5
+      02_2025_Estimating_the_Reliability_of_Skill_Transitions_in_Longi:
+        pages: 28
+        body_words: 8114
+        refs: 34
+        display_equations: 0
+        tables: 7
+        figures: 2
+      03_2026_Optimizing_the_Use_of_Simulation_Methods_in_Multilevel_S:
+        pages: 34
+        body_words: 9979
+        refs: 32
+        display_equations: 3
+        tables: 0
+        figures: 13
+      04_2026_Inferring_Individual_Attributes_Using_Testlet_Based_Visu:
+        pages: 41
+        body_words: 5303
+        refs: 49
+        display_equations: 18
+        tables: 9
+        figures: 9
+      05_2026_Sequential_Generalized_Kernel_Equating_Providing_Compara:
+        pages: 27
+        body_words: 7981
+        refs: 32
+        display_equations: 24
+        tables: 2
+        figures: 12
+      06_2025_Bayesian_Diagnostic_Classification_Models_for_a_Partiall:
+        pages: 72
+        body_words: 12550
+        refs: 81
+        display_equations: 14
+        tables: 18
+        figures: 6
+      07_2026_Smoothing_of_Bivariate_Test_Score_Distributions_Model_Se:
+        pages: 41
+        body_words: 8707
+        refs: 41
+        display_equations: 11
+        tables: 2
+        figures: 15
+      08_2025_Fuzzy_Regression_Discontinuity_Designs_With_Multiple_Con:
+        pages: 25
+        body_words: 7278
+        refs: 28
+        display_equations: 4
+        tables: 9
+        figures: 3
+      09_2025_Evaluating_Intersectional_Fairness_in_Algorithmic_Decisi:
+        pages: 24
+        body_words: 8640
+        refs: 49
+        display_equations: 6
+        tables: 6
+        figures: 5
+      10_2026_A_Partial_Linear_Estimator_for_Small_Study_Regression_Di:
+        pages: 47
+        body_words: 6138
+        refs: 36
+        display_equations: 15
+        tables: 1
+        figures: 16
+    rigor_contract:
+      allowed_domains:
+      - education
+      - behavioral_statistics
+      - psychometrics
+      - psychology
+      - survey_methodology
+      - causal_inference
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 5
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6500
+      body_words_target: 9000
+      body_words_max: 12000
+      abstract_words_min: null
+      abstract_words_max: 200
+  JEDM:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2026
+    pages:
+      min: 24.0
+      p10: 24.0
+      p25: 25.2
+      median: 27.0
+      p75: 37.0
+      max: 48.0
+    body_words:
+      min: 5570
+      p10: 6453
+      p25: 6922
+      median: 9078
+      p75: 10874
+      max: 17441
+    total_words:
+      min: 8616
+      p10: 8737
+      p25: 8872
+      median: 10960
+      p75: 12574
+      max: 20575
+    refs:
+      min: 10.0
+      p10: 10.0
+      p25: 54.2
+      median: 61.5
+      p75: 11.0
+      max: 19.0
+    display_equations:
+      min: 0.0
+      p10: 0.0
+      p25: 0.0
+      median: 3.0
+      p75: 4.0
+      max: 7.0
+    tables:
+      min: 1.0
+      p10: 4.6
+      p25: 5.2
+      median: 6.5
+      p75: 8.5
+      max: 13.0
+    figures:
+      min: 2.0
+      p10: 2.0
+      p25: 3.0
+      median: 4.5
+      p75: 7.2
+      max: 14.0
+    has_appendix_rate: 0.8
+    open_code_rate: 0.9
+    ref_age:
+      assumed_pub_year: 2026
+      median_age: 4
+      frac_older_than_10y: 0.258
+      n_refs_dated: 728
+      buckets:
+        le2: 0.339
+        '3_5': 0.206
+        '6_10': 0.196
+        '11_20': 0.174
+        gt20: 0.084
+    anchors_summary:
+      01_2026_Generalizability_and_Transferability_of_Course_Workload:
+        pages: 28
+        body_words: 10855
+        refs: 10
+        display_equations: 7
+        tables: 6
+        figures: 2
+      02_2026_Modelling_Promotion_Policies_with_Survival_Calibrated_Ag:
+        pages: 25
+        body_words: 5570
+        refs: 13
+        display_equations: 3
+        tables: 5
+        figures: 3
+      03_2026_Fairness_Implications_of_Unmodeled_Reading_Skills_in_Ada:
+        pages: 27
+        body_words: 10336
+        refs: 10
+        display_equations: 0
+        tables: 6
+        figures: 2
+      04_2026_Human_AI_Collaboration_in_Inductive_Thematic_Analysis:
+        pages: 40
+        body_words: 10881
+        refs: 10
+        display_equations: 0
+        tables: 7
+        figures: 14
+      05_2026_Analyzing_Educational_Video_Transcripts_with_LLMs_Accura:
+        pages: 26
+        body_words: 6551
+        refs: 11
+        display_equations: 0
+        tables: 13
+        figures: 5
+      06_2026_Using_Bayesian_Knowledge_Tracing_to_Evaluate_Perceptual:
+        pages: 27
+        body_words: 7821
+        refs: 10
+        display_equations: 4
+        tables: 5
+        figures: 8
+      07_2026_A_Comparative_Study_of_Knowledge_Component_Granularity_i:
+        pages: 48
+        body_words: 17441
+        refs: 11
+        display_equations: 5
+        tables: 13
+        figures: 5
+      08_2026_Principled_Transformers_for_Predictive_Performance_in_Kn:
+        pages: 24
+        body_words: 6786
+        refs: 19
+        display_equations: 3
+        tables: 7
+        figures: 3
+      09_2026_Leveraging_Interview_Informed_LLMs_to_Model_Survey_Respo:
+        pages: 24
+        body_words: 7328
+        refs: 10
+        display_equations: 4
+        tables: 1
+        figures: 8
+      10_2026_Data_Plus_Theory_Equals_Codebook_Leveraging_LLMs_for_Hum:
+        pages: 41
+        body_words: 16640
+        refs: 10
+        display_equations: 0
+        tables: 9
+        figures: 4
+    rigor_contract:
+      allowed_domains:
+      - education
+      - educational_data_mining
+      - learning_analytics
+      - psychometrics
+      disallowed_outcomes: []
+      display_equations_floor: 2
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: false
+    guideline_limits:
+      body_words_min: null
+      body_words_target: 9900
+      body_words_max: null
+      abstract_words_min: null
+      abstract_words_max: 300
+  JEM:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2025
+    pages:
+      min: 14.0
+      p10: 16.7
+      p25: 20.0
+      median: 26.0
+      p75: 40.5
+      max: 57.0
+    body_words:
+      min: 3446
+      p10: 5187
+      p25: 7385
+      median: 8843
+      p75: 9167
+      max: 12576
+    total_words:
+      min: 3837
+      p10: 6956
+      p25: 8463
+      median: 10082
+      p75: 10868
+      max: 12632
+    refs:
+      min: 10.0
+      p10: 22.6
+      p25: 38.5
+      median: 49.5
+      p75: 58.2
+      max: 69.0
+    display_equations:
+      min: 0.0
+      p10: 1.8
+      p25: 3.0
+      median: 6.5
+      p75: 10.2
+      max: 16.0
+    tables:
+      min: 1.0
+      p10: 1.0
+      p25: 2.0
+      median: 4.5
+      p75: 6.8
+      max: 7.0
+    figures:
+      min: 0.0
+      p10: 0.9
+      p25: 2.2
+      median: 6.0
+      p75: 7.0
+      max: 11.0
+    has_appendix_rate: 0.6
+    open_code_rate: 0.5
+    ref_age:
+      assumed_pub_year: 2025
+      median_age: 10
+      frac_older_than_10y: 0.467
+      n_refs_dated: 535
+      buckets:
+        le2: 0.097
+        '3_5': 0.157
+        '6_10': 0.279
+        '11_20': 0.258
+        gt20: 0.209
+    anchors_summary:
+      01_2026_Parameter_Estimation_in_Comparative_Judgment_Under_Rando:
+        pages: 28
+        body_words: 10246
+        refs: 56
+        display_equations: 11
+        tables: 7
+        figures: 11
+      02_2025_Finding_Words_Associated_with_DIF_Predicting_Differentia:
+        pages: 14
+        body_words: 6991
+        refs: 53
+        display_equations: 16
+        tables: 6
+        figures: 2
+      03_2025_Automated_Coding_of_Communications_in_Collaborative_Prob:
+        pages: 46
+        body_words: 8666
+        refs: 59
+        display_equations: 3
+        tables: 5
+        figures: 6
+      04_2024_A_OneParameter_Diagnostic_Classification_Model_with_Fami:
+        pages: 17
+        body_words: 3446
+        refs: 24
+        display_equations: 2
+        tables: 1
+        figures: 3
+      05_2025_Simultaneous_Detection_of_Cheaters_and_Compromised_Items:
+        pages: 44
+        body_words: 8568
+        refs: 43
+        display_equations: 5
+        tables: 2
+        figures: 6
+      06_2025_Vertical_Scaling_with_Moderated_Nonlinear_Factor_Analysi:
+        pages: 57
+        body_words: 12576
+        refs: 10
+        display_equations: 3
+        tables: 7
+        figures: 0
+      07_2024_Differences_in_Time_Usage_as_a_Competing_Hypothesis_for:
+        pages: 19
+        body_words: 5380
+        refs: 46
+        display_equations: 8
+        tables: 1
+        figures: 7
+      08_2025_A_Highly_Adaptive_Testing_Design_for_PISA:
+        pages: 23
+        body_words: 9062
+        refs: 37
+        display_equations: 0
+        tables: 4
+        figures: 1
+      09_2023_Controlling_the_Speededness_of_Assembled_Test_Forms_A_Ge:
+        pages: 24
+        body_words: 9020
+        refs: 60
+        display_equations: 12
+        tables: 2
+        figures: 7
+      10_2024_Modeling_the_Intraindividual_Relation_of_Ability_and_Spe:
+        pages: 30
+        body_words: 9202
+        refs: 69
+        display_equations: 8
+        tables: 7
+        figures: 11
+    rigor_contract: {}
+  JLA:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2026
+    pages:
+      min: 11.0
+      p10: 12.8
+      p25: 16.2
+      median: 21.5
+      p75: 24.0
+      max: 30.0
+    body_words:
+      min: 5460
+      p10: 6562
+      p25: 8023
+      median: 8877
+      p75: 9832
+      max: 12837
+    total_words:
+      min: 6323
+      p10: 7359
+      p25: 9530
+      median: 12195
+      p75: 12490
+      max: 16473
+    refs:
+      min: 27.0
+      p10: 35.1
+      p25: 47.0
+      median: 65.0
+      p75: 71.2
+      max: 122.0
+    display_equations:
+      min: 0.0
+      p10: 0.0
+      p25: 0.0
+      median: 0.0
+      p75: 0.0
+      max: 2.0
+    tables:
+      min: 0.0
+      p10: 1.8
+      p25: 3.2
+      median: 5.5
+      p75: 6.8
+      max: 18.0
+    figures:
+      min: 1.0
+      p10: 1.0
+      p25: 2.5
+      median: 4.5
+      p75: 7.2
+      max: 10.0
+    has_appendix_rate: 0.5
+    open_code_rate: 0.1
+    ref_age:
+      assumed_pub_year: 2026
+      median_age: 7
+      frac_older_than_10y: 0.286
+      n_refs_dated: 1122
+      buckets:
+        le2: 0.158
+        '3_5': 0.214
+        '6_10': 0.342
+        '11_20': 0.172
+        gt20: 0.114
+    anchors_summary:
+      01_2026_A_GAI_Based_Chatbot_for_Scaffolding_Self_Regulated_Learn:
+        pages: 24
+        body_words: 8587
+        refs: 52
+        display_equations: 0
+        tables: 3
+        figures: 1
+      02_2026_Function_Art_Understanding_the_Artistic_Transformation_o:
+        pages: 24
+        body_words: 11175
+        refs: 113
+        display_equations: 0
+        tables: 6
+        figures: 8
+      03_2026_Learning_Analytics_to_Uncover_Ethnic_Bias_in_Educational:
+        pages: 20
+        body_words: 9210
+        refs: 72
+        display_equations: 0
+        tables: 9
+        figures: 4
+      04_2026_Profiling_Pre_service_Teachers_Computational_Thinking_Th:
+        pages: 11
+        body_words: 5460
+        refs: 36
+        display_equations: 0
+        tables: 2
+        figures: 1
+      05_2026_Assessing_21st_Century_Competencies_A_Two_Case_Study_on:
+        pages: 22
+        body_words: 8258
+        refs: 65
+        display_equations: 0
+        tables: 6
+        figures: 5
+      06_2026_Assessing_Patterns_of_Students_Attainment_of_Professiona:
+        pages: 15
+        body_words: 7945
+        refs: 47
+        display_equations: 0
+        tables: 4
+        figures: 4
+      07_2026_Evaluating_21st_Century_Competencies_in_Postsecondary_Cu:
+        pages: 30
+        body_words: 9167
+        refs: 68
+        display_equations: 1
+        tables: 18
+        figures: 10
+      08_2026_Human_Centred_Development_of_Indicators_for_Self_Service:
+        pages: 27
+        body_words: 12837
+        refs: 122
+        display_equations: 0
+        tables: 0
+        figures: 8
+      09_2026_12_Heuristics_for_Learning_Analytics_in_Simulation_Based:
+        pages: 13
+        body_words: 6685
+        refs: 27
+        display_equations: 0
+        tables: 7
+        figures: 2
+      10_2026_Beyond_Time_on_Task_A_Novel_Analytical_Framework_for_Ass:
+        pages: 21
+        body_words: 10039
+        refs: 69
+        display_equations: 2
+        tables: 5
+        figures: 5
+    rigor_contract:
+      allowed_domains:
+      - education
+      - learning_analytics
+      - educational_data_mining
+      disallowed_outcomes: []
+      display_equations_floor: 1
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 2
+      figures_floor: 2
+      open_code_expected: false
+      requires_theory_section: false
+    guideline_limits:
+      body_words_min: null
+      body_words_target: 8000
+      body_words_max: 8000
+      abstract_words_min: null
+      abstract_words_max: 200
+  JREE:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2026
+    pages:
+      min: 20.0
+      p10: 30.8
+      p25: 33.2
+      median: 48.5
+      p75: 59.5
+      max: 68.0
+    body_words:
+      min: 6672
+      p10: 6855
+      p25: 7563
+      median: 8892
+      p75: 10376
+      max: 13405
+    total_words:
+      min: 7794
+      p10: 8276
+      p25: 10106
+      median: 12794
+      p75: 14620
+      max: 15204
+    refs:
+      min: 13.0
+      p10: 22.0
+      p25: 27.0
+      median: 50.0
+      p75: 80.5
+      max: 99.0
+    display_equations:
+      min: 0.0
+      p10: 0.0
+      p25: 0.0
+      median: 2.0
+      p75: 4.5
+      max: 7.0
+    tables:
+      min: 0.0
+      p10: 0.9
+      p25: 2.5
+      median: 6.0
+      p75: 10.0
+      max: 16.0
+    figures:
+      min: 1.0
+      p10: 1.0
+      p25: 1.2
+      median: 2.0
+      p75: 3.0
+      max: 11.0
+    has_appendix_rate: 0.8
+    open_code_rate: 0.2
+    ref_age:
+      assumed_pub_year: 2026
+      median_age: 10
+      frac_older_than_10y: 0.478
+      n_refs_dated: 888
+      buckets:
+        le2: 0.048
+        '3_5': 0.193
+        '6_10': 0.28
+        '11_20': 0.368
+        gt20: 0.11
+    anchors_summary:
+      01_2026_Combining_Early_Grade_Assessments_to_Study_Literacy_Skil:
+        pages: 50
+        body_words: 10752
+        refs: 24
+        display_equations: 0
+        tables: 10
+        figures: 2
+      02_2026_The_Early_Intervention_and_Early_Childhood_Special_Educa:
+        pages: 64
+        body_words: 11013
+        refs: 87
+        display_equations: 0
+        tables: 5
+        figures: 11
+      03_2026_A_Case_for_Bayesian_Statistics_in_Critical_Quantitative:
+        pages: 33
+        body_words: 6875
+        refs: 48
+        display_equations: 3
+        tables: 0
+        figures: 1
+      04_2026_Project_Lead_the_Way_Impacts_of_a_High_School_Applied_ST:
+        pages: 68
+        body_words: 9247
+        refs: 52
+        display_equations: 7
+        tables: 14
+        figures: 2
+      05_2026_Structured_Reporting_Guidelines_for_Classroom_Interventi:
+        pages: 61
+        body_words: 7743
+        refs: 93
+        display_equations: 0
+        tables: 7
+        figures: 1
+      06_2026_The_Challenges_of_Scaling_up_Effective_Child_Rearing_Pra:
+        pages: 32
+        body_words: 9154
+        refs: 23
+        display_equations: 6
+        tables: 4
+        figures: 2
+      07_2026_Practice_Based_Teacher_Education_Pedagogies_Improve_Resp:
+        pages: 47
+        body_words: 8630
+        refs: 61
+        display_equations: 1
+        tables: 2
+        figures: 3
+      08_2025_Implementation_Takes_Time_Reduction_of_Literacy_Problems:
+        pages: 34
+        body_words: 13405
+        refs: 13
+        display_equations: 0
+        tables: 10
+        figures: 3
+      09_2025_Heterogeneity_of_Item_Treatment_Interactions_Masks_Compl:
+        pages: 20
+        body_words: 6672
+        refs: 99
+        display_equations: 5
+        tables: 1
+        figures: 6
+      10_2026_The_Decline_in_Teacher_Working_Conditions_During_and_Aft:
+        pages: 55
+        body_words: 7503
+        refs: 36
+        display_equations: 3
+        tables: 16
+        figures: 1
+    rigor_contract: {}
+  MBR:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2026
+    pages:
+      min: 19.0
+      p10: 19.0
+      p25: 22.8
+      median: 27.0
+      p75: 40.0
+      max: 43.0
+    body_words:
+      min: 6710
+      p10: 7360
+      p25: 7981
+      median: 8722
+      p75: 11205
+      max: 13427
+    total_words:
+      min: 8495
+      p10: 9061
+      p25: 9244
+      median: 10034
+      p75: 13484
+      max: 14830
+    refs:
+      min: 10.0
+      p10: 33.4
+      p25: 42.2
+      median: 51.0
+      p75: 63.5
+      max: 111.0
+    display_equations:
+      min: 2.0
+      p10: 3.8
+      p25: 5.5
+      median: 10.0
+      p75: 15.8
+      max: 45.0
+    tables:
+      min: 1.0
+      p10: 1.0
+      p25: 4.2
+      median: 5.0
+      p75: 5.8
+      max: 11.0
+    figures:
+      min: 0.0
+      p10: 1.8
+      p25: 3.8
+      median: 7.0
+      p75: 9.0
+      max: 12.0
+    has_appendix_rate: 0.7
+    open_code_rate: 0.8
+    ref_age:
+      assumed_pub_year: 2026
+      median_age: 12
+      frac_older_than_10y: 0.552
+      n_refs_dated: 703
+      buckets:
+        le2: 0.068
+        '3_5': 0.134
+        '6_10': 0.246
+        '11_20': 0.329
+        gt20: 0.223
+    anchors_summary:
+      01_2026_Mode_Matched_Inverse_Gamma_Priors_for_Variance_Component:
+        pages: 42
+        body_words: 7432
+        refs: 36
+        display_equations: 2
+        tables: 11
+        figures: 7
+      02_2026_A_Unified_Framework_for_Jointly_modelling_Response_Times:
+        pages: 27
+        body_words: 11640
+        refs: 111
+        display_equations: 4
+        tables: 6
+        figures: 10
+      03_2025_Multilevel_Latent_Class_Analysis_State_of_the_Art_Method:
+        pages: 19
+        body_words: 8142
+        refs: 46
+        display_equations: 15
+        tables: 1
+        figures: 6
+      04_2026_Multiple_Imputation_of_Missing_Data_in_Moderated_Factor:
+        pages: 19
+        body_words: 8396
+        refs: 10
+        display_equations: 45
+        tables: 9
+        figures: 0
+      05_2026_Sample_Size_Determination_for_Optimal_and_Sub_Optimal_De:
+        pages: 27
+        body_words: 9905
+        refs: 66
+        display_equations: 4
+        tables: 5
+        figures: 3
+      06_2026_Multilevel_Metamodels_Enhancing_Inference_Interpretabili:
+        pages: 43
+        body_words: 9047
+        refs: 56
+        display_equations: 16
+        tables: 5
+        figures: 7
+      07_2026_Bayesian_Multilevel_Compositional_Data_Analysis_with_the:
+        pages: 40
+        body_words: 6710
+        refs: 48
+        display_equations: 19
+        tables: 5
+        figures: 2
+      08_2026_On_the_Ratio_Between_Point_Polyserial_and_Polyserial_Cor:
+        pages: 40
+        body_words: 7927
+        refs: 41
+        display_equations: 10
+        tables: 1
+        figures: 9
+      09_2025_Dynamics_Between_Asynchronously_Measured_Variables_A_Mul:
+        pages: 22
+        body_words: 11638
+        refs: 67
+        display_equations: 10
+        tables: 4
+        figures: 9
+      10_2025_Empirical_Bayes_Priors_for_MCMC_Estimation_of_the_Multiv:
+        pages: 25
+        body_words: 13427
+        refs: 54
+        display_equations: 10
+        tables: 5
+        figures: 12
+    rigor_contract:
+      allowed_domains:
+      - psychology
+      - behavioral_statistics
+      - psychometrics
+      - intensive_longitudinal
+      - causal_inference
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 5
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6500
+      body_words_target: 9000
+      body_words_max: 12000
+      abstract_words_min: null
+      abstract_words_max: 250
+  PSYCHOLOGICAL_METHODS:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: APA Psychological Methods author instructions + Siepe et al. (2024)
+      meta-review of Psychological Methods simulation articles.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 6800
+      p25: 7600
+      median: 9100
+      p75: 10800
+    refs:
+      min: 32
+      p25: 44.0
+      median: 56.0
+      p75: 70.0
+      max: 105
+    display_equations:
+      p25: 5.0
+      median: 9.0
+      p75: 15.0
+    tables:
+      p25: 3.0
+      median: 5.0
+      p75: 7.0
+    figures:
+      p25: 3.0
+      median: 5.0
+      p75: 8.0
+    ref_age:
+      median_age: 8
+      frac_older_than_10y: 0.42
+      buckets:
+        le2: 0.14
+        '3_5': 0.22
+        '6_10': 0.22
+        '11_20': 0.24
+        gt20: 0.18
+    rigor_contract:
+      allowed_domains:
+      - psychology
+      - psychometrics
+      - behavioral_statistics
+      - intensive_longitudinal
+      - education
+      - causal_inference
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 4
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 7000
+      body_words_target: 9000
+      body_words_max: 12000
+      abstract_words_min: null
+      abstract_words_max: 250
+  PSYCHOLOGICAL_SCIENCE:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: APS Psychological Science research article guidelines.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 4200
+      p25: 5000
+      median: 6200
+      p75: 7500
+    refs:
+      min: 25
+      p25: 34.0
+      median: 45.0
+      p75: 58.0
+      max: 80
+    display_equations:
+      p25: 1.0
+      median: 2.0
+      p75: 4.0
+    tables:
+      p25: 2.0
+      median: 3.0
+      p75: 4.0
+    figures:
+      p25: 2.0
+      median: 3.0
+      p75: 5.0
+    ref_age:
+      median_age: 7
+      frac_older_than_10y: 0.38
+      buckets:
+        le2: 0.16
+        '3_5': 0.23
+        '6_10': 0.23
+        '11_20': 0.22
+        gt20: 0.16
+    rigor_contract:
+      allowed_domains:
+      - psychology
+      - cognitive_science
+      - developmental_psychology
+      - educational_psychology
+      - social_psychology
+      disallowed_outcomes: []
+      display_equations_floor: 1
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 2
+      figures_floor: 2
+      open_code_expected: true
+      requires_theory_section: false
+    guideline_limits:
+      body_words_min: 4500
+      body_words_target: 6500
+      body_words_max: 8500
+      abstract_words_min: null
+      abstract_words_max: 150
+  PSYCHOMETRIKA:
+    source_type: empirical_local_pdf_corpus
+    n_anchors: 10
+    assumed_pub_year: 2026
+    pages:
+      min: 15.0
+      p10: 15.9
+      p25: 20.0
+      median: 24.0
+      p75: 36.0
+      max: 57.0
+    body_words:
+      min: 3420
+      p10: 3485
+      p25: 5439
+      median: 6346
+      p75: 7730
+      max: 11164
+    total_words:
+      min: 3951
+      p10: 5453
+      p25: 5915
+      median: 7306
+      p75: 9251
+      max: 12200
+    refs:
+      min: 25.0
+      p10: 28.6
+      p25: 33.8
+      median: 52.5
+      p75: 57.8
+      max: 60.0
+    display_equations:
+      min: 2.0
+      p10: 4.7
+      p25: 8.2
+      median: 10.0
+      p75: 18.5
+      max: 56.0
+    tables:
+      min: 0.0
+      p10: 0.0
+      p25: 2.0
+      median: 4.0
+      p75: 7.8
+      max: 24.0
+    figures:
+      min: 0.0
+      p10: 0.0
+      p25: 4.0
+      median: 5.5
+      p75: 8.0
+      max: 19.0
+    has_appendix_rate: 0.9
+    open_code_rate: 0.9
+    ref_age:
+      assumed_pub_year: 2026
+      median_age: 11
+      frac_older_than_10y: 0.505
+      n_refs_dated: 558
+      buckets:
+        le2: 0.172
+        '3_5': 0.142
+        '6_10': 0.181
+        '11_20': 0.204
+        gt20: 0.301
+    anchors_summary:
+      01_2026_Sparse_Latent_Class_Analysis_for_Dichotomous_Responses_P:
+        pages: 19
+        body_words: 5257
+        refs: 29
+        display_equations: 5
+        tables: 2
+        figures: 4
+      02_2026_A_Copula_Based_Joint_Model_for_Speed_and_Accuracy:
+        pages: 57
+        body_words: 6643
+        refs: 57
+        display_equations: 34
+        tables: 24
+        figures: 19
+      03_2026_Familiarity_and_Liking_in_Classroom_Networks_A_Multilaye:
+        pages: 41
+        body_words: 7935
+        refs: 58
+        display_equations: 19
+        tables: 21
+        figures: 5
+      04_2026_Preference_or_Confidence_Untangling_Heterogeneity_in_Pai:
+        pages: 23
+        body_words: 5985
+        refs: 25
+        display_equations: 2
+        tables: 5
+        figures: 8
+      05_2026_Investigating_Within_Person_Variation_in_Response_Proces:
+        pages: 25
+        body_words: 7117
+        refs: 42
+        display_equations: 8
+        tables: 8
+        figures: 8
+      06_2026_Geodesic_Ability_in_Unidimensional_IRT_Models_A_Geometri:
+        pages: 15
+        body_words: 3420
+        refs: 31
+        display_equations: 10
+        tables: 0
+        figures: 0
+      07_2026_A_Cumulative_Ordered_Spike_and_Slab_Prior_for_Adaptive_D:
+        pages: 23
+        body_words: 6050
+        refs: 59
+        display_equations: 10
+        tables: 3
+        figures: 8
+      08_2026_Real_Time_Monitoring_of_Item_Parameter_Drift_in_CD_CAT_v:
+        pages: 30
+        body_words: 8186
+        refs: 55
+        display_equations: 17
+        tables: 2
+        figures: 0
+      09_2026_Factor_Indeterminacy_in_Simulation_and_Structural_Equati:
+        pages: 16
+        body_words: 3492
+        refs: 50
+        display_equations: 9
+        tables: 0
+        figures: 4
+      10_2026_Autoregressive_Latent_Trajectory_ALT_Models_An_Assessmen:
+        pages: 38
+        body_words: 11164
+        refs: 60
+        display_equations: 56
+        tables: 7
+        figures: 6
+    rigor_contract:
+      allowed_domains:
+      - psychometrics
+      - psychology
+      - education
+      - behavioral_statistics
+      - general_methodology
+      disallowed_outcomes:
+      - trstprl
+      - political_trust_only
+      display_equations_floor: 6
+      propositions_or_algorithms_floor: 1
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6500
+      body_words_target: 8700
+      body_words_max: 11500
+      abstract_words_min: null
+      abstract_words_max: 250
+  SMR_SOCIOLOGY:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: SAGE Sociological Methods & Research submission guidelines & quantitative
+      sociology bibliometric norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 6800
+      p25: 7800
+      median: 9400
+      p75: 11200
+    refs:
+      min: 35
+      p25: 46.0
+      median: 60.0
+      p75: 76.0
+      max: 115
+    display_equations:
+      p25: 4.0
+      median: 8.0
+      p75: 14.0
+    tables:
+      p25: 3.0
+      median: 5.0
+      p75: 7.0
+    figures:
+      p25: 2.0
+      median: 4.0
+      p75: 6.0
+    ref_age:
+      median_age: 9
+      frac_older_than_10y: 0.48
+      buckets:
+        le2: 0.11
+        '3_5': 0.19
+        '6_10': 0.22
+        '11_20': 0.26
+        gt20: 0.22
+    rigor_contract:
+      allowed_domains:
+      - sociology
+      - social_stratification
+      - demography
+      - sociology_of_education
+      - survey_methodology
+      - causal_inference
+      - political_science
+      disallowed_outcomes: []
+      display_equations_floor: 4
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 3
+      figures_floor: 2
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 7000
+      body_words_target: 9400
+      body_words_max: 12500
+      abstract_words_min: null
+      abstract_words_max: 200
+  STATISTICS_IN_MEDICINE:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: Wiley Statistics in Medicine author guidelines + Morris, White, &
+      Crowther (2019) empirical audit of SiM simulation articles.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 5800
+      p25: 6700
+      median: 8100
+      p75: 9600
+    refs:
+      min: 25
+      p25: 35.0
+      median: 45.0
+      p75: 58.0
+      max: 85
+    display_equations:
+      p25: 6.0
+      median: 11.0
+      p75: 18.0
+    tables:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    figures:
+      p25: 3.0
+      median: 5.0
+      p75: 8.0
+    ref_age:
+      median_age: 8
+      frac_older_than_10y: 0.44
+      buckets:
+        le2: 0.14
+        '3_5': 0.21
+        '6_10': 0.21
+        '11_20': 0.25
+        gt20: 0.19
+    rigor_contract:
+      allowed_domains:
+      - biostatistics
+      - clinical_medicine
+      - epidemiology
+      - public_health
+      - survival_analysis
+      disallowed_outcomes:
+      - trstprl
+      - trust_in_parliament
+      - math_score
+      - reading_score
+      - college_attendance
+      display_equations_floor: 6
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6500
+      body_words_target: 9000
+      body_words_max: 12000
+      abstract_words_min: null
+      abstract_words_max: 250
