@@ -513,7 +513,7 @@ def execute_empirical_venue_repairs(
                     covariate_cols=covs,
                     cluster_col=cl_col,
                     weight_col=wt_col,
-                    m_imputations=5,
+                    m_imputations=20,
                     output_path=rdir / "sensitivity_results.json",
                 )
                 res_obj["v10_sensitivity_battery"] = {
@@ -540,6 +540,8 @@ def execute_empirical_venue_repairs(
 
     if ensure_empirical_sensitivity_appendix(rdir, compile_pdf=False):
         actions.append("wired_appendix_sensitivity_table")
+    if ensure_empirical_table3_heterogeneity_placebo(rdir, compile_pdf=False):
+        actions.append("wired_table3_heterogeneity_placebo")
 
     tex = tex_p.read_text(encoding="utf-8")
     bib_txt = bib_p.read_text(encoding="utf-8") if bib_p.is_file() else ""
@@ -928,8 +930,14 @@ def run_venue_parity_loop(
                     )
                 if (cdir / "results.json").is_file():
                     reconcile_empirical_deviations(cdir)
+                ensure_empirical_table3_heterogeneity_placebo(cdir, compile_pdf=False)
                 ensure_empirical_sensitivity_appendix(cdir, compile_pdf=compile_pdf)
                 export_replication_package(cdir, track="empirical")
+                from qmars.rr_loop import _audit_all_figures_visual_geometry
+                from src.research.symbolic_proof_verifier import verify_study_symbolic_theory
+
+                verify_study_symbolic_theory(cdir, write_report=True)
+                _audit_all_figures_visual_geometry(cdir, write_report=True)
                 parity = comparator.evaluate(cdir, venue=eff_venue, track="empirical")
                 (cdir / "venue_parity_report.json").write_text(
                     json.dumps(parity.to_dict(), indent=2) + "\n", encoding="utf-8"
@@ -988,6 +996,30 @@ def run_venue_parity_loop(
             st = load_session_state(wdir)
             for cid in targets:
                 cdir = Path(st["candidate_dirs"][str(cid)])
+                from qmars.rr_loop import _audit_all_figures_visual_geometry
+                from src.claude_cli_backend import resolve_claude_backend
+                from src.research.phase2_orchestrator import audit_candidate_pdf
+                from src.research.protocol_fidelity import verify_protocol_code_ast_fidelity
+                from src.research.symbolic_proof_verifier import verify_study_symbolic_theory
+
+                verify_protocol_code_ast_fidelity(cdir, write_report=True)
+                verify_study_symbolic_theory(cdir, write_report=True)
+                vis_summary = _audit_all_figures_visual_geometry(cdir, write_report=True)
+
+                is_cli_mode = resolve_claude_backend(getattr(router, "config", None)) == "cli"
+                if (
+                    compile_pdf
+                    and (cdir / "paper.pdf").is_file()
+                    and router.mock_caller is None
+                    and (certify_sonnet or is_cli_mode)
+                ):
+                    audit_candidate_pdf(
+                        candidate_dir=cdir,
+                        router=router,
+                        certify_sonnet=certify_sonnet,
+                    )
+                    vis_summary = _audit_all_figures_visual_geometry(cdir, write_report=True)
+
                 parity = comparator.evaluate(cdir, venue=eff_venue, track="methodology")
                 (cdir / "venue_parity_report.json").write_text(
                     json.dumps(parity.to_dict(), indent=2) + "\n", encoding="utf-8"
@@ -999,7 +1031,12 @@ def run_venue_parity_loop(
                 )
                 emit_provenance_bundle(cdir, track="methodology")
                 vbundle = verify_pipeline_bundle(cdir)
-                cid_ok = bool(parity.passed and gate.passed and vbundle["verified"])
+                cid_ok = bool(
+                    parity.passed
+                    and gate.passed
+                    and vbundle["verified"]
+                    and int(vis_summary.get("n_errors") or 0) == 0
+                )
                 repair_plan = {}
                 if not cid_ok and cycle < max_cycles:
                     all_cids_converged = False

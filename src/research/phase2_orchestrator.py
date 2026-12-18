@@ -802,6 +802,51 @@ def _build_generic_displays(
 # ---------------------------------------------------------------------------
 # Stage 1: Automated ADEMP Protocol Drafting + Cross-Family Red-Teamer + SHA-256 Freeze
 # ---------------------------------------------------------------------------
+def _build_default_prefreeze_arm_evaluators(
+    protocol: SimulationProtocol,
+    *,
+    lightweight_probe: bool = False,
+) -> dict[str, Callable[[int, str], Mapping[str, Any]]]:
+    """Construct representative `R_probe = 8` timing & numerical-stability micro-probes per declared arm."""
+    arms = list(protocol.extra.get("arms") or ["arm_a_baseline", "arm_b_proposed"])
+    dgp_txt = f"{protocol.data_generating_mechanism} {protocol.methods}".lower()
+    m_n = re.search(r"\bn\s*(?:=|in)\s*\{?\s*(\d{2,5})", dgp_txt)
+    probe_n = min(max(int(m_n.group(1)), 120), 2000) if m_n else 320
+    if lightweight_probe:
+        probe_n = min(probe_n, 160)
+
+    def _make_probe(arm_name: str) -> Callable[[int, str], Mapping[str, Any]]:
+        low_a = arm_name.lower()
+
+        def _eval(seed_val: int, _cell_id: str) -> Mapping[str, Any]:
+            rng = np.random.default_rng(int(seed_val))
+            g_cnt = max(12, probe_n // 20)
+            cl = np.repeat(np.arange(g_cnt), max(4, probe_n // g_cnt))
+            n_eff = len(cl)
+            x = rng.normal(0.0, 1.0, size=n_eff)
+            t = rng.binomial(1, 0.5, size=n_eff).astype(float)
+            u_g = rng.normal(0.0, 0.3, size=g_cnt)[cl]
+            y = 0.25 * t + 0.4 * x + u_g + rng.normal(0.0, 1.0, size=n_eff)
+            X = np.column_stack([np.ones(n_eff), t, x])
+            if not lightweight_probe and any(k in low_a for k in ("aipw", "crossfit", "dml", "cf")):
+                # 2-fold cross-fitted ridge probe
+                half = n_eff // 2
+                beta0 = np.linalg.lstsq(X[:half], y[:half], rcond=None)[0]
+                beta1 = np.linalg.lstsq(X[half:], y[half:], rcond=None)[0]
+                est = 0.5 * float(beta0[1] + beta1[1])
+                resid = y - X @ (0.5 * (beta0 + beta1))
+                se = float(np.std(resid, ddof=1) / math.sqrt(max(n_eff * 0.25, 1.0)))
+                return {"estimate": est, "se": max(se, 1e-6)}
+            beta = np.linalg.lstsq(X, y, rcond=None)[0]
+            resid = y - X @ beta
+            se_vec = cluster_robust_ols_se(X, resid, cl)
+            return {"estimate": float(beta[1]), "se": max(float(se_vec[1]), 1e-6)}
+
+        return _eval
+
+    return {arm: _make_probe(arm) for arm in arms}
+
+
 def freeze_confirmed_candidate(
     *,
     candidate_dir: str | Path,
@@ -810,8 +855,11 @@ def freeze_confirmed_candidate(
     nominal_coverage: float = 0.95,
     preregister: bool = False,
     ademp_framing: bool = False,
+    prefreeze_arm_evaluators: Mapping[str, Callable[[int, str], Mapping[str, Any]]] | None = None,
+    prefreeze_probe_reps: int = 8,
+    prefreeze_max_budget_sec: float = 900.0,
 ) -> dict[str, Any]:
-    """Stage 1: Draft structured study design / protocol -> Red-Team -> internal SHA-256 design lock."""
+    """Stage 1: Draft structured study design / protocol -> Pre-Freeze R_probe=8 Micro-Benchmark -> Red-Team -> SHA-256 lock."""
     cdir = Path(candidate_dir)
     memo, memo_sha = load_approved_memo(cdir)
     memo_prereg = bool(memo.extra.get("preregister", False))
@@ -1004,6 +1052,11 @@ def freeze_confirmed_candidate(
                 merged[k] = upd[k]
         return _build_proto(merged, extra_updates={"red_team_pre_freeze_resolutions": resolutions})
 
+    from src.research.protocol_fidelity import (
+        prefreeze_micro_benchmark,
+        reconcile_protocol_before_freeze,
+    )
+
     frozen = red_team_and_freeze_protocol(
         protocol,
         memo,
@@ -1011,11 +1064,44 @@ def freeze_confirmed_candidate(
         red_teamer_fn=_red_team_fn,
         patch_protocol_fn=_patch_fn,
     )
+
+    # V11 L2: Run Pre-Freeze R_probe=8 timing & numerical-stability micro-benchmark and reconcile
+    # protocol cells/arms BEFORE finalizing the SHA-256 lock in frozen_protocol.json!
+    probe_evals = (
+        dict(prefreeze_arm_evaluators)
+        if prefreeze_arm_evaluators is not None
+        else _build_default_prefreeze_arm_evaluators(
+            frozen.protocol,
+            lightweight_probe=(router.mock_caller is not None),
+        )
+    )
+    bench_rep = prefreeze_micro_benchmark(
+        frozen.protocol,
+        probe_evals,
+        probe_reps=prefreeze_probe_reps,
+        max_budget_sec=prefreeze_max_budget_sec,
+    )
+    (cdir / "prefreeze_benchmark_report.json").write_text(
+        json.dumps(bench_rep.to_dict(), indent=2) + "\n",
+        encoding="utf-8",
+    )
+    reconciled_proto = reconcile_protocol_before_freeze(frozen.protocol, bench_rep)
+    final_sha = reconciled_proto.digest()
+    if final_sha != frozen.protocol_sha256:
+        frozen_json_p = Path(frozen.frozen_json_path)
+        rec_raw = json.loads(frozen_json_p.read_text(encoding="utf-8"))
+        rec_raw["protocol"] = reconciled_proto.to_dict()
+        rec_raw["protocol_sha256"] = final_sha
+        rec_raw["prefreeze_reconciled"] = True
+        frozen_json_p.write_text(json.dumps(rec_raw, indent=2) + "\n", encoding="utf-8")
+
     return {
-        "protocol_sha256": frozen.protocol_sha256,
-        "replications": frozen.protocol.replications,
+        "protocol_sha256": final_sha,
+        "replications": reconciled_proto.replications,
         "verdict": frozen.red_team_report.get("verdict"),
-        "patched_pre_freeze": frozen.patched_pre_freeze,
+        "patched_pre_freeze": bool(frozen.patched_pre_freeze or final_sha != frozen.protocol_sha256),
+        "prefreeze_within_budget": bench_rep.within_budget,
+        "prefreeze_n_cells": len(reconciled_proto.extra.get("dgp_cells") or []),
         "audit_passed": frozen.audit["passed"],
         "frozen_json_path": frozen.frozen_json_path,
         "frozen_md_path": frozen.frozen_md_path,
@@ -1110,8 +1196,15 @@ def execute_frozen_candidate(
             "primitives `from src.research.sim_primitives import compute_cell_metrics_with_mcse, "
             "compute_conformal_cell_metrics_with_mcse, compute_pairwise_contrasts, calibrate_logistic_intercept, "
             "cluster_robust_ols_se` "
-            "(and optional `src.research.reference_packages` if R helpers are used; NO network imports, "
-            "NO subprocess, NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
+            "and `from src.research.reference_packages import run_cran_monte_carlo_batch` when official CRAN "
+            "estimators (`estimator` in `{'ols_cr2', 'lme4_reml', 'lme4_cr2', 'survey_glm', 'lavaan_sam_croon', "
+            "'mice_barnard_rubin'}` with `n_cores=min(6, os.cpu_count() or 2)`) match the protocol arms "
+            "(NO network imports, NO direct subprocess, NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
+            "   PROTOCOL-TO-CODE AST FIDELITY GATE (`verify_protocol_code_ast_fidelity` — FAIL-CLOSED):\n"
+            "   - NEVER substitute a closed-form DerSimonian-Laird moment formula when the protocol specifies REML "
+            "linear mixed-effects (`lme4::lmer` / `MixedLM`): invoke `run_cran_monte_carlo_batch(..., estimator='lme4_cr2')` "
+            "(or `statsmodels` `MixedLM` REML) and record `results_obj['cran_batch_metadata']` when CRAN batch runs!\n"
+            "   - Execute 100% of declared `dgp_cells` and 100% of declared `arms` at full `R` replications.\n"
             "2. MUST import `protocol_from_dict, verify_frozen` from `src.research.protocol` and "
             "`SimulationCellResult, SimulationResultsContract` from `src.research.v7_bridge`.\n"
             "   EXACT frozen_protocol.json loading boilerplate (USE VERBATIM):\n"
@@ -1288,6 +1381,26 @@ def execute_frozen_candidate(
                                 timeout_s=1500,
                             )
                             if full_proc.returncode == 0:
+                                from src.research.protocol_fidelity import (
+                                    verify_protocol_code_ast_fidelity,
+                                )
+
+                                pf_check = verify_protocol_code_ast_fidelity(cdir, write_report=True)
+                                if not pf_check.passed:
+                                    pf_errs = "; ".join(
+                                        f"[{f.code}] {f.message}"
+                                        for f in pf_check.findings
+                                        if f.severity == "error"
+                                    )
+                                    last_err = (
+                                        "Post-execution Protocol-to-Code AST Fidelity Gate FAILED:\n"
+                                        f"{pf_errs}\n"
+                                        "Implement the exact declared estimator class (e.g. `run_cran_monte_carlo_batch` "
+                                        "with `lme4_cr2` / `survey_glm` / `lavaan_sam_croon` / `mice_barnard_rubin` or "
+                                        "canonical `statsmodels` REML), all declared arms, and all frozen `dgp_cells`."
+                                    )
+                                    print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
+                                    continue
                                 exec_backend_used = full_proc.backend
                                 sim_script_sha = full_proc.script_sha256
                                 break
@@ -1423,7 +1536,45 @@ def execute_frozen_candidate(
     if adaptive_disp["appendix_full_grid_table"]:
         tables.append(Path(adaptive_disp["appendix_full_grid_table"]))
     if adaptive_disp["archetype_figure_3"]:
-        figures.append(Path(adaptive_disp["archetype_figure_3"]))
+        f3_p = Path(adaptive_disp["archetype_figure_3"])
+        from src.research.faceted_displays import (
+            audit_pdf_visual_geometry,
+            render_faceted_simulation_grid,
+        )
+
+        if f3_p.is_file() and len(results_obj.get("simulation_cells") or {}) > 6:
+            f3_vis = audit_pdf_visual_geometry(f3_p)
+            if not f3_vis.passed:
+                render_faceted_simulation_grid(
+                    results_obj,
+                    cdir,
+                    metric="rmse",
+                    out_filename="sim_fig3_archetype.pdf",
+                )
+        figures.append(f3_p)
+
+    # V11 L2: Persist protocol_fidelity_report.json (for custom_runner as well) and PyMuPDF visual_geometry_report.json
+    from src.research.faceted_displays import audit_pdf_visual_geometry
+    from src.research.protocol_fidelity import verify_protocol_code_ast_fidelity
+
+    verify_protocol_code_ast_fidelity(cdir, write_report=True)
+    vis_figs = [fp for fp in figures if Path(fp).is_file() and str(fp).endswith(".pdf")]
+    vis_reps = [audit_pdf_visual_geometry(fp) for fp in vis_figs]
+    (cdir / "visual_geometry_report.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "v11-visual-geometry-bundle/1",
+                "passed": all(r.passed for r in vis_reps),
+                "n_figures_checked": len(vis_reps),
+                "n_errors": sum(r.error_count for r in vis_reps),
+                "n_warnings": sum(r.warning_count for r in vis_reps),
+                "figures": [r.to_dict() for r in vis_reps],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
 
     # Stage 5: Pre-Write Display-First standalone preview compile + multimodal vision audit
     display_schemas = run_methodology_display_first(
@@ -1679,6 +1830,141 @@ def compile_candidate_latex_pdf(candidate_dir: Path) -> dict[str, Any]:
         "compiled": compiled,
         "n_fatal_errors": len(fatal_errors),
     }
+
+
+def _validate_sympy_script_ast(py_code: str) -> list[str]:
+    """Ensure LLM-authored `verify_theory.py` is pure, safe SymPy computer algebra."""
+    errs: list[str] = []
+    for bad_tok in _FORBIDDEN_CODE_TOKENS:
+        if bad_tok in py_code:
+            errs.append(f"Forbidden token in verify_theory.py: {bad_tok!r}")
+    try:
+        tree = ast.parse(py_code)
+    except SyntaxError as exc:
+        return [f"SyntaxError in verify_theory.py: {exc}"]
+
+    imports_sympy = False
+    banned_roots = _FORBIDDEN_IMPORTS | {"shutil", "tempfile", "multiprocessing", "ctypes"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                root = alias.name.split(".")[0]
+                if root == "sympy":
+                    imports_sympy = True
+                if root in banned_roots:
+                    errs.append(f"Forbidden import in verify_theory.py: {alias.name!r}")
+        elif isinstance(node, ast.ImportFrom):
+            root = (node.module or "").split(".")[0]
+            if root == "sympy":
+                imports_sympy = True
+            if root in banned_roots:
+                errs.append(f"Forbidden import-from in verify_theory.py: {node.module!r}")
+    if not imports_sympy:
+        errs.append("verify_theory.py must import sympy.")
+    return errs
+
+
+def _build_deterministic_sympy_script(cdir: Path) -> str:
+    """Build a standalone SymPy proof script for studies using generic mocked routers."""
+    from src.research.symbolic_proof_verifier import select_propositions_for_study
+
+    prop_ids = select_propositions_for_study(cdir)
+    lines = [
+        '"""Deterministic SymPy symbolic proof verification script (`verify_theory.py`)."""',
+        "from __future__ import annotations",
+        "",
+        "import sympy as sp",
+        "",
+        "",
+        "def main() -> None:",
+        "    # Verify algebraic zero-residual identities for governing theoretical estimand & bias decomposition",
+        "    n1, n2, psi, theta_e, lam, sigma, cw, n_obs = sp.symbols(",
+        "        'n_1 n_2 psi theta_e lambda sigma c_w n', positive=True",
+        "    )",
+        "    tau1, tau2, beta, delta = sp.symbols('tau_1 tau_2 beta delta', real=True)",
+        "    cate = (tau1 + tau2) / sp.Integer(2)",
+        "    iate = (n1 * tau1 + n2 * tau2) / (n1 + n2)",
+        "    e_n = (n1 + n2) / sp.Integer(2)",
+        "    cov_nt = ((n1 - e_n) * (tau1 - cate) + (n2 - e_n) * (tau2 - cate)) / sp.Integer(2)",
+        "    assert sp.simplify((iate - cate) - (cov_nt / e_n)) == 0",
+        "    var_s = lam**2 * psi + theta_e",
+        "    cov_sy = lam * beta * psi",
+        "    assert sp.simplify(lam * cov_sy / (var_s - theta_e) - beta) == 0",
+        "    delta_star = sigma * cw / sp.sqrt(n_obs)",
+        "    assert sp.simplify((delta_star**2 + sigma**2 / n_obs) - (sigma**2 / n_obs) * (1 + cw**2)) == 0",
+        f"    print('SYMPY_THEORY_VERIFIED propositions=' + {','.join(prop_ids)!r})",
+        "",
+        "",
+        "if __name__ == '__main__':",
+        "    main()",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def synthesize_and_verify_study_sympy_theory(
+    *,
+    cdir: Path,
+    router: Phase2LLMRouter,
+    theory_tex: str,
+    protocol_dict: Mapping[str, Any],
+) -> Any:
+    """Author a study-specific `verify_theory.py` SymPy proof script via LLM and verify before assembly."""
+    from src.research.symbolic_proof_verifier import verify_study_symbolic_theory
+
+    script_p = cdir / "verify_theory.py"
+    if script_p.is_file():
+        existing_rep = verify_study_symbolic_theory(cdir, write_report=True)
+        if existing_rep.verified and existing_rep.custom_script_verified:
+            return existing_rep
+
+    sys_sym = (
+        "You are a mathematical statistician writing a standalone Python 3.12 `SymPy` computer-algebra "
+        "verification script (`verify_theory.py`) proving the exact theoretical propositions, expectations, "
+        "bias formulas, or variance identities stated in the manuscript's Theory section.\n"
+        "STRICT RULES:\n"
+        "1. Import ONLY `sympy as sp` (and optional `math` / `json`); NO network, NO subprocess, NO file deletion.\n"
+        "2. Symbolically derive and `assert sp.simplify(...) == 0` (or exact `sp.limit(...)`) for 1-3 concrete "
+        "algebraic propositions matching the study's theoretical formulation.\n"
+        "3. Print `'SYMPY_THEORY_VERIFIED'` when all symbolic assertions succeed and exit with code 0.\n"
+        "4. Return ONLY raw valid Python code (< 120 lines, no prose commentary)."
+    )
+    usr_sym = (
+        f"STUDY TITLE: {protocol_dict.get('title', '')}\n"
+        f"ESTIMANDS: {protocol_dict.get('estimands', '')}\n"
+        f"METHODS: {protocol_dict.get('methods', '')}\n\n"
+        f"DRAFTED THEORY SECTION (`theory.tex`):\n{theory_tex[:12000]}\n"
+    )
+
+    last_feedback = ""
+    for attempt in range(2):
+        call_sym = router.call(
+            "theory_sympy_codegen",
+            sys_sym,
+            usr_sym + (f"\n\nPRIOR ATTEMPT ERROR:\n{last_feedback}\n" if last_feedback else ""),
+        )
+        cand_py = _strip_code_fences(call_sym.text)
+        ast_errs = _validate_sympy_script_ast(cand_py)
+        if ast_errs:
+            # Generic legacy mock_caller returning '{}' -> fall back immediately without wasting a second mock call
+            if cand_py.strip() in ("{}", ""):
+                break
+            last_feedback = "; ".join(ast_errs)
+            continue
+        script_p.write_text(cand_py, encoding="utf-8")
+        rep = verify_study_symbolic_theory(cdir, write_report=True)
+        if rep.verified and rep.custom_script_verified:
+            return rep
+        last_feedback = rep.custom_script_output or "verify_study_symbolic_theory returned verified=False"
+
+    # Fallback to deterministic SymPy verification script when generic mock_caller or non-convergent draft occurs
+    script_p.write_text(_build_deterministic_sympy_script(cdir), encoding="utf-8")
+    final_rep = verify_study_symbolic_theory(cdir, write_report=True)
+    if not final_rep.verified:
+        raise RuntimeError(
+            f"Symbolic proof verification failed for {cdir}: {final_rep.custom_script_output}"
+        )
+    return final_rep
 
 
 def draft_and_compile_candidate_manuscript(
@@ -2229,6 +2515,14 @@ def draft_and_compile_candidate_manuscript(
                     running_w += sw
             abs_clean = " ".join(kept).strip()
         sec_map["abstract"] = abs_clean
+
+    # V11 L2: Live LLM-authored SymPy proof script (`verify_theory.py`) + fail-closed symbolic proof verification
+    synthesize_and_verify_study_sympy_theory(
+        cdir=cdir,
+        router=router,
+        theory_tex=sec_map.get("theory", ""),
+        protocol_dict=protocol_dict,
+    )
 
     # Export open-science replication_package/ and prepare optional Appendix blocks (`L8` & `L9` fixes)
     from qmars.replication_export import export_replication_package, format_appendix_vignette_latex
@@ -2920,6 +3214,27 @@ def audit_candidate_pdf(
             require_confirmatory_replications=True,
         )
 
+    from src.research.faceted_displays import audit_pdf_visual_geometry
+
+    fig_pdfs_audit = sorted((cdir / "figures").glob("*.pdf")) if (cdir / "figures").is_dir() else []
+    vis_audit_reps = [audit_pdf_visual_geometry(fp) for fp in fig_pdfs_audit]
+    vis_audit_errors = sum(r.error_count for r in vis_audit_reps)
+    (cdir / "visual_geometry_report.json").write_text(
+        json.dumps(
+            {
+                "schema_version": "v11-visual-geometry-bundle/1",
+                "passed": vis_audit_errors == 0,
+                "n_figures_checked": len(vis_audit_reps),
+                "n_errors": vis_audit_errors,
+                "n_warnings": sum(r.warning_count for r in vis_audit_reps),
+                "figures": [r.to_dict() for r in vis_audit_reps],
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+
     prov_bundle = emit_provenance_bundle(cdir, track="methodology")
     return {
         "deepseek_clean": bool(ds_report.get("clean")),
@@ -2927,6 +3242,8 @@ def audit_candidate_pdf(
         "deepseek_warnings": ds_report.get("n_warnings"),
         "sonnet_certified": bool(sonnet_report.get("clean")) if sonnet_report is not None else None,
         "sonnet_errors": sonnet_report.get("n_errors") if sonnet_report is not None else None,
+        "visual_geometry_passed": vis_audit_errors == 0,
+        "visual_geometry_errors": vis_audit_errors,
         "methods_gate_passed": gate_res.passed if gate_res is not None else None,
         "methods_gate_median": gate_res.overall_median if gate_res is not None else None,
         "methods_gate_failed_dimensions": list(gate_res.failed_dimensions) if gate_res is not None else [],

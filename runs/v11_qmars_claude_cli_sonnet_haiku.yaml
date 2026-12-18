@@ -127,6 +127,36 @@ qmars:
       model: claude-sonnet-5-5
       effort: low
       max_tokens: 16384
+    theory_sympy_codegen:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: medium
+      max_tokens: 16384
+    rr_referee_1:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: medium
+      max_tokens: 12288
+    rr_referee_2:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: medium
+      max_tokens: 12288
+    rr_referee_3:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 8192
+    rr_associate_editor:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 12288
+    rr_surgical_rewriter:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: medium
+      max_tokens: 24576
 
 pricing:
   currency: USD

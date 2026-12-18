@@ -142,7 +142,14 @@ def format_reference_packages_prompt_block(catalog: Mapping[str, Any] | None = N
             "`cluster_robust_ols_se`, `generate_clustered_panel`, `apply_missingness_mechanism`, `generate_likert_irt_responses`."
         ),
         (
-            "- **Canonical Python & CRAN R Reference-Package Adapters (`from src.research.reference_packages import ...`):** "
+            "- **Single-Process Multi-Core CRAN Monte Carlo Batch Executor (`from src.research.reference_packages import run_cran_monte_carlo_batch`):** "
+            "Executes `R` stacked replications (`rep_id = 1..R`) inside ONE `Rscript` call (`r_helpers/cran_batch_estimators.R`, ~50x faster than per-replicate R calls, "
+            "parallelized via `n_cores=min(6, os.cpu_count() or 2)`): `estimator` in `{'ols_cr2', 'lme4_reml', 'lme4_cr2', 'survey_glm', 'lavaan_sam_croon', 'mice_barnard_rubin'}`. "
+            "Prefer `run_cran_monte_carlo_batch` whenever a protocol arm specifies REML linear mixed models (`lme4::lmer` + `clubSandwich` CR2), "
+            "complex survey GLM (`survey::svyglm`), Local-SAM/Croon structural equation modeling (`lavaan::sam`), or Barnard-Rubin MICE (`mice::mice`)."
+        ),
+        (
+            "- **Canonical Python & Single-Fit CRAN Reference Adapters (`from src.research.reference_packages import ...`):** "
             "`ref_ols_cluster_robust`, `ref_mixedlm_random_intercept`, `ref_gee_exchangeable`, `ref_mice_rubin_pool`, "
             "`ref_cran_survey_glm` (`survey::svyglm`), `ref_cran_lme4_cr2` (`lme4::lmer` + `clubSandwich` CR2), "
             "`ref_cran_mice_pool` (`mice::mice` + `mice::pool`), `ref_cran_lavaan_sam_croon` (`lavaan::sam` Local-SAM/Croon), "
@@ -704,26 +711,28 @@ def run_cran_monte_carlo_batch(
         "n_converged": int(out.get("n_converged") or len(est_vals)),
         "estimates": [float(v) for v in est_vals],
         "ses": [float(v) for v in se_vals],
+        "ci_lowers": [float(v) for v in ci_lo],
+        "ci_uppers": [float(v) for v in ci_hi],
         "replications": reps,
     }
     if true_value is not None and len(est_vals) >= 2 and len(est_vals) == len(se_vals):
         from src.research.sim_primitives import compute_cell_metrics_with_mcse
 
+        has_cis = len(ci_lo) == len(est_vals) and len(ci_hi) == len(est_vals)
         cell_m = compute_cell_metrics_with_mcse(
             est_vals,
             se_vals,
-            float(true_value),
+            true_value,
             dgp_id=dgp_id,
             dgp_label=dgp_id,
             method=method_id or f"cran_{estimator}",
+            ci_lowers=ci_lo if has_cis else None,
+            ci_uppers=ci_hi if has_cis else None,
         )
-        exact_cov = (
-            float(np.mean((ci_lo <= float(true_value)) & (float(true_value) <= ci_hi)))
-            if len(ci_lo) == len(est_vals)
-            else float(cell_m.coverage)
-        )
+        exact_cov = float(cell_m.coverage)
         cell_dict = cell_m.to_dict()
         cell_dict["mean_estimate"] = round(float(np.mean(est_vals)), 6)
         cell_dict["satterthwaite_or_design_ci_coverage"] = round(exact_cov, 6)
         summary["cell_metrics"] = cell_dict
+        summary["cell_result"] = cell_m
     return summary

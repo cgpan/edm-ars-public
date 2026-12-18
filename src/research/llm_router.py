@@ -389,8 +389,22 @@ class Phase2LLMRouter:
 
     def resolve_route(self, stage: str) -> StageRoute:
         sc = self._stages_cfg.get(stage) or {}
-        provider = str(sc.get("provider") or "deepseek").lower()
-        model = str(sc.get("model") or "deepseek-flash")
+        if not sc and not self.deepseek_only and self._claude_backend() == "cli":
+            haiku_stages = {
+                "query_planner",
+                "gap_critic",
+                "ademp_red_teamer",
+                "protocol_red_team",
+                "display_vision_audit",
+                "micro_falsifier",
+                "methods_reviewer_dev",
+                "rr_referee_3",
+            }
+            provider = "anthropic"
+            model = "claude-haiku-5-5" if stage in haiku_stages else "claude-sonnet-5-5"
+        else:
+            provider = str(sc.get("provider") or "deepseek").lower()
+            model = str(sc.get("model") or "deepseek-flash")
         if model.strip().lower() in FORBIDDEN_MODELS:
             raise ValueError(
                 f"Stage {stage!r} resolved to forbidden model {model!r}; "
@@ -686,7 +700,8 @@ class Phase2LLMRouter:
             text = self.mock_caller(stage, system_prompt, user_prompt, route)
             p_tok = max(1, (len(system_prompt) + len(user_prompt)) // 4)
             c_tok = max(1, len(text) // 4)
-            cost = estimate_cost_usd(route.model, p_tok, c_tok, pricing_table=self.pricing)
+            est_cost = estimate_cost_usd(route.model, p_tok, c_tok, pricing_table=self.pricing)
+            is_sub_cli = route.provider == "anthropic" and self._claude_backend() == "cli"
             res = LLMCallResult(
                 stage=stage,
                 provider=route.provider,
@@ -694,8 +709,11 @@ class Phase2LLMRouter:
                 text=text,
                 prompt_tokens=p_tok,
                 completion_tokens=c_tok,
-                cost_usd=cost,
+                cost_usd=0.0 if is_sub_cli else est_cost,
                 elapsed_sec=time.time() - t0,
+                backend="cli" if is_sub_cli else None,
+                billing_mode="subscription_included" if is_sub_cli else None,
+                estimated_api_equivalent_cost_usd=est_cost if is_sub_cli else None,
             )
             self.budget.record(res)
             return res

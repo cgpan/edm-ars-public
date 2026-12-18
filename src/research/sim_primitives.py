@@ -48,13 +48,15 @@ def _fast_jackknife_rmse_mcse(sq_errors: np.ndarray) -> float:
 def compute_cell_metrics_with_mcse(
     estimates: Sequence[float] | np.ndarray,
     model_ses: Sequence[float] | np.ndarray,
-    true_estimand: float,
+    true_estimand: float | Sequence[float] | np.ndarray,
     *,
     dgp_id: str = "cell",
     dgp_label: str = "",
     method: str = "method",
     nominal_coverage: float = 0.95,
     total_replications: int | None = None,
+    ci_lowers: Sequence[float] | np.ndarray | None = None,
+    ci_uppers: Sequence[float] | np.ndarray | None = None,
 ) -> SimulationCellResult:
     """Compute exact Morris, White, & Crowther (2019) cell metrics and MCSEs.
 
@@ -64,7 +66,8 @@ def compute_cell_metrics_with_mcse(
     - Empirical SE & MCSE(EmpSE) = S_theta / sqrt(2 * (R_conv - 1))
     - RMSE & exact O(R) leave-one-out jackknife MCSE(RMSE)
     - Mean model SE
-    - Empirical CI coverage & binomial MCSE(Cov) = sqrt(Cov * (1 - Cov) / R_conv)
+    - Empirical CI coverage (using explicit Satterthwaite/design `[ci_lowers, ci_uppers]` when supplied,
+      else symmetric normal intervals) & binomial MCSE(Cov) = sqrt(Cov * (1 - Cov) / R_conv)
     - Convergence rate & non-converged count.
     """
     est_arr = np.asarray(estimates, dtype=float).ravel()
@@ -73,13 +76,27 @@ def compute_cell_metrics_with_mcse(
         raise ValueError(
             f"estimates shape {est_arr.shape} != model_ses shape {se_arr.shape} for {dgp_id}/{method}"
         )
+    theta_arr_raw = np.asarray(true_estimand, dtype=float)
+    is_vec_theta = theta_arr_raw.ndim >= 1 and theta_arr_raw.size == est_arr.size
+    theta_vec = theta_arr_raw.ravel() if is_vec_theta else np.full_like(est_arr, float(theta_arr_raw.ravel()[0]))
+
+    ci_lo_arr = np.asarray(ci_lowers, dtype=float).ravel() if ci_lowers is not None else None
+    ci_hi_arr = np.asarray(ci_uppers, dtype=float).ravel() if ci_uppers is not None else None
+
     total_r = int(total_replications if total_replications is not None else len(est_arr))
     if total_r < 1:
         raise SimulationContractError(f"{dgp_id}/{method}: total_replications must be >= 1")
 
-    valid = np.isfinite(est_arr) & np.isfinite(se_arr) & (se_arr >= 0.0)
+    valid = np.isfinite(est_arr) & np.isfinite(se_arr) & (se_arr >= 0.0) & np.isfinite(theta_vec)
+    if ci_lo_arr is not None and ci_hi_arr is not None and len(ci_lo_arr) == len(est_arr) and len(ci_hi_arr) == len(est_arr):
+        valid = valid & np.isfinite(ci_lo_arr) & np.isfinite(ci_hi_arr)
+    else:
+        ci_lo_arr = None
+        ci_hi_arr = None
+
     est_c = est_arr[valid]
     se_c = se_arr[valid]
+    theta_c = theta_vec[valid]
     r_conv = int(len(est_c))
     non_conv = max(0, total_r - r_conv)
     conv_rate = float(r_conv) / float(total_r)
@@ -88,10 +105,10 @@ def compute_cell_metrics_with_mcse(
             f"{dgp_id}/{method}: zero converged replications out of {total_r}"
         )
 
-    theta = float(true_estimand)
-    errors = est_c - theta
+    theta = float(np.mean(theta_c))
+    errors = est_c - theta_c
     bias = float(np.mean(errors))
-    emp_var = float(np.var(est_c, ddof=1)) if r_conv > 1 else 0.0
+    emp_var = float(np.var(errors if is_vec_theta else est_c, ddof=1)) if r_conv > 1 else 0.0
     emp_se = math.sqrt(max(emp_var, 0.0))
     bias_mcse = emp_se / math.sqrt(r_conv)
     emp_se_mcse = emp_se / math.sqrt(2.0 * max(r_conv - 1, 1))
@@ -108,9 +125,12 @@ def compute_cell_metrics_with_mcse(
         rmse_mcse = 0.0
 
     model_se_mean = float(np.mean(se_c))
-    alpha = 1.0 - float(nominal_coverage)
-    z_crit = float(norm.ppf(1.0 - alpha / 2.0))
-    covered = (est_c - z_crit * se_c <= theta) & (theta <= est_c + z_crit * se_c)
+    if ci_lo_arr is not None and ci_hi_arr is not None:
+        covered = (ci_lo_arr[valid] <= theta_c) & (theta_c <= ci_hi_arr[valid])
+    else:
+        alpha = 1.0 - float(nominal_coverage)
+        z_crit = float(norm.ppf(1.0 - alpha / 2.0))
+        covered = (est_c - z_crit * se_c <= theta_c) & (theta_c <= est_c + z_crit * se_c)
     cov = float(np.mean(covered))
     cov_mcse = math.sqrt(max(cov * (1.0 - cov), 0.0) / r_conv)
 

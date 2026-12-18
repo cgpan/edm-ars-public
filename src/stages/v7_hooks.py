@@ -271,6 +271,8 @@ def run_stage5_prewrite_compilers_hook(
 
             from src.empirical_causal_designs import (
                 execute_declared_empirical_sensitivities,
+                execute_empirical_heterogeneity_and_placebo_suite,
+                reconstruct_pseudo_school_clusters,
             )
 
             out_p = Path(out_dir_str)
@@ -301,6 +303,18 @@ def run_stage5_prewrite_compilers_hook(
                 df_enc = _pd.read_csv(enc_frame_p, low_memory=False) if (enc_frame_p.is_file() and enc_frame_p != frame_p) else None
                 if (not y_col or y_col not in df_sens.columns) and df_enc is not None:
                     df_sens, df_enc = df_enc, None
+                # V11 L2: Automatically reconstruct pseudo-school cluster IDs from invariant school fingerprints
+                # when public-use NCES datasets (e.g. HSLS:09) suppress explicit SCH_ID.
+                df_sens, rec_cl_col, cluster_meta = reconstruct_pseudo_school_clusters(df_sens)
+                if rec_cl_col == "pseudo_school_id" and "pseudo_school_id" in df_sens.columns:
+                    df_sens.to_csv(frame_p, index=False)
+                    if df_enc is not None and len(df_enc) == len(df_sens) and "pseudo_school_id" not in df_enc.columns:
+                        df_enc["pseudo_school_id"] = df_sens["pseudo_school_id"].to_numpy()
+                if cluster_meta.get("n_clusters", 0) > 0:
+                    results["v11_cluster_reconstruction"] = cluster_meta
+                    if isinstance(data_report, dict) and not data_report.get("n_clusters"):
+                        data_report["n_clusters"] = int(cluster_meta["n_clusters"])
+                        data_report["cluster_reconstruction_status"] = str(cluster_meta.get("status") or "")
                 if not y_col or y_col not in df_sens.columns:
                     for cand_y in ("Y", "outcome", "rank_base", str(data_report.get("outcome_variable") or "")):
                         if cand_y and cand_y in df_sens.columns:
@@ -320,13 +334,13 @@ def run_stage5_prewrite_compilers_hook(
                             if cname in df_sens.columns and cname not in (y_col, t_col) and cname not in cov_candidates:
                                 cov_candidates.append(cname)
                 if not cov_candidates:
-                    skip_cols = {y_col, t_col, "student_id", "id", "ID", "STU_ID", "W1STUDENT", "cluster_id", "school_id"}
+                    skip_cols = {y_col, t_col, "student_id", "id", "ID", "STU_ID", "W1STUDENT", "cluster_id", "school_id", "pseudo_school_id"}
                     for col in df_sens.columns:
                         if col not in skip_cols:
                             cov_candidates.append(col)
                             if len(cov_candidates) >= 14:
                                 break
-                cl_col = next(
+                cl_col = rec_cl_col or next(
                     (c for c in ("school_id", "pseudo_school_id", "cluster_id", "SCH_ID", str(data_report.get("cluster") or "")) if c and c in df_sens.columns),
                     None,
                 )
@@ -351,7 +365,7 @@ def run_stage5_prewrite_compilers_hook(
                         cluster_col=cl_col,
                         weight_col=wt_col,
                         declared_plan=declared_plan,
-                        m_imputations=5,
+                        m_imputations=20,
                         output_path=out_p / "sensitivity_results.json",
                         missing_indicator_df=df_enc,
                     )
@@ -365,6 +379,34 @@ def run_stage5_prewrite_compilers_hook(
                         "unmeasured_confounding_bounds": sens_payload["unmeasured_confounding_bounds"],
                         "weight_specification_contrast": sens_payload["weight_specification_contrast"],
                     }
+                    # V11 L2: Execute Table 3 Subgroup Heterogeneity (with BH-FDR q-values) + Negative-Control Placebo
+                    # pre-write so `results.v11_heterogeneity_placebo.*` macros are locked in `numbers.tex` for Cycle 1 Writer!
+                    if cov_candidates:
+                        spec_mods = [
+                            str(m_c)
+                            for m_c in (spec.get("heterogeneity_subgroups") or [])
+                            if str(m_c) in df_sens.columns
+                        ]
+                        vlabels = data_report.get("variable_labels") if isinstance(data_report.get("variable_labels"), Mapping) else {}
+                        hp_payload = execute_empirical_heterogeneity_and_placebo_suite(
+                            df_sens,
+                            outcome_col=y_col,
+                            treatment_col=t_col,
+                            covariate_cols=cov_candidates[:12],
+                            post_col=post_col_did,
+                            moderator_cols=spec_mods or None,
+                            cluster_col=cl_col,
+                            weight_col=wt_col,
+                            variable_labels=vlabels,
+                            output_path=out_p / "heterogeneity_placebo_results.json",
+                        )
+                        results["v11_heterogeneity_placebo"] = hp_payload
+                        log_fn(
+                            f"V11 Table 3 Heterogeneity & Placebo Suite complete "
+                            f"({hp_payload.get('n_moderators_tested', 0)} moderators, "
+                            f"placebo={hp_payload.get('placebo_falsification', {}).get('placebo_outcome')}) "
+                            "-> heterogeneity_placebo_results.json"
+                        )
                     # Populate balance_diagnostics, propensity_scores, and positivity_diagnostics when absent
                     # (e.g., on causal_did cross-cohort studies where M9 is non-estimable or balance tables were omitted)
                     if not results.get("balance_diagnostics") or not results.get("propensity_scores"):
