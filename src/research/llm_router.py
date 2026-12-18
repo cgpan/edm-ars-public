@@ -574,7 +574,7 @@ class Phase2LLMRouter:
                         finish_reason=fr,
                     )
                 if fr == "max_tokens":
-                    cur_max_tok = min(32768, max(cur_max_tok * 2, 16384))
+                    cur_max_tok = min(64000, max(cur_max_tok * 2, 32768))
                 last_err = RuntimeError(f"Anthropic empty/truncated response (stop_reason={fr}, len={len(text)})")
                 print(f"[llm_router] {route.stage}: {last_err}", file=sys.stderr, flush=True)
             except Exception as exc:  # noqa: BLE001

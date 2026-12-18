@@ -822,12 +822,20 @@ _LITERATURE_TITLES = (
     r"literature",
     r"related work",
     r"background",
-    r"theoretical (?:framing|framework|perspective)",
+    r"theoretical (?:framing|framework|perspective|and institutional context|context)",
     r"conceptual framework",
     r"prior (?:work|research)",
     r"review of (?:the )?literature",
 )
-_METHOD_TITLES = (r"method", r"methods", r"materials and methods", r"research design", r"data and methods")
+_METHOD_TITLES = (
+    r"method",
+    r"methods",
+    r"materials and methods",
+    r"research design",
+    r"data and methods",
+    r"data,\s*measures,\s*and\s*identification\s*strategy",
+    r"identification\s*strategy",
+)
 _RESULTS_TITLES = (r"results?", r"findings", r"analysis and results")
 _DISCUSSION_TITLES = (r"discussion", r"conclusions?", r"discussion and conclusions?")
 _REFERENCES_TITLES = (r"references", r"bibliography", r"works cited")

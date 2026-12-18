@@ -1022,16 +1022,23 @@ class Writer(BaseAgent):
                 "in this section (cite methodological and prior-literature "
                 "sources in Introduction, Method, or Discussion only)."
             )
-        if "method" in lowered:
+        if "method" in lowered or "identification" in lowered or "measures" in lowered:
             return (
-                "Cite at least 10-14 distinct methodological, estimator, and software sources "
+                "Cite at least 12-16 distinct methodological, estimator, and software sources "
                 "from the literature context parenthetically with \\parencite{key} rather than narrative "
                 "\\textcite{key}, attribute to each cited work only claims "
-                "stated in its abstract in the literature context, and include 2-4 numbered "
+                "stated in its abstract in the literature context, and include 4-5 numbered "
                 "display equations (\\begin{equation}...\\end{equation}) formally defining the target "
-                "estimand and the primary/comparator estimator with clean unescaped math subscripts."
+                "estimand, identifying assumptions, primary doubly robust / composition-adjusted estimator, "
+                "and variance/influence-function estimator with clean unescaped math subscripts."
             )
-        if "literature" in lowered or "prior" in lowered or "related" in lowered:
+        if (
+            "literature" in lowered
+            or "prior" in lowered
+            or "related" in lowered
+            or "theoretical" in lowered
+            or "institutional" in lowered
+        ):
             return (
                 "Use \\parencite/\\textcite to synthesize at least 16-22 distinct empirical "
                 "and theoretical works from the literature context across thematic strands."

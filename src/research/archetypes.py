@@ -435,8 +435,22 @@ def _humanize_plot_text(raw: str, label_map: Mapping[str, Any] | None = None, *,
         "mcp", "hcp", "cw", "cr", "cr1", "cr2", "cr3", "hc1", "hc2", "hc3", "se",
         "cc", "mice", "cv", "icc", "ate", "att", "reml", "ml",
     }
-    mixed = {"iate": "iATE", "cate": "cATE"}
-    tokens = [t for t in re.split(r"[_\s]+", str(raw or "").strip()) if t]
+    mixed = {
+        "iate": "iATE",
+        "cate": "cATE",
+        "bal": "Balanced",
+        "logn": "Lognormal",
+        "giants": "Giant Clusters",
+        "informative": "Informative Size",
+    }
+    pre_txt = re.sub(
+        r"(?:^|(?<=[\s_]))(icc|cv|rel|rho|phi)(\d)_(\d+)(?=$|[\s_])",
+        lambda m: f"{m.group(1).upper() if m.group(1).lower() in ('icc', 'cv') else m.group(1)}={m.group(2)}.{m.group(3)}",
+        str(raw or "").strip(),
+        flags=re.IGNORECASE,
+    )
+    pre_txt = re.sub(r"\bcentered_ar1_fiml\b", "Centered AR(1)", pre_txt, flags=re.IGNORECASE)
+    tokens = [t for t in re.split(r"[_\s]+", pre_txt) if t]
     out: list[str] = []
     for tok in tokens:
         low = tok.lower().strip("(),:")
@@ -446,6 +460,15 @@ def _humanize_plot_text(raw: str, label_map: Mapping[str, Any] | None = None, *,
             out.append(low.upper())
         elif re.match(r"^[ngjt](\d+)$", low):
             out.append(f"{low[0].upper()}={low[1:]}")
+        elif re.match(r"^r(\d{2})$", low):
+            rv = int(low[1:])
+            out.append(f"Miss={rv}%" if rv in (10, 20, 30, 40, 50) else f"Rel=0.{low[1:]}")
+        elif re.match(r"^phi(\d+)p(\d+)$", low):
+            mp = re.match(r"^phi(\d+)p(\d+)$", low)
+            assert mp is not None
+            out.append(f"phi={mp.group(1)}.{mp.group(2)}")
+        elif low == "ar1":
+            out.append("AR(1)")
         else:
             out.append(tok[0].upper() + tok[1:] if tok else tok)
     return " ".join(out)
@@ -453,8 +476,9 @@ def _humanize_plot_text(raw: str, label_map: Mapping[str, Any] | None = None, *,
 
 def _clean_label(raw: str, label_map: Mapping[str, Any] | None = None) -> str:
     txt = _humanize_plot_text(raw, label_map, mode="full")
-    escaped, _ = escape_specials(txt)
-    return escaped
+    txt_pct = re.sub(r"(?<!\\)%", "XPCTSENTINELX", txt)
+    escaped, _ = escape_specials(txt_pct)
+    return escaped.replace("XPCTSENTINELX", r"\%")
 
 
 def build_adaptive_methodology_displays(

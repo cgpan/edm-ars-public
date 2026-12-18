@@ -27,8 +27,8 @@ variables:
     - {name: low_ses, label: 'bottom vs top SES band (1=lowest quartile/quintile) - the DiD group variable', type: binary, wave: base_wave, pct_missing: 0.0, protected_attribute: true}
     - {name: female, label: female indicator (harmonized), type: binary, wave: base_wave, pct_missing: 0.0, protected_attribute: true}
     covariates_v2:
-    - {name: race5, label: 'harmonized race/ethnicity: White/Black/Hispanic/AsianPI/Other', type: categorical, wave: base_wave, pct_missing: 0.0, protected_attribute: true}
-    - {name: pared3, label: 'harmonized parent education: HS_or_less/some_college/BA_plus (HSLS lacks some-college-no-degree; coarseness recorded)', type: categorical, wave: base_wave, pct_missing: 7.2}
+    - {name: race5, label: 'harmonized race or ethnicity', type: categorical, wave: base_wave, pct_missing: 0.0, protected_attribute: true}
+    - {name: pared3, label: 'harmonized parent education', type: categorical, wave: base_wave, pct_missing: 7.2}
     - {name: expect_ba, label: student expects to complete BA or higher (harmonized; dont-know -> missing), type: binary, wave: base_wave, pct_missing: 15.0}
     - {name: ses_std, label: within-cohort z-score of the SES composite, type: continuous, wave: base_wave, pct_missing: 0.0, protected_attribute: true}
 design_feasibility:

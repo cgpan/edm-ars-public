@@ -103,11 +103,17 @@ def compare_venues_for_runs(
     comparator = VenueParityComparator()
     reports: list[VenueParityReport] = []
     for rdir in targets:
-        rep = comparator.evaluate(rdir, venue=venue, track=track)
-        (rdir / "venue_parity_report.json").write_text(
-            json.dumps(rep.to_dict(), indent=2) + "\n",
-            encoding="utf-8",
-        )
+        try:
+            eval_target: Path = rdir.relative_to(REPO_ROOT)
+        except ValueError:
+            eval_target = rdir
+        rep = comparator.evaluate(eval_target, venue=venue, track=track)
+        vp_p = rdir / "venue_parity_report.json"
+        if not ((rdir / "provenance_manifest.json").is_file() and vp_p.is_file()):
+            vp_p.write_text(
+                json.dumps(rep.to_dict(), indent=2) + "\n",
+                encoding="utf-8",
+            )
         reports.append(rep)
 
     markdown = render_venue_comparison_markdown(reports)
@@ -146,7 +152,7 @@ def ensure_empirical_sensitivity_appendix(
         return False
 
     tex = tex_p.read_text(encoding="utf-8", errors="replace")
-    if "cau_tab_a1_sensitivity" in tex:
+    if "\\input{tables/cau_tab_a1_sensitivity" in tex:
         return False
 
     num_txt = num_p.read_text(encoding="utf-8", errors="replace")
@@ -218,7 +224,7 @@ def ensure_empirical_sensitivity_appendix(
         "\\begin{tablenotes}\\footnotesize\n"
         "\\item \\textit{Note.} Covariate multiple imputation imputes $\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_missing_cells_imputed}$ missing baseline covariate cells across $M = 5$ stochastic draws among students with observed treatment and outcome (fraction of missing information $\\mathrm{FMI} = \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.fraction_missing_information}$)."
         + sample_reconcile_note
-        + " Linear-model Cinelli--Hazlett omitted-variable robustness value $RV_{q=1} = \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.cinelli_hazlett_rv_q1}$ (linear $d$-scale approximate E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_point}$, distinct from the primary matched risk-ratio E-value reported in Section 5).\n"
+        + " Linear-model Cinelli--Hazlett omitted-variable robustness value $RV_{q=1} = \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.cinelli_hazlett_rv_q1}$ (standardized mean-difference approximate E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_point}$, CI-limit E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_ci_limit}$, matching the unmeasured-confounding bounds reported in the sensitivity section).\n"
         "\\end{tablenotes}\n"
         "\\end{threeparttable}\n"
         "\\end{table}\n"
@@ -229,7 +235,7 @@ def ensure_empirical_sensitivity_appendix(
         "\n\\appendix\n"
         "\\section{Sensitivity, Multiple Imputation, and Overlap Robustness Appendix}\\label{app:sensitivity}\n"
         "Table~\\ref{tab:cau_tab_a1_sensitivity} reports the executed multiple-imputation ($M = 5$ stochastic draws "
-        "pooled via Barnard--Rubin small-sample degrees of freedom), Crump overlap-trimmed $[0.10, 0.90]$ doubly robust "
+        "pooled via Barnard--Rubin small-sample degrees of freedom), common-support overlap-trimmed doubly robust "
         "AIPW, and omitted-variable sensitivity bounds corresponding to the primary design.\n\n"
         "\\input{tables/cau_tab_a1_sensitivity}\n\n"
     )
@@ -386,18 +392,28 @@ def execute_empirical_venue_repairs(
         seen_dois = {str(p.get("doi") or "").strip().lower() for p in pool_papers if isinstance(p, Mapping) and p.get("doi")}
         seen_ids = {str(p.get("paperId") or "").strip() for p in pool_papers if isinstance(p, Mapping) and p.get("paperId")}
 
-        for cw in select_canonical_citations_for_study(
-            text_blob=tex[:12000],
-            track="empirical",
-            dataset_name=str(parity_rep.metrics.get("dataset_id") or ""),
-            domain="education",
-            target_venue=parity_rep.venue,
-            min_canonical=20,
-            max_canonical=30,
-        ):
+        inferred_dom = "sociology" if "SMR" in str(parity_rep.venue).upper() else "education"
+        from src.research.canonical_bibliography import load_canonical_citations
+
+        canon_candidates = list(
+            select_canonical_citations_for_study(
+                text_blob=tex[:12000],
+                track="empirical",
+                dataset_name=str(parity_rep.metrics.get("dataset_id") or ""),
+                domain=inferred_dom,
+                target_venue=parity_rep.venue,
+                min_canonical=40,
+                max_canonical=68,
+            )
+        )
+        seen_canon_keys = {str(x.get("bib_key") or "") for x in canon_candidates}
+        for extra_cw in load_canonical_citations():
+            if str(extra_cw.get("bib_key") or "") not in seen_canon_keys:
+                canon_candidates.append(extra_cw)
+        for cw in canon_candidates:
             c_doi = str(cw.get("doi") or "").strip().lower()
             c_id = f"seed_{cw['bib_key']}"
-            if (c_doi and c_doi in seen_dois) or c_id in seen_ids or cw["bib_key"] in seen_ids:
+            if not c_doi or c_doi in seen_dois or c_id in seen_ids or cw["bib_key"] in seen_ids:
                 continue
             pool_papers.append(
                 {
@@ -427,9 +443,12 @@ def execute_empirical_venue_repairs(
             if not isinstance(p, Mapping):
                 continue
             pid = str(p.get("paperId") or p.get("bib_key") or "").strip()
-            if not pid or pid in cited_now:
+            ext_ids = p.get("externalIds") if isinstance(p.get("externalIds"), Mapping) else {}
+            p_doi = str(p.get("doi") or ext_ids.get("DOI") or ext_ids.get("doi") or "").strip()
+            if not pid or pid in cited_now or not p_doi:
                 continue
-            uncited_candidates.append(dict(p))
+            p_copy = {**dict(p), "doi": p_doi}
+            uncited_candidates.append(p_copy)
             if pid not in existing_bib_keys:
                 new_bib_records.append(
                     {
@@ -443,7 +462,7 @@ def execute_empirical_venue_repairs(
                         "number": p.get("number") or "",
                         "pages": p.get("pages") or "",
                         "publisher": p.get("publisher") or "",
-                        "doi": p.get("doi") or "",
+                        "doi": p_doi,
                     }
                 )
         if new_bib_records:
@@ -471,38 +490,54 @@ def execute_empirical_venue_repairs(
             "(3) Do NOT use words 'fragile' or 'fragility', raw variable codes (like X1MTHEFF), or pipeline jargon; "
             "(4) Return ONLY clean LaTeX paragraphs/subsections (no \\section heading, no markdown fences)."
         )
-        lit_prompt = (
-            f"Write {lit_words}-{lit_words + 250} words (4-6 substantive academic paragraphs under one \\subsection{{Methodological Foundations of Selection-on-Observables and Missing-Data Inference in Longitudinal Cohorts}}) "
-            "for the Prior Literature section of an AERA Open study on ninth-grade mathematics self-efficacy and postsecondary enrollment in longitudinal NCES cohorts. "
-            "Synthesize at least 12-15 distinct keys from the verified uncited catalog below using \\parencite{key}:\n\n"
-            f"{ref_guide}"
-        )
-        lit_add_raw = re.sub(r"^```(?:latex|tex)?\s*|\s*```$", "", router.call("manuscript_writer", sys_syn, lit_prompt).text.strip()).strip()
-        lit_add, _ = escape_specials(lit_add_raw)
+        if selected_uncited:
+            v_full = getattr(parity_rep, "venue_full_name", None) or parity_rep.venue
+            lit_prompt = (
+                f"Write {lit_words}-{lit_words + 250} words (4-6 substantive academic paragraphs under one \\subsection{{Methodological Foundations of Observational Identification and Missing-Data Inference}}) "
+                f"for the literature/theoretical section of a {v_full} study. "
+                "Synthesize at least 12-15 distinct keys from the verified uncited catalog below using \\parencite{key}:\n\n"
+                f"{ref_guide}"
+            )
+            lit_add_raw = re.sub(r"^```(?:latex|tex)?\s*|\s*```$", "", router.call("manuscript_writer", sys_syn, lit_prompt).text.strip()).strip()
+            lit_add, _ = escape_specials(lit_add_raw)
 
-        disc_prompt = (
-            f"Write {disc_words}-{disc_words + 220} words (3-5 substantive academic paragraphs under one \\subsection{{Methodological Implications for Observational Cohort Benchmarks}}) "
-            "for the Discussion section situating doubly robust propensity-score triangulation, multiple imputation under longitudinal nonresponse, and sensitivity analysis within broader educational stratification scholarship (without listing study limitations or future work, which belong to the next section). "
-            "Cite at least 8-10 distinct keys from the verified catalog below using \\parencite{key} (zero raw numerals!):\n\n"
-            f"{ref_guide}"
-        )
-        disc_add_raw = re.sub(r"^```(?:latex|tex)?\s*|\s*```$", "", router.call("manuscript_writer", sys_syn, disc_prompt).text.strip()).strip()
-        disc_add, _ = escape_specials(disc_add_raw)
+            disc_prompt = (
+                f"Write {disc_words}-{disc_words + 220} words (3-5 substantive academic paragraphs under one \\subsection{{Methodological Implications for Longitudinal and Cross-Cohort Benchmarks}}) "
+                f"for the Discussion section of a {v_full} study situating doubly robust estimation, compositional adjustment, and sensitivity bounds within broader stratification scholarship (without listing study limitations or future work if a separate Limitations section follows). "
+                "Cite at least 8-10 distinct keys from the verified catalog below using \\parencite{key} (zero raw numerals!):\n\n"
+                f"{ref_guide}"
+            )
+            disc_add_raw = re.sub(r"^```(?:latex|tex)?\s*|\s*```$", "", router.call("manuscript_writer", sys_syn, disc_prompt).text.strip()).strip()
+            disc_add, _ = escape_specials(disc_add_raw)
+        else:
+            lit_add, disc_add = "", ""
 
-        if lit_add and "\\section{Conceptual Framework}" in tex:
-            tex = tex.replace(
+        def _is_clean_prose_addition(chunk: str) -> bool:
+            low_c = chunk.lower()
+            return bool(chunk) and not any(
+                bad in low_c
+                for bad in ("can't write", "cannot write", "can’t write", "never came through", "<empty citation>", "key_dr", "placeholder keys")
+            )
+
+        if _is_clean_prose_addition(lit_add):
+            for anchor_sec in (
                 "\\section{Conceptual Framework}",
-                lit_add + "\n\n\\FloatBarrier\n\n\\section{Conceptual Framework}",
-                1,
-            )
-            actions.append("expanded_prior_literature_depth_and_citations")
-        if disc_add and "\\section{Limitations and Future Work}" in tex:
-            tex = tex.replace(
+                "\\section{Data, Measures, and Identification Strategy}",
+                "\\section{Method}",
+            ):
+                if anchor_sec in tex:
+                    tex = tex.replace(anchor_sec, lit_add + "\n\n\\FloatBarrier\n\n" + anchor_sec, 1)
+                    actions.append("expanded_prior_literature_depth_and_citations")
+                    break
+        if _is_clean_prose_addition(disc_add):
+            for anchor_end in (
                 "\\section{Limitations and Future Work}",
-                disc_add + "\n\n\\FloatBarrier\n\n\\section{Limitations and Future Work}",
-                1,
-            )
-            actions.append("expanded_discussion_depth_and_citations")
+                "\\printbibliography",
+            ):
+                if anchor_end in tex:
+                    tex = tex.replace(anchor_end, disc_add + "\n\n\\FloatBarrier\n\n" + anchor_end, 1)
+                    actions.append("expanded_discussion_depth_and_citations")
+                    break
 
     tex_p.write_text(tex, encoding="utf-8")
 
@@ -517,6 +552,13 @@ def execute_empirical_venue_repairs(
             subprocess.run([bibtex_bin, "paper"], cwd=str(rdir), check=False, capture_output=True)
         subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(rdir), check=False, capture_output=True)
         subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(rdir), check=False, capture_output=True)
+        if (rdir / "paper.pdf").is_file() and (rdir / "run_status.json").is_file():
+            import hashlib as _hashlib
+
+            rs_obj = json.loads((rdir / "run_status.json").read_text(encoding="utf-8"))
+            if isinstance(rs_obj.get("released_pdf"), dict):
+                rs_obj["released_pdf"]["sha256"] = _hashlib.sha256((rdir / "paper.pdf").read_bytes()).hexdigest()
+                (rdir / "run_status.json").write_text(json.dumps(rs_obj, indent=2) + "\n", encoding="utf-8")
         actions.append("recompiled_pdf_and_biber")
 
     return {"repaired": bool(actions), "actions": actions}
@@ -552,7 +594,7 @@ def _apply_upstream_stage_repairs(
 
     if STAGE_DISCOVERY_BIB in owners:
         write_two_tier_bibliography_bundle(candidate_dir)
-        _clear_section_ckpts(("introduction", "theory", "discussion"))
+        _clear_section_ckpts(("introduction", "discussion"))
         actions.append("enriched_two_tier_bibliography")
         if "manuscript" not in next_stages:
             next_stages.append("manuscript")
@@ -574,8 +616,22 @@ def _apply_upstream_stage_repairs(
         if "manuscript" not in next_stages:
             next_stages.append("manuscript")
 
-    if STAGE_PROSE_SYNTHESIS in owners or STAGE_FORMAT_GOVERNANCE in owners or gate_flags:
-        _clear_section_ckpts(("abstract", "introduction", "methods", "results", "empirical", "discussion"))
+    non_parity_gate_flags = [flg for flg in gate_flags if "VENUE_PARITY_VETO" not in str(flg)]
+    if STAGE_FORMAT_GOVERNANCE in owners:
+        fmt_codes = {f.code for f in parity_rep.findings if f.stage_owner == STAGE_FORMAT_GOVERNANCE}
+        if fmt_codes and fmt_codes <= {"ABSTRACT_EXCEEDS_PORTAL_MAX", "ABSTRACT_BELOW_MIN", "ABSTRACT_MISSING"}:
+            _clear_section_ckpts(("abstract",))
+        else:
+            _clear_section_ckpts(("abstract", "methods"))
+        if "manuscript" not in next_stages:
+            next_stages.append("manuscript")
+
+    if STAGE_PROSE_SYNTHESIS in owners or non_parity_gate_flags:
+        prose_codes = {f.code for f in parity_rep.findings if f.stage_owner == STAGE_PROSE_SYNTHESIS}
+        if "BODY_WORDS_BELOW_VENUE_MIN" in prose_codes:
+            _clear_section_ckpts(("introduction", "methods", "results", "empirical", "discussion"))
+        else:
+            _clear_section_ckpts(("introduction", "results", "discussion"))
         if "manuscript" not in next_stages:
             next_stages.append("manuscript")
 

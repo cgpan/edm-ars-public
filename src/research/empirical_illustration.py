@@ -1138,7 +1138,8 @@ def build_empirical_displays(
         )
     out_scale = str(empirical_result.get("outcome_scale") or "")
     is_std_scale = out_scale == "standardized_z_score"
-    is_conf_scale = "coverage" in out_scale
+    raw_arm_ests = [float(arms_map[k]["estimate"]) for k in arm_keys if isinstance(arms_map.get(k), Mapping) and isinstance(arms_map[k].get("estimate"), (int, float))]
+    is_conf_scale = ("coverage" in out_scale) or (bool(raw_arm_ests) and all(0.70 <= e <= 0.995 for e in raw_arm_ests) and all(float(arms_map[k].get("se", 1.0)) < 0.08 for k in arm_keys))
     note_prefix = (
         r"Held-out unseen-cluster empirical predictive coverage (nominal 90\%)"
         if is_conf_scale
@@ -1212,6 +1213,11 @@ def build_empirical_displays(
             linewidth=1.6,
         )
     ax1.axvline(0.90 if is_conf_scale else 0.0, color="#444444", linestyle="--", linewidth=0.9)
+    if is_conf_scale and ci_los and ci_his:
+        x_lo = min(min(ci_los), 0.90)
+        x_hi = max(max(ci_his), 0.90)
+        x_pad = max(0.012, 0.25 * (x_hi - x_lo))
+        ax1.set_xlim(max(0.0, x_lo - x_pad), min(1.0, x_hi + x_pad))
     ax1.set_yticks(y_pos)
     ax1.set_yticklabels(labels, fontsize=8.3)
     ax1.invert_yaxis()
@@ -1222,7 +1228,10 @@ def build_empirical_displays(
         else ("Standardized Point Estimate (95% CI)" if is_std_scale else "Point Estimate (95% CI)")
     )
     raw_full_ds = str(empirical_result.get("dataset_full_name") or "").replace("_", " ").split(" - ")[0].split(" (")[0].strip()
-    ds_disp = raw_full_ds[:42] if raw_full_ds else _humanize_arm_label(str(empirical_result.get("dataset_id") or "Real Data"))
+    if raw_full_ds:
+        ds_disp = raw_full_ds[:42].rsplit(" ", 1)[0] if len(raw_full_ds) > 42 else raw_full_ds
+    else:
+        ds_disp = _humanize_arm_label(str(empirical_result.get("dataset_id") or "Real Data"))
     ax1.set_title(f"A. Real-Data Estimates ({ds_disp})", fontweight="bold")
 
     bars = ax2.barh(

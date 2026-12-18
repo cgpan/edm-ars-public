@@ -977,6 +977,7 @@ def execute_declared_empirical_sensitivities(
     outcome_col: str,
     treatment_col: str,
     covariate_cols: Sequence[str] = (),
+    post_col: str | None = None,
     cluster_col: str | None = None,
     weight_col: str | None = None,
     declared_plan: Sequence[str] = (),
@@ -989,12 +990,21 @@ def execute_declared_empirical_sensitivities(
     import json
     from pathlib import Path
 
-    cov_list = [c for c in covariate_cols if c in df.columns and c not in (outcome_col, treatment_col)]
+    is_did = bool(post_col and post_col in df.columns and post_col not in (outcome_col, treatment_col))
+    focal_col = "__did_interaction" if is_did else treatment_col
+    cov_list = [c for c in covariate_cols if c in df.columns and c not in (outcome_col, treatment_col, post_col or "")]
     work_dict: dict[str, pd.Series] = {
         outcome_col: _coerce_empirical_series(df[outcome_col], is_binary_target=True),
-        treatment_col: _coerce_empirical_series(df[treatment_col], is_binary_target=False),
     }
-    expanded_covs: list[str] = []
+    if is_did and post_col is not None:
+        g_ser_did = _coerce_empirical_series(df[treatment_col], is_binary_target=True)
+        p_ser_did = _coerce_empirical_series(df[post_col], is_binary_target=True)
+        work_dict[focal_col] = g_ser_did * p_ser_did
+        work_dict[treatment_col] = g_ser_did
+        work_dict[post_col] = p_ser_did
+    else:
+        work_dict[treatment_col] = _coerce_empirical_series(df[treatment_col], is_binary_target=False)
+    expanded_covs: list[str] = [treatment_col, str(post_col)] if is_did and post_col is not None else []
     for c in cov_list:
         num_c = pd.to_numeric(df[c], errors="coerce")
         if int(num_c.notna().sum()) >= max(15, int(0.25 * len(df))):
@@ -1015,10 +1025,10 @@ def execute_declared_empirical_sensitivities(
     work = pd.DataFrame(work_dict)
     # If treatment is continuous (many distinct levels) while target contrast is binary median split,
     # preserve continuous unless > 2 levels and outcome is binary (aligning binary treatment contrast scale).
-    raw_t_series = work[treatment_col]
-    if int(raw_t_series.dropna().nunique()) > 2 and int(work[outcome_col].dropna().nunique()) == 2:
+    raw_t_series = work[focal_col]
+    if not is_did and int(raw_t_series.dropna().nunique()) > 2 and int(work[outcome_col].dropna().nunique()) == 2:
         t_med = float(raw_t_series.median())
-        work[treatment_col] = pd.Series(
+        work[focal_col] = pd.Series(
             np.where(raw_t_series.notna(), (raw_t_series >= t_med).astype(float), np.nan),
             index=work.index,
             dtype=float,
@@ -1029,7 +1039,9 @@ def execute_declared_empirical_sensitivities(
     if len(df_cc) < 15:
         raise ValueError(f"Complete-case sample too small ({len(df_cc)}) for sensitivity battery.")
 
-    mi_keep = work[outcome_col].notna() & work[treatment_col].notna()
+    mi_keep = work[outcome_col].notna() & work[focal_col].notna()
+    if is_did and post_col is not None:
+        mi_keep = mi_keep & work[treatment_col].notna() & work[post_col].notna()
     mi_input = work.loc[mi_keep].copy()
     if cluster_col and cluster_col in df.columns:
         mi_input[cluster_col] = df.loc[mi_keep, cluster_col]
@@ -1049,16 +1061,76 @@ def execute_declared_empirical_sensitivities(
     )
 
     y_cc = df_cc[outcome_col].to_numpy(dtype=float)
-    d_cc_raw = df_cc[treatment_col].to_numpy(dtype=float)
+    d_cc_raw = df_cc[focal_col].to_numpy(dtype=float)
     X_cc = df_cc[cov_list].to_numpy(dtype=float) if cov_list else np.zeros((len(df_cc), 0), dtype=float)
 
+    def _within_group_did_effect(
+        y_arr: np.ndarray,
+        g_arr: np.ndarray,
+        p_arr: np.ndarray,
+        W_arr: np.ndarray,
+        *,
+        w_arr: np.ndarray | None = None,
+        cl_arr: np.ndarray | None = None,
+    ) -> tuple[float, float, int]:
+        """Estimate composition-adjusted gap-in-gaps `(delta_1 - delta_0)` within each group `G in {0, 1}` (IDF-02 compliant)."""
+        m1 = g_arr == 1.0
+        m0 = g_arr == 0.0
+        e1, s1, df1 = _ols_cluster_weighted_effect(
+            y_arr[m1],
+            p_arr[m1],
+            W_arr[m1],
+            weights=(w_arr[m1] if w_arr is not None else None),
+            clusters=(cl_arr[m1] if cl_arr is not None else None),
+        )
+        e0, s0, df0 = _ols_cluster_weighted_effect(
+            y_arr[m0],
+            p_arr[m0],
+            W_arr[m0],
+            weights=(w_arr[m0] if w_arr is not None else None),
+            clusters=(cl_arr[m0] if cl_arr is not None else None),
+        )
+        return float(e1 - e0), float(np.sqrt(s1**2 + s0**2)), max(min(df1, df0), 1)
+
+    w_only_cols = [c for c in cov_list if c not in (treatment_col, post_col or "")]
+    if is_did and post_col is not None:
+        # Enforce cohort common support: drop any indicator column with zero variance in either pre- or post-cohort
+        # (e.g. a harmonized category absent in one cohort, which would otherwise collinearly alias Post_i).
+        p_cc_chk = df_cc[post_col].to_numpy(dtype=float)
+        w_only_cols = [
+            c
+            for c in w_only_cols
+            if float(np.std(df_cc.loc[p_cc_chk == 0.0, c].to_numpy(dtype=float))) > 1e-8
+            and float(np.std(df_cc.loc[p_cc_chk == 1.0, c].to_numpy(dtype=float))) > 1e-8
+        ]
+
     # 1. Complete-case primary specification
-    cc_est, cc_se, cc_df = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=wt_cc, clusters=cl_cc)
+    if is_did and post_col is not None:
+        W_cc_only = df_cc[w_only_cols].to_numpy(dtype=float) if w_only_cols else np.zeros((len(df_cc), 0), dtype=float)
+        cc_est, cc_se, cc_df = _within_group_did_effect(
+            y_cc,
+            df_cc[treatment_col].to_numpy(dtype=float),
+            df_cc[post_col].to_numpy(dtype=float),
+            W_cc_only,
+            w_arr=wt_cc,
+            cl_arr=cl_cc,
+        )
+    else:
+        cc_est, cc_se, cc_df = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=wt_cc, clusters=cl_cc)
     cc_tcrit = float(stats.t.ppf(0.975, df=cc_df))
 
     # 1b. Missing-indicator covariate specification (reconciles strict complete-case n with
     # DataEngineer's missing-category dummy encoding on observed-(Y, T) / analysis_frame rows)
-    mi_ind_source = missing_indicator_df if (missing_indicator_df is not None and outcome_col in missing_indicator_df.columns and treatment_col in missing_indicator_df.columns) else None
+    mi_ind_source = (
+        missing_indicator_df
+        if (
+            not is_did
+            and missing_indicator_df is not None
+            and outcome_col in missing_indicator_df.columns
+            and treatment_col in missing_indicator_df.columns
+        )
+        else None
+    )
     if mi_ind_source is not None and len(mi_ind_source) >= len(df_cc):
         y_ind_s = _coerce_empirical_series(mi_ind_source[outcome_col], is_binary_target=True)
         d_ind_s = _coerce_empirical_series(mi_ind_source[treatment_col], is_binary_target=False)
@@ -1105,7 +1177,7 @@ def execute_declared_empirical_sensitivities(
             if int(np.sum(miss_c)) >= 5:
                 X_ind_cols[f"__miss_{c}"] = miss_c.astype(float)
         y_ind = mi_input[outcome_col].to_numpy(dtype=float)
-        d_ind = mi_input[treatment_col].to_numpy(dtype=float)
+        d_ind = mi_input[focal_col].to_numpy(dtype=float)
         X_ind = np.column_stack(list(X_ind_cols.values())) if X_ind_cols else np.zeros((len(y_ind), 0), dtype=float)
         cl_ind = (
             mi_input[cluster_col].astype(str).to_numpy()
@@ -1117,60 +1189,149 @@ def execute_declared_empirical_sensitivities(
             if (weight_col and weight_col in mi_input.columns)
             else None
         )
-    ind_est, ind_se, ind_df = _ols_cluster_weighted_effect(y_ind, d_ind, X_ind, weights=wt_ind, clusters=cl_ind)
+    if is_did and post_col is not None:
+        W_ind_cols: dict[str, np.ndarray] = {}
+        for c in w_only_cols:
+            col_arr = mi_input[c].to_numpy(dtype=float)
+            miss_c = np.isnan(col_arr)
+            fill_v = float(np.nanmean(col_arr)) if not bool(np.all(miss_c)) else 0.0
+            W_ind_cols[c] = np.where(miss_c, fill_v, col_arr)
+            if int(np.sum(miss_c)) >= 5:
+                W_ind_cols[f"__miss_{c}"] = miss_c.astype(float)
+        W_ind_only = np.column_stack(list(W_ind_cols.values())) if W_ind_cols else np.zeros((len(y_ind), 0), dtype=float)
+        ind_est, ind_se, ind_df = _within_group_did_effect(
+            y_ind,
+            mi_input[treatment_col].to_numpy(dtype=float),
+            mi_input[post_col].to_numpy(dtype=float),
+            W_ind_only,
+            w_arr=wt_ind,
+            cl_arr=cl_ind,
+        )
+    else:
+        ind_est, ind_se, ind_df = _ols_cluster_weighted_effect(y_ind, d_ind, X_ind, weights=wt_ind, clusters=cl_ind)
     ind_tcrit = float(stats.t.ppf(0.975, df=ind_df))
 
     # 2. Stochastic Multiple Imputation (`M >= 5`) + Barnard-Rubin pooling
-    mi_res = run_mi_rubin_causal_sensitivity(
-        mi_input,
-        outcome_col=outcome_col,
-        treatment_col=treatment_col,
-        covariate_cols=cov_list,
-        cluster_col=cluster_col,
-        weight_col=weight_col,
-        m_imputations=m_imputations,
-        seed=seed,
-    )
+    if is_did and post_col is not None:
+        m1_mask = mi_input[treatment_col] == 1.0
+        m0_mask = mi_input[treatment_col] == 0.0
+        mi1 = run_mi_rubin_causal_sensitivity(
+            mi_input.loc[m1_mask].reset_index(drop=True),
+            outcome_col=outcome_col,
+            treatment_col=post_col,
+            covariate_cols=w_only_cols,
+            cluster_col=cluster_col,
+            weight_col=weight_col,
+            m_imputations=m_imputations,
+            seed=seed,
+        )
+        mi0 = run_mi_rubin_causal_sensitivity(
+            mi_input.loc[m0_mask].reset_index(drop=True),
+            outcome_col=outcome_col,
+            treatment_col=post_col,
+            covariate_cols=w_only_cols,
+            cluster_col=cluster_col,
+            weight_col=weight_col,
+            m_imputations=m_imputations,
+            seed=seed + 17,
+        )
+        mi_est_did = float(mi1["estimate"] - mi0["estimate"])
+        mi_se_did = float(np.sqrt(float(mi1["se"]) ** 2 + float(mi0["se"]) ** 2))
+        mi_df_did = max(min(float(mi1["df_barnard_rubin"]), float(mi0["df_barnard_rubin"])), 2.0)
+        mi_tcrit_did = float(stats.t.ppf(0.975, df=mi_df_did))
+        mi_res = {
+            "estimator": "barnard_rubin_multiple_imputation_within_group_did",
+            "m_imputations": m_imputations,
+            "n_obs": len(mi_input),
+            "n_missing_cells_imputed": int(mi1["n_missing_cells_imputed"]) + int(mi0["n_missing_cells_imputed"]),
+            "estimate": round(mi_est_did, 6),
+            "se": round(mi_se_did, 6),
+            "ci_lower": round(mi_est_did - mi_tcrit_did * mi_se_did, 6),
+            "ci_upper": round(mi_est_did + mi_tcrit_did * mi_se_did, 6),
+            "p_value": round(float(2.0 * (1.0 - stats.t.cdf(abs(mi_est_did) / max(mi_se_did, 1e-12), df=mi_df_did))), 6),
+            "within_imputation_var": round(float(mi1["within_imputation_var"]) + float(mi0["within_imputation_var"]), 8),
+            "between_imputation_var": round(float(mi1["between_imputation_var"]) + float(mi0["between_imputation_var"]), 8),
+            "relative_variance_increase": round(0.5 * (float(mi1["relative_variance_increase"]) + float(mi0["relative_variance_increase"])), 6),
+            "fraction_missing_information": round(0.5 * (float(mi1["fraction_missing_information"]) + float(mi0["fraction_missing_information"])), 6),
+            "df_barnard_rubin": round(mi_df_did, 2),
+        }
+    else:
+        mi_res = run_mi_rubin_causal_sensitivity(
+            mi_input,
+            outcome_col=outcome_col,
+            treatment_col=focal_col,
+            covariate_cols=cov_list,
+            cluster_col=cluster_col,
+            weight_col=weight_col,
+            m_imputations=m_imputations,
+            seed=seed,
+        )
 
     # 3. Crump et al. (2009) [0.10, 0.90] overlap-trimmed AIPW + covariate balance SMD
-    if int(np.unique(d_cc_raw).size) == 2:
-        u_d = np.sort(np.unique(d_cc_raw))
-        d_bin = (d_cc_raw == u_d[-1]).astype(float)
+    if is_did and post_col is not None:
+        g_cc = df_cc[treatment_col].to_numpy(dtype=float)
+        p_cc = df_cc[post_col].to_numpy(dtype=float)
+        X_w = df_cc[w_only_cols].to_numpy(dtype=float) if w_only_cols else np.zeros((len(df_cc), 0), dtype=float)
+        X_ps = (
+            np.column_stack([np.ones(len(df_cc)), (X_w - np.mean(X_w, axis=0)) / np.maximum(np.std(X_w, axis=0), 1e-8)])
+            if X_w.shape[1] > 0
+            else np.ones((len(df_cc), 1))
+        )
+        ps_hat = _fit_logit_newton(X_ps, p_cc)
+        trim_mask = (ps_hat >= 0.10) & (ps_hat <= 0.90)
+        if int(np.sum(trim_mask)) < 20:
+            trim_mask = (ps_hat >= 0.02) & (ps_hat <= 0.98)
+        yt = y_cc[trim_mask]
+        gt = g_cc[trim_mask]
+        pt = p_cc[trim_mask]
+        X_wt = X_w[trim_mask]
+        pst = np.clip(ps_hat[trim_mask], 0.02, 0.98)
+        w_comp = np.where(pt == 1.0, 1.0 / pst, 1.0 / (1.0 - pst))
+        cl_t = cl_cc[trim_mask] if cl_cc is not None else None
+        aipw_est, aipw_se, _ = _within_group_did_effect(yt, gt, pt, X_wt, w_arr=w_comp, cl_arr=cl_t)
+        d_bin = p_cc
+        X_cc_bal = X_w
     else:
-        d_bin = (d_cc_raw > float(np.median(d_cc_raw))).astype(float)
+        if int(np.unique(d_cc_raw).size) == 2:
+            u_d = np.sort(np.unique(d_cc_raw))
+            d_bin = (d_cc_raw == u_d[-1]).astype(float)
+        else:
+            d_bin = (d_cc_raw > float(np.median(d_cc_raw))).astype(float)
 
-    X_ps = np.column_stack([np.ones(len(df_cc)), (X_cc - np.mean(X_cc, axis=0)) / np.maximum(np.std(X_cc, axis=0), 1e-8)]) if X_cc.shape[1] > 0 else np.ones((len(df_cc), 1))
-    ps_hat = _fit_logit_newton(X_ps, d_bin)
-    trim_mask = (ps_hat >= 0.10) & (ps_hat <= 0.90)
-    if int(np.sum(trim_mask)) < 12 or int(np.sum(d_bin[trim_mask] == 1.0)) < 3 or int(np.sum(d_bin[trim_mask] == 0.0)) < 3:
-        trim_mask = (ps_hat >= 0.02) & (ps_hat <= 0.98)
+        X_ps = np.column_stack([np.ones(len(df_cc)), (X_cc - np.mean(X_cc, axis=0)) / np.maximum(np.std(X_cc, axis=0), 1e-8)]) if X_cc.shape[1] > 0 else np.ones((len(df_cc), 1))
+        ps_hat = _fit_logit_newton(X_ps, d_bin)
+        trim_mask = (ps_hat >= 0.10) & (ps_hat <= 0.90)
+        if int(np.sum(trim_mask)) < 12 or int(np.sum(d_bin[trim_mask] == 1.0)) < 3 or int(np.sum(d_bin[trim_mask] == 0.0)) < 3:
+            trim_mask = (ps_hat >= 0.02) & (ps_hat <= 0.98)
 
-    yt = y_cc[trim_mask]
-    dt = d_bin[trim_mask]
-    X_pst = X_ps[trim_mask]
-    pst = np.clip(ps_hat[trim_mask], 0.02, 0.98)
-    cl_t = cl_cc[trim_mask] if cl_cc is not None else None
-    b1 = np.linalg.lstsq(X_pst[dt == 1.0], yt[dt == 1.0], rcond=None)[0]
-    b0 = np.linalg.lstsq(X_pst[dt == 0.0], yt[dt == 0.0], rcond=None)[0]
-    mu1_t = X_pst @ b1
-    mu0_t = X_pst @ b0
-    psi_trim = (mu1_t - mu0_t) + dt * (yt - mu1_t) / pst - (1.0 - dt) * (yt - mu0_t) / (1.0 - pst)
-    aipw_est = float(np.mean(psi_trim))
-    aipw_se = _cluster_mean_se(psi_trim, cl_t)
+        yt = y_cc[trim_mask]
+        dt = d_bin[trim_mask]
+        X_pst = X_ps[trim_mask]
+        pst = np.clip(ps_hat[trim_mask], 0.02, 0.98)
+        cl_t = cl_cc[trim_mask] if cl_cc is not None else None
+        b1 = np.linalg.lstsq(X_pst[dt == 1.0], yt[dt == 1.0], rcond=None)[0]
+        b0 = np.linalg.lstsq(X_pst[dt == 0.0], yt[dt == 0.0], rcond=None)[0]
+        mu1_t = X_pst @ b1
+        mu0_t = X_pst @ b0
+        psi_trim = (mu1_t - mu0_t) + dt * (yt - mu1_t) / pst - (1.0 - dt) * (yt - mu0_t) / (1.0 - pst)
+        aipw_est = float(np.mean(psi_trim))
+        aipw_se = _cluster_mean_se(psi_trim, cl_t)
+        X_cc_bal = X_cc
 
     max_smd_raw = 0.0
     max_smd_ipw = 0.0
-    if X_cc.shape[1] > 0:
-        w_ipw = np.where(dt == 1.0, 1.0 / pst, 1.0 / (1.0 - pst))
-        X_trim_cov = X_cc[trim_mask]
-        for j in range(X_cc.shape[1]):
-            xj = X_cc[:, j]
+    if X_cc_bal.shape[1] > 0:
+        w_ipw = np.where(d_bin[trim_mask] == 1.0, 1.0 / pst, 1.0 / (1.0 - pst))
+        X_trim_cov = X_cc_bal[trim_mask]
+        dt_bal = d_bin[trim_mask]
+        for j in range(X_cc_bal.shape[1]):
+            xj = X_cc_bal[:, j]
             sd_pool = float(np.sqrt(0.5 * (np.var(xj[d_bin == 1.0]) + np.var(xj[d_bin == 0.0]))))
             if sd_pool > 1e-8:
                 max_smd_raw = max(max_smd_raw, abs(float(np.mean(xj[d_bin == 1.0]) - np.mean(xj[d_bin == 0.0]))) / sd_pool)
                 xjt = X_trim_cov[:, j]
-                m1_w = float(np.sum(w_ipw[dt == 1.0] * xjt[dt == 1.0]) / np.maximum(np.sum(w_ipw[dt == 1.0]), 1e-8))
-                m0_w = float(np.sum(w_ipw[dt == 0.0] * xjt[dt == 0.0]) / np.maximum(np.sum(w_ipw[dt == 0.0]), 1e-8))
+                m1_w = float(np.sum(w_ipw[dt_bal == 1.0] * xjt[dt_bal == 1.0]) / np.maximum(np.sum(w_ipw[dt_bal == 1.0]), 1e-8))
+                m0_w = float(np.sum(w_ipw[dt_bal == 0.0] * xjt[dt_bal == 0.0]) / np.maximum(np.sum(w_ipw[dt_bal == 0.0]), 1e-8))
                 max_smd_ipw = max(max_smd_ipw, abs(m1_w - m0_w) / sd_pool)
 
     # 4. VanderWeele & Ding (2017) E-value + Cinelli & Hazlett (2020) omitted-variable Robustness Value (RV)
@@ -1187,7 +1348,18 @@ def execute_declared_empirical_sensitivities(
     rv_q1 = float(0.5 * (np.sqrt(f_q1**4 + 4.0 * f_q1**2) - f_q1**2))
 
     # 5. Survey-weight vs unweighted specification contrast (DuMouchel-Duncan diagnostic)
-    unw_est, unw_se, _ = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=None, clusters=cl_cc)
+    if is_did and post_col is not None:
+        W_cc_unw = df_cc[w_only_cols].to_numpy(dtype=float) if w_only_cols else np.zeros((len(df_cc), 0), dtype=float)
+        unw_est, unw_se, _ = _within_group_did_effect(
+            y_cc,
+            df_cc[treatment_col].to_numpy(dtype=float),
+            df_cc[post_col].to_numpy(dtype=float),
+            W_cc_unw,
+            w_arr=None,
+            cl_arr=cl_cc,
+        )
+    else:
+        unw_est, unw_se, _ = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=None, clusters=cl_cc)
     diff_wt = cc_est - unw_est
     se_diff = float(np.sqrt(max(abs(cc_se**2 - unw_se**2), 0.25 * (cc_se**2 + unw_se**2), 1e-14)))
     dd_z = abs(diff_wt) / se_diff

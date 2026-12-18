@@ -113,6 +113,17 @@ def _call_anthropic(
         for block in getattr(message, "content", [])
         if getattr(block, "type", None) == "text"
     )
+    if stop_reason == "max_tokens" and not text.strip():
+        retry_req = dict(request)
+        retry_req["max_tokens"] = max(32000, int(request.get("max_tokens", 16000)) * 2)
+        with client.messages.stream(**retry_req) as stream_retry:
+            message = stream_retry.get_final_message()
+        stop_reason = getattr(message, "stop_reason", None)
+        text = "".join(
+            getattr(block, "text", "") or ""
+            for block in getattr(message, "content", [])
+            if getattr(block, "type", None) == "text"
+        )
     agent_lbl = "v7_posthoc_falsifier_sonnet_text" if text_mode else "v7_posthoc_falsifier"
     usage = extract_usage(message, agent_lbl, model, "anthropic")
     return text, stop_reason, usage

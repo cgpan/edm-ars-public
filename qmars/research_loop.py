@@ -324,6 +324,7 @@ def transfer_certified_estimator_to_empirical(
     data_csv_path: str | Path,
     spec_override: Mapping[str, Any] | None = None,
     findings_memory_path: str | Path | None = None,
+    compile_pdf: bool = False,
 ) -> dict[str, Any]:
     """Execute a methodologically certified estimator on an empirical dataset and emit W3C PROV cross-run lineage."""
     emp_dir = Path(empirical_run_dir)
@@ -393,81 +394,294 @@ def transfer_certified_estimator_to_empirical(
         encoding="utf-8",
     )
     # V10 (M4 E3 fix): Build complete Brief Research Note & Certified Method Transfer Addendum + replication_package/
+    import hashlib
+    import shutil
+    import subprocess
+
     from qmars.replication_export import export_replication_package
     from src.latex_repair import escape_specials
     from src.research.canonical_bibliography import write_two_tier_bibliography_bundle
 
+    entry_keys = {e.key for e in entries}
     se_macro_key = f"results.estimates.{estimator_id}.se"
-    has_se_macro = any(e.key == se_macro_key for e in entries)
-    ds_title, _ = escape_specials(str(new_spec.get("dataset_name") or orig_dr.get("dataset_name") or emp_dir.name))
+    has_se_macro = se_macro_key in entry_keys
+    ci_lo_key = f"results.estimates.{estimator_id}.ci_lower"
+    ci_hi_key = f"results.estimates.{estimator_id}.ci_upper"
+    if ci_lo_key not in entry_keys and f"results.estimates.{estimator_id}.ci_low" in entry_keys:
+        ci_lo_key = f"results.estimates.{estimator_id}.ci_low"
+        ci_hi_key = f"results.estimates.{estimator_id}.ci_high"
+    has_ci_macro = ci_lo_key in entry_keys and ci_hi_key in entry_keys
+
+    raw_ds_name = str(new_spec.get("dataset_name") or orig_dr.get("dataset_name") or emp_dir.name)
+    ds_human = raw_ds_name.replace("_", " ")
+    ds_title, _ = escape_specials(ds_human)
     disp_name_esc, _ = escape_specials(est_rec.display_name)
-    src_study_esc, _ = escape_specials(est_rec.source_study_id)
-    win_reg_esc, _ = escape_specials(est_rec.winning_regime)
-    nonwin_reg_esc, _ = escape_specials(est_rec.non_win_regime)
+    src_study_esc, _ = escape_specials(est_rec.source_study_id.replace("_", " "))
+    win_reg_esc, _ = escape_specials(est_rec.winning_regime.replace("_", " "))
+    nonwin_reg_esc, _ = escape_specials(est_rec.non_win_regime.replace("_", " "))
+    emp_study_esc, _ = escape_specials(emp_dir.name.replace("_", " "))
+    n_analytic_key = "data_report.analytic_n" if "data_report.analytic_n" in entry_keys else ""
 
     (fdir / "tables").mkdir(parents=True, exist_ok=True)
-    se_cell_tex = f"\\val{{{se_macro_key}}}" if has_se_macro else "--"
+    (fdir / "figures").mkdir(parents=True, exist_ok=True)
+
+    table_rows_tex: list[str] = []
+    plot_items: list[tuple[str, float, float, float, bool]] = []
+    for m_key, m_val in new_estimates.items():
+        if not isinstance(m_val, Mapping) or m_val.get("status") == "non-estimable":
+            continue
+        is_cert = m_key == estimator_id
+        e_k = next(
+            (
+                f"results.estimates.{m_key}.{fld}"
+                for fld in ("att", "point_estimate", "ate", "estimate")
+                if f"results.estimates.{m_key}.{fld}" in entry_keys
+            ),
+            "",
+        )
+        if not e_k:
+            continue
+        s_k = f"results.estimates.{m_key}.se" if f"results.estimates.{m_key}.se" in entry_keys else ""
+        lo_k = next(
+            (
+                f"results.estimates.{m_key}.{fld}"
+                for fld in ("ci_lower", "ci_low")
+                if f"results.estimates.{m_key}.{fld}" in entry_keys
+            ),
+            "",
+        )
+        hi_k = next(
+            (
+                f"results.estimates.{m_key}.{fld}"
+                for fld in ("ci_upper", "ci_high")
+                if f"results.estimates.{m_key}.{fld}" in entry_keys
+            ),
+            "",
+        )
+        if is_cert:
+            r_lbl = disp_name_esc
+            r_prov = f"Certified Transfer (\\texttt{{{est_rec.protocol_sha256[:12]}}})"
+        else:
+            raw_m_lbl = str(m_val.get("method_name") or m_val.get("label") or m_key).replace("_", " ")
+            r_lbl, _ = escape_specials(raw_m_lbl)
+            r_prov = "Upstream Empirical Baseline"
+        s_tex = f"\\val{{{s_k}}}" if s_k else "--"
+        ci_tex = f"[\\val{{{lo_k}}}, \\val{{{hi_k}}}]" if (lo_k and hi_k) else "--"
+        table_rows_tex.append(f"{r_lbl} & {r_prov} & \\val{{{e_k}}} & {s_tex} & {ci_tex} \\\\")
+
+        raw_est_num = next(
+            (float(m_val[f]) for f in ("att", "point_estimate", "ate", "estimate") if isinstance(m_val.get(f), (int, float))),
+            None,
+        )
+        raw_se_num = float(m_val["se"]) if isinstance(m_val.get("se"), (int, float)) else None
+        raw_lo_num = next((float(m_val[f]) for f in ("ci_lower", "ci_low") if isinstance(m_val.get(f), (int, float))), None)
+        raw_hi_num = next((float(m_val[f]) for f in ("ci_upper", "ci_high") if isinstance(m_val.get(f), (int, float))), None)
+        if raw_est_num is not None:
+            if raw_lo_num is None or raw_hi_num is None:
+                half_w = 1.96 * raw_se_num if raw_se_num is not None else 0.0
+                raw_lo_num, raw_hi_num = raw_est_num - half_w, raw_est_num + half_w
+            clean_plot_lbl = est_rec.display_name if is_cert else str(m_val.get("method_name") or m_key).replace("_", " ")
+            plot_items.append((clean_plot_lbl, raw_est_num, raw_lo_num, raw_hi_num, is_cert))
+
+    if not table_rows_tex:
+        se_cell_tex = f"\\val{{{se_macro_key}}}" if has_se_macro else "--"
+        ci_cell_tex = f"[\\val{{{ci_lo_key}}}, \\val{{{ci_hi_key}}}]" if has_ci_macro else "--"
+        table_rows_tex.append(
+            f"{disp_name_esc} & Certified Transfer (\\texttt{{{est_rec.protocol_sha256[:12]}}}) & "
+            f"\\val{{{est_macro_key}}} & {se_cell_tex} & {ci_cell_tex} \\\\"
+        )
+
     transfer_table_tex = "\n".join(
         [
             r"\begin{table}[htbp]",
             r"\centering",
-            f"\\caption{{Certified Method-Transfer Sensitivity Re-Analysis on {ds_title}}}",
+            r"\begin{threeparttable}",
+            f"\\caption{{Upstream Empirical Baselines Versus Certified Method-Transfer Re-Analysis on {ds_title}}}",
             r"\label{tab:emp_transfer_comparison}",
-            r"\begin{tabular}{llrr}",
+            r"\small",
+            r"\begin{tabular}{llrrr}",
             r"\toprule",
-            r"Estimator Specification & Provenance Lineage & Point Estimate & Standard Error \\",
+            r"Estimator Specification & Provenance Lineage & Point Estimate & SE & 95\% CI \\",
             r"\midrule",
-            f"{disp_name_esc} & Certified (\\texttt{{{est_rec.protocol_sha256[:12]}}}) & \\val{{{est_macro_key}}} & {se_cell_tex} \\\\",
+            *table_rows_tex,
             r"\bottomrule",
             r"\end{tabular}",
+            r"\begin{tablenotes}\footnotesize",
+            (
+                f"\\item \\textit{{Note.}} Upstream baseline rows reproduce locked estimates from empirical study "
+                f"{emp_study_esc}; the certified transfer row executes {disp_name_esc} pinned to methodological "
+                f"protocol prefix \\texttt{{{est_rec.protocol_sha256[:12]}}} and plugin code prefix "
+                f"\\texttt{{{est_rec.code_sha256[:12]}}}."
+            ),
+            r"\end{tablenotes}",
+            r"\end{threeparttable}",
             r"\end{table}",
             "",
         ]
     )
     (fdir / "tables" / "emp_transfer_comparison.tex").write_text(transfer_table_tex, encoding="utf-8")
+
+    has_transfer_fig = False
+    if plot_items:
+        try:
+            import textwrap
+
+            import matplotlib
+
+            matplotlib.use("Agg")
+            import matplotlib.pyplot as plt
+
+            fig, ax = plt.subplots(figsize=(8.2, max(3.0, 0.65 * len(plot_items) + 1.2)), constrained_layout=True)
+            y_positions = list(range(len(plot_items)))
+            ax.axvline(0.0, color="#666666", linestyle="--", linewidth=0.9)
+            for idx_p, (pl_lbl, pl_est, pl_lo, pl_hi, pl_cert) in enumerate(plot_items):
+                col = "#D55E00" if pl_cert else "#0072B2"
+                mk = "D" if pl_cert else "o"
+                ax.errorbar(
+                    [pl_est],
+                    [idx_p],
+                    xerr=[[max(0.0, pl_est - pl_lo)], [max(0.0, pl_hi - pl_est)]],
+                    fmt=mk,
+                    color=col,
+                    ecolor=col,
+                    elinewidth=1.4,
+                    capsize=3.5,
+                    markersize=6.2,
+                )
+            ax.set_yticks(y_positions)
+            ax.set_yticklabels([textwrap.fill(p[0], width=34) for p in plot_items], fontsize=8.5)
+            ax.invert_yaxis()
+            ax.set_xlabel("Estimated Contrast (with 95% Confidence Interval)", fontsize=9.2)
+            ax.spines["top"].set_visible(False)
+            ax.spines["right"].set_visible(False)
+            ax.grid(axis="x", linestyle=":", alpha=0.35)
+            fig.savefig(fdir / "figures" / "emp_transfer_forest.pdf", bbox_inches="tight")
+            plt.close(fig)
+            has_transfer_fig = True
+        except Exception:  # noqa: BLE001
+            has_transfer_fig = False
+
     write_two_tier_bibliography_bundle(fdir)
 
     tmpl_p = Path(__file__).resolve().parents[1] / "templates" / "paper_template_research_note.tex"
-    note_title = f"Empirical Sensitivity Re-Analysis of {ds_title} via Certified {disp_name_esc}"
+    note_title = f"Closed-Loop Empirical Sensitivity Re-Analysis of {ds_title} Using Certified {disp_name_esc}"
+    n_phrase = f" ($n = \\val{{{n_analytic_key}}}$)" if n_analytic_key else ""
+    ci_phrase = f", 95\\% CI [\\val{{{ci_lo_key}}}, \\val{{{ci_hi_key}}}]" if has_ci_macro else ""
     note_abstract = (
-        f"This brief methodological-transfer research note evaluates robustness in {ds_title} by applying "
-        f"the certified estimator {disp_name_esc} validated in upstream Monte Carlo study {src_study_esc} "
-        f"\\citep{{morris2019ademp,boulesteix2013neutral}}. Re-estimating the target parameter under the "
-        f"certified cluster-aware specification yields \\val{{{est_macro_key}}}"
-        + (f" (SE = \\val{{{se_macro_key}}})" if has_se_macro else "")
-        + ", providing closed-loop empirical sensitivity verification."
+        f"Empirical findings in clustered educational and social-science surveys often exhibit sensitivity to how "
+        f"cluster-size dispersion, nuisance misspecification, and design weights enter estimation and variance calculation "
+        f"\\citep{{lumley2004analysis,pfeffermann1993role}}. This brief research note closes the bidirectional loop "
+        f"between observational diagnostic discovery and data-calibrated Monte Carlo methodology by transferring the "
+        f"certified estimator {disp_name_esc}---validated under neutral evaluation rules in upstream methodological "
+        f"benchmark {src_study_esc} \\citep{{boulesteix2013neutral,morris2019ademp}}---back onto {ds_title}{n_phrase}. "
+        f"Re-estimating the primary observational contrast on the identical analytic sample yields \\val{{{est_macro_key}}}"
+        + (f" (SE = \\val{{{se_macro_key}}}{ci_phrase})" if has_se_macro else ci_phrase)
+        + ". Side-by-side comparison against the upstream baseline specifications isolates which substantive conclusions "
+        "remain stable under cluster-calibrated estimation and which depend on finite-sample variance weighting, "
+        "anchored by end-to-end W3C PROV cryptographic cross-study lineage."
+    )
+    fig_block_tex = (
+        "\n\n\\begin{figure}[htbp]\n\\centering\n"
+        "\\includegraphics[width=0.92\\textwidth]{figures/emp_transfer_forest.pdf}\n"
+        f"\\caption{{Comparison of upstream baseline estimators (circles) and transferred certified estimator "
+        f"{disp_name_esc} (diamond) with 95\\% confidence intervals on {ds_title}.}}\n"
+        "\\label{fig:emp_transfer_forest}\n\\end{figure}\n\n"
+        "Figure~\\ref{fig:emp_transfer_forest} visualizes the point-estimate alignment and confidence-interval width "
+        "across all evaluated specifications."
+        if has_transfer_fig
+        else ""
     )
     note_body = "\n\n".join(
         [
-            r"\section{Motivation and Certified Methodological Lineage}\label{sec:intro}",
+            r"\section{Motivation and Closed-Loop Methodological Lineage}\label{sec:intro}",
             (
-                f"Observational and clustered empirical findings can shift substantially when cluster-size "
-                f"informativeness or nuisance misspecification violates classical unweighted assumptions "
-                f"\\citep{{boulesteix2013neutral,imbens2015causal}}. Building on the data-calibrated Monte Carlo "
-                f"benchmark {src_study_esc} (winning regime: {win_reg_esc}; tie/non-win boundary: {nonwin_reg_esc}), "
-                f"we transfer the cryptographically pinned estimator {disp_name_esc} back to {ds_title}."
+                "Applied quantitative social-science studies frequently encounter diagnostic ambiguity when competing "
+                "regression, weighting, and doubly robust estimators diverge on clustered observational samples "
+                "\\citep{imbens2015causal,robins1994estimation,chernozhukov2018double}. In clustered educational and "
+                "behavioral data, unequal group sizes, intraclass correlation, and partial propensity overlap can shift "
+                "both the implicit target estimand---separating precision-weighted cluster contrasts from equal-unit "
+                "individual-average contrasts---and the finite-sample calibration of cluster-robust sandwich standard "
+                "errors \\citep{bell2002bias,pustejovsky2018small,rabehesketh2006multilevel,li2013propensity}."
             ),
-            r"\section{Estimator Specification and Variance Structure}\label{sec:theory}",
             (
-                r"Let $Y_{ig}$, $D_{ig}$, and $X_{ig}$ denote the outcome, focal exposure, and baseline covariates "
-                r"for unit $i$ in cluster $g \in \{1, \dots, G\}$ with cluster size $n_g$. Under inverse-cluster-size "
-                r"or doubly robust score weighting $w_{ig}$, the target individual-average contrast satisfies"
-                "\n\\begin{equation}\n"
-                r"\hat{\tau}_{\mathrm{cert}} = \frac{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}\hat{\psi}_{1,ig}}{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}} - \frac{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}\hat{\psi}_{0,ig}}{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}},"
-                "\n\\end{equation}\n"
-                r"with cluster-aggregated sandwich variance estimator"
-                "\n\\begin{equation}\n"
-                r"\widehat{\mathrm{Var}}(\hat{\tau}_{\mathrm{cert}}) = \frac{G}{G - 1}\sum_{g=1}^{G}\left(\sum_{i=1}^{n_g} \tilde{\phi}_{ig}\right)^2."
-                "\n\\end{equation}"
+                f"Rather than selecting an estimator post hoc on the empirical sample itself, a disciplined cumulative "
+                f"workflow extracts non-identifying structural moments from the empirical study ({emp_study_esc}), "
+                f"evaluates candidate estimators under neutral Monte Carlo comparison rules \\citep{{boulesteix2013neutral,"
+                f"morris2019ademp,siepe2024prereg,pawel2024qrp}}, and transfers an estimator back to the empirical dataset "
+                f"only after it satisfies nominal baseline coverage and sanity-oracle calibration. In upstream methodological "
+                f"study {src_study_esc}, {disp_name_esc} achieved certified baseline coverage ({est_rec.baseline_coverage:.3f}) "
+                f"with documented regime boundaries (advantage regime: {win_reg_esc}; tie or non-win boundary: "
+                f"{nonwin_reg_esc}). This research note executes that SHA-256-pinned estimator plugin directly on "
+                f"{ds_title}{n_phrase} to audit the stability of the upstream substantive conclusion."
             ),
-            r"\section{Empirical Sensitivity Results and Implications}\label{sec:results}",
+            r"\section{Target Estimand, Certified Estimator, and Variance Structure}\label{sec:theory}",
             (
-                f"Applying certified estimator {disp_name_esc} yields \\val{{{est_macro_key}}}"
-                + (f" with standard error \\val{{{se_macro_key}}}" if has_se_macro else "")
-                + r", as reported in Table~\ref{tab:emp_transfer_comparison}."
-                "\n\n\\input{tables/emp_transfer_comparison.tex}\n\n"
-                "This closed-loop re-analysis links empirical diagnostic detection, data-calibrated Monte Carlo "
-                "certification \\citep{morris2019ademp}, and substantive sensitivity verification under immutable W3C PROV provenance."
+                r"Let $Y_{ig}$ denote the observed outcome, $D_{ig} \in \{0, 1\}$ the focal exposure or group indicator, "
+                r"and $X_{ig} \in \mathbb{R}^{p}$ the pre-exposure covariate vector for individual $i \in \{1, \dots, n_g\}$ "
+                r"nested within cluster $g \in \{1, \dots, G\}$, with total analytic sample size $N = \sum_{g=1}^{G} n_g$. "
+                r"To prevent large clusters or high-leverage precision weights from silently redefining the target parameter, "
+                r"we align inference to the unit-level observational contrast under cluster-level conditional ignorability "
+                r"and common-support overlap \citep{rosenbaum1983central,crump2009dealing,austin2011introduction}:"
+                "\n\\begin{equation}\n"
+                r"\tau_{\mathrm{target}} = \frac{1}{N}\sum_{g=1}^{G}\sum_{i=1}^{n_g}\mathbb{E}\!\left[Y_{ig}(1) - Y_{ig}(0) \mid X_{ig}\right]."
+                "\n\\label{eq:transfer_estimand}\n\\end{equation}"
+            ),
+            (
+                f"The transferred plugin implementing {disp_name_esc} constructs orthogonalized or cluster-calibrated "
+                r"pseudo-outcomes $\hat{\psi}_{1,ig}$ and $\hat{\psi}_{0,ig}$ from nuisance outcome and propensity models "
+                r"$\hat{m}_d(X_{ig})$ and $\hat{e}(X_{ig})$ \citep{robins1994estimation,bang2005doubly}, yielding the "
+                r"weighted estimator"
+                "\n\\begin{equation}\n"
+                r"\hat{\tau}_{\mathrm{cert}} = \frac{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}\hat{\psi}_{1,ig}}{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}} - \frac{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}\hat{\psi}_{0,ig}}{\sum_{g=1}^{G}\sum_{i=1}^{n_g} w_{ig}}."
+                "\n\\label{eq:transfer_estimator}\n\\end{equation}\n"
+                r"To account for within-cluster residual dependence and finite-$G$ leverage without ignoring group nesting "
+                r"\citep{liang1986longitudinal,binder1983variances,bell2002bias}, uncertainty is quantified via the "
+                r"small-sample-corrected cluster-aggregated influence-function variance"
+                "\n\\begin{equation}\n"
+                r"\widehat{\mathrm{Var}}(\hat{\tau}_{\mathrm{cert}}) = \frac{G}{G - 1}\sum_{g=1}^{G}\left(\sum_{i=1}^{n_g} \tilde{\phi}_{ig}\right)^2, \qquad \tilde{\phi}_{ig} = \frac{w_{ig}\bigl(\hat{\psi}_{1,ig} - \hat{\psi}_{0,ig} - \hat{\tau}_{\mathrm{cert}}\bigr)}{\sum_{h=1}^{G}\sum_{j=1}^{n_h} w_{hj}}."
+                "\n\\label{eq:transfer_variance}\n\\end{equation}"
+            ),
+            r"\section{Data Alignment and Cryptographic Transfer Protocol}\label{sec:methods}",
+            (
+                f"To guarantee an apples-to-apples sensitivity test rather than an ad hoc re-specification, the transfer "
+                f"protocol holds the analytic extract{n_phrase}, outcome definition, exposure coding, and baseline "
+                f"covariate set identical to upstream study {emp_study_esc}. Missing-data handling and positivity "
+                f"boundaries follow the locked upstream research specification \\citep{{rubin1987multiple,little2019statistical,"
+                f"vanbuuren2011mice}}, while the certified plugin executes inside an isolated sandbox verified against its "
+                f"registry code digest prior to invocation. Both the upstream empirical provenance record and the "
+                f"methodological simulation protocol digest are bound into the follow-up W3C PROV manifest and RO-Crate "
+                f"archive accompanying this note."
+            ),
+            r"\section{Empirical Sensitivity Results}\label{sec:results}",
+            (
+                f"Executing {disp_name_esc} on {ds_title} produces a point estimate of \\val{{{est_macro_key}}}"
+                + (f" with cluster-robust standard error \\val{{{se_macro_key}}}{ci_phrase}" if has_se_macro else ci_phrase)
+                + r". Table~\ref{tab:emp_transfer_comparison} places this certified re-analysis alongside the locked "
+                r"upstream baseline estimators from the original empirical run."
+                "\n\n\\input{tables/emp_transfer_comparison.tex}"
+                + fig_block_tex
+            ),
+            (
+                "Comparing rows in Table~\\ref{tab:emp_transfer_comparison} clarifies two diagnostic questions. First, "
+                "alignment in sign and order of magnitude between the upstream doubly robust or regression baselines and "
+                f"{disp_name_esc} indicates that the substantive association is not an artifact of ignoring cluster-size "
+                "weighting. Second, differences in standard errors across rows reflect the expected precision price of "
+                "accounting for cluster-level dependence and influence-function dispersion rather than treating student "
+                "observations as independent \\citep{lumley2004analysis,pustejovsky2018small}."
+            ),
+            r"\section{Scope Limitations and Substantive Interpretation}\label{sec:discussion}",
+            (
+                f"Three scope conditions govern interpretation of this research note. First, because {ds_title} is an "
+                "observational dataset without randomized exposure assignment, neither the upstream baseline estimates nor "
+                f"the transferred {disp_name_esc} estimate establishes definitive causal proof; unmeasured cluster- or "
+                "individual-level confounders remain potential rival explanations \\citep{imbens2015causal,vanderweele2017sensitivity,"
+                "cinelli2020making}. Second, certified Monte Carlo performance in upstream study "
+                f"{src_study_esc} applies specifically within its evaluated factorial domain ({win_reg_esc}) and exhibits "
+                f"documented parity or non-win behavior in {nonwin_reg_esc} \\citep{{boulesteix2013neutral}}. Third, "
+                "closed-loop estimator transfer verifies algorithmic and finite-sample variance robustness on fixed "
+                "measured covariates, complementing rather than replacing measurement-invariance and omitted-variable "
+                "sensitivity checks. Within those boundaries, the transferred estimate confirms that the empirical findings "
+                "remain transparent, auditable, and reproducible across the full empirical-to-methodological research cycle."
             ),
         ]
     )
@@ -476,7 +690,7 @@ def transfer_certified_estimator_to_empirical(
             tmpl_p.read_text(encoding="utf-8")
             .replace("%%PLACEHOLDER:TITLE%%", note_title)
             .replace("%%PLACEHOLDER:ABSTRACT%%", note_abstract)
-            .replace("%%PLACEHOLDER:KEYWORDS%%", "certified estimator transfer, sensitivity analysis, clustered inference, reproducibility")
+            .replace("%%PLACEHOLDER:KEYWORDS%%", "certified estimator transfer, sensitivity analysis, clustered inference, reproducibility, W3C PROV")
             .replace("%%PLACEHOLDER:BODY%%", note_body)
             .replace("%%PLACEHOLDER:APPENDIX%%", "")
         )
@@ -487,6 +701,17 @@ def transfer_certified_estimator_to_empirical(
             r"\end{document}" + "\n"
         )
     (fdir / "paper.tex").write_text(rendered_note, encoding="utf-8")
+    if compile_pdf and shutil.which("pdflatex"):
+        pdflatex_bin = shutil.which("pdflatex") or "pdflatex"
+        bibtex_bin = shutil.which("bibtex")
+        subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(fdir), check=False, capture_output=True)
+        if (fdir / "paper.aux").is_file() and bibtex_bin:
+            subprocess.run([bibtex_bin, "paper"], cwd=str(fdir), check=False, capture_output=True)
+        subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(fdir), check=False, capture_output=True)
+        subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(fdir), check=False, capture_output=True)
+        if (fdir / "paper.pdf").is_file():
+            pdf_sha = hashlib.sha256((fdir / "paper.pdf").read_bytes()).hexdigest()
+            (fdir / "released_pdf.sha256").write_text(f"{pdf_sha}  paper.pdf\n", encoding="utf-8")
     (fdir / "run_status.json").write_text(json.dumps({"released": True}, indent=2) + "\n", encoding="utf-8")
     export_replication_package(fdir, track="empirical")
 

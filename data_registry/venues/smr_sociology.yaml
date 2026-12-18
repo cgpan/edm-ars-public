@@ -10,14 +10,14 @@ reporting_standard:
   version: "current"
   note: Quantitative social-science standards requiring clear estimand definition, institutional/contextual grounding, complex-survey or multilevel variance accounting, and replication transparency.
 structure:
-  - {section: Introduction, words: 1400}
-  - {section: Theoretical and Institutional Context, words: 1300}
-  - {section: Data, Measures, and Identification Strategy, words: 2200}
-  - {section: Empirical Findings, words: 2200}
-  - {section: Robustness Checks and Heterogeneity, words: 1100}
-  - {section: Discussion and Conclusion, words: 1200}
+  - {section: Introduction, words: 1650}
+  - {section: Theoretical and Institutional Context, words: 2250}
+  - {section: "Data, Measures, and Identification Strategy", words: 2550}
+  - {section: Empirical Findings, words: 2350}
+  - {section: Robustness Checks and Heterogeneity, words: 1450}
+  - {section: Discussion and Conclusion, words: 1650}
 length:
-  body_words_target: 9400
+  body_words_target: 9800
   body_words_min: 7000
   body_words_max: 12500
   abstract_words_max: 200

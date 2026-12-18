@@ -286,11 +286,15 @@ def _format_numbers_tex(entries: Sequence[Any]) -> tuple[str, dict[str, str]]:
 
 
 _DISPLAY_ACRONYMS = frozenset(
-    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "glmm", "fpc", "se", "rct", "ema", "cc", "mice", "cv", "icc", "ate", "att", "atc", "brr", "fiml", "wlsmv", "mlr", "rmsea", "cfi", "srmr"}
+    {"cr", "cr1", "cr2", "cr3", "crve", "hc1", "hc2", "hc3", "ols", "wls", "aipw", "ipw", "ipcw", "dml", "dr", "fe", "re", "eb", "sam", "pv", "irt", "cfa", "sem", "dsem", "bcmm", "ar", "mar", "mnar", "mcar", "ics", "iid", "scp", "mcp", "hcp", "cw", "dagjk", "psu", "gls", "lmm", "glmm", "fpc", "se", "rct", "ema", "cc", "mice", "cv", "icc", "ate", "att", "atc", "brr", "fiml", "wlsmv", "mlr", "rmsea", "cfi", "srmr", "fsr", "ml", "reml", "eap", "jrr", "mi", "pmc", "cp", "jk"}
 )
 _DISPLAY_MIXED_CASE: dict[str, str] = {
     "iate": "iATE",
     "cate": "cATE",
+    "bal": "Balanced",
+    "logn": "Lognormal",
+    "giants": "Giant Clusters",
+    "informative": "Informative Size",
 }
 
 _COMPOUND_TOKEN_MAP: tuple[tuple[str, str], ...] = (
@@ -324,6 +328,13 @@ def _humanize_display_label(raw: str) -> str:
     txt = str(raw or "").strip()
     if not txt:
         return ""
+    txt = re.sub(
+        r"(?:^|(?<=[\s_]))(icc|cv|rel|rho|phi)(\d)_(\d+)(?=$|[\s_])",
+        lambda m: f"{m.group(1).upper() if m.group(1).lower() in ('icc', 'cv') else m.group(1)}={m.group(2)}.{m.group(3)}",
+        txt,
+        flags=re.IGNORECASE,
+    )
+    txt = re.sub(r"\bcentered_ar1_fiml\b", "Centered AR(1)", txt, flags=re.IGNORECASE)
     for src_tok, dst_tok in _COMPOUND_TOKEN_MAP:
         txt = re.sub(re.escape(src_tok), dst_tok, txt, flags=re.IGNORECASE)
     if ":" in txt and ("T=" in txt or "Trait Var." in txt):
@@ -342,8 +353,58 @@ def _humanize_display_label(raw: str) -> str:
             out.append(f"{prefix}{_DISPLAY_MIXED_CASE[low]}{suffix}")
         elif low in _DISPLAY_ACRONYMS:
             out.append(f"{prefix}{low.upper()}{suffix}")
-        elif re.match(r"^[jntgm](\d+)$", low):
+        elif re.match(r"^[jntgmk](\d+)$", low):
             out.append(f"{prefix}{low[0].upper()}={low[1:]}{suffix}")
+        elif re.match(r"^r(\d{2})$", low):
+            rv = int(low[1:])
+            if rv in (10, 20, 30, 40, 50):
+                out.append(f"{prefix}Miss={rv}%{suffix}")
+            else:
+                out.append(f"{prefix}Rel=0.{low[1:]}{suffix}")
+        elif re.match(r"^phi(\d+)p(\d+)$", low):
+            mp = re.match(r"^phi(\d+)p(\d+)$", low)
+            assert mp is not None
+            out.append(f"{prefix}phi={mp.group(1)}.{mp.group(2)}{suffix}")
+        elif low == "ar1":
+            out.append(f"{prefix}AR(1){suffix}")
+        elif re.match(r"^d(\d+)$", low):
+            dv = low[1:]
+            if dv in ("0", "00"):
+                dv_fmt = "0"
+            elif dv == "100":
+                dv_fmt = "1.00"
+            elif len(dv) == 3 and dv.startswith("0"):
+                dv_fmt = f"0.{dv[1:]}"
+            elif len(dv) == 2:
+                dv_fmt = f"0.{dv}"
+            else:
+                dv_fmt = dv
+            out.append(f"{prefix}Omit={dv_fmt}{suffix}")
+        elif re.match(r"^(nh|cv|icc|rel|rho|ar|phi|pv|miss|ics)(\d+)$", low):
+            m_fac = re.match(r"^(nh|cv|icc|rel|rho|ar|phi|pv|miss|ics)(\d+)$", low)
+            assert m_fac is not None
+            fk, fv = m_fac.group(1), m_fac.group(2)
+            f_names = {
+                "nh": "PSU/Stratum",
+                "cv": "CV",
+                "icc": "ICC",
+                "rel": "Rel",
+                "rho": "rho",
+                "ar": "AR",
+                "phi": "phi",
+                "pv": "PV",
+                "miss": "Miss",
+                "ics": "ICS",
+            }
+            if fk in ("icc", "rel", "rho", "ar", "phi", "miss", "ics") and len(fv) == 2 and fv != "00":
+                fv_fmt = f"0.{fv}"
+            elif fk == "cv" and len(fv) == 2 and fv.startswith("0"):
+                fv_fmt = f"0.{fv[1]}"
+            elif fk == "cv" and len(fv) == 2:
+                fv_fmt = f"{fv[0]}.{fv[1]}"
+            else:
+                fv_fmt = "0" if fv == "00" else fv
+            out.append(f"{prefix}{f_names[fk]}={fv_fmt}{suffix}")
         elif len(clean_p) == 1 and clean_p.isalpha():
             out.append(f"{prefix}{clean_p.upper()}{suffix}")
         elif clean_p.isupper() and len(clean_p) <= 6:
@@ -514,7 +575,7 @@ def _build_generic_displays(
     is_conformal_disp = any(
         kw in f"{contract.title} {contract.estimand}".lower()
         for kw in ("conformal", "prediction interval", "prediction set", "predictive coverage")
-    )
+    ) and (bool(contract.cells) and max(float(c.model_se_mean) for c in contract.cells) >= 0.25)
     mod_col_hdr = "Mean Width" if is_conformal_disp else r"Mod.\ SE"
     bias_col_hdr = r"Cov.\ Dev.\ (MCSE)" if is_conformal_disp else "Bias (MCSE)"
     rmse_col_hdr = r"Cov.\ RMSE (MCSE)" if is_conformal_disp else "RMSE (MCSE)"
@@ -537,6 +598,29 @@ def _build_generic_displays(
     else:
         focal_dgp_order = list(dgp_order)
 
+    arm_disp_override: dict[str, Any] = {}
+    dgp_disp_override: dict[str, Any] = {}
+    res_json_p = candidate_dir / "results.json"
+    if res_json_p.is_file():
+        try:
+            _ro = json.loads(res_json_p.read_text(encoding="utf-8"))
+            if isinstance(_ro.get("arm_display_labels"), Mapping):
+                arm_disp_override = dict(_ro["arm_display_labels"])
+            if isinstance(_ro.get("dgp_display_labels"), Mapping):
+                dgp_disp_override = dict(_ro["dgp_display_labels"])
+        except (OSError, ValueError):
+            pass
+
+    def _resolve_disp(key: str, fallback_raw: str, override_map: Mapping[str, Any], *, short: bool = False) -> str:
+        ent = override_map.get(key)
+        if isinstance(ent, Mapping):
+            chosen = str(ent.get("short" if short else "full") or ent.get("full") or ent.get("short") or "").strip()
+            if chosen:
+                return chosen.replace("%", r"\%").replace("&", r"\&")
+        elif isinstance(ent, str) and ent.strip():
+            return ent.strip().replace("%", r"\%").replace("&", r"\&")
+        return _humanize_display_label(fallback_raw)
+
     scen_word = "Preregistered" if preregister else "Evaluated"
     focal_prefix = "Focal " if len(focal_dgp_order) < len(dgp_order) else ""
     t1: list[str] = [
@@ -558,7 +642,7 @@ def _build_generic_displays(
             safe_m = re.sub(r"[^A-Za-z0-9_]", "_", meth)
             p = f"results.simulation_cells.{safe_d}.{safe_m}"
             lbl = (
-                _humanize_display_label(dgp_labels[dgp_id])
+                _resolve_disp(dgp_id, dgp_labels[dgp_id], dgp_disp_override, short=False)
                 .replace("#", r"\#")
                 .replace("$", r"\$")
                 .replace("^", r"\textasciicircum{}")
@@ -567,7 +651,7 @@ def _build_generic_displays(
                 else ""
             )
             m_esc = (
-                _humanize_display_label(meth)
+                _resolve_disp(meth, meth, arm_disp_override, short=False)
                 .replace("#", r"\#")
                 .replace("$", r"\$")
                 .replace("^", r"\textasciicircum{}")
@@ -626,8 +710,9 @@ def _build_generic_displays(
         xs = np.array([xi + offs[mi] for xi, d in enumerate(plot_dgps) if (d, meth) in cell_map])
         col = palette[mi % len(palette)]
         mk = markers[mi % len(markers)]
-        ax1.errorbar(xs, covs, yerr=cerrs, fmt=mk, color=col, label=_humanize_display_label(meth).replace(r"\%", "%").replace(r"\&", "&"), markersize=5.2, capsize=2.2)
-        ax2.errorbar(xs, rmses, yerr=rerrs, fmt=mk, color=col, label=_humanize_display_label(meth).replace(r"\%", "%").replace(r"\&", "&"), markersize=5.2, capsize=2.2)
+        arm_leg = _resolve_disp(meth, meth, arm_disp_override, short=True).replace(r"\%", "%").replace(r"\&", "&")
+        ax1.errorbar(xs, covs, yerr=cerrs, fmt=mk, color=col, label=arm_leg, markersize=5.2, capsize=2.2)
+        ax2.errorbar(xs, rmses, yerr=rerrs, fmt=mk, color=col, label=arm_leg, markersize=5.2, capsize=2.2)
 
     if multi_nom:
         dgp_noms = [
@@ -640,8 +725,8 @@ def _build_generic_displays(
         ax1.axhspan(contract.nominal_coverage - 0.01, contract.nominal_coverage + 0.01, color="#888888", alpha=0.14)
     short_xlbls = [
         textwrap.fill(
-            _humanize_display_label(dgp_labels[d]).split(" (")[0].replace(r"\%", "%").replace(r"\&", "&"),
-            width=18,
+            _resolve_disp(d, dgp_labels[d], dgp_disp_override, short=True).split(" (")[0].replace(r"\%", "%").replace(r"\&", "&"),
+            width=13,
             break_long_words=False,
             break_on_hyphens=False,
         )
@@ -1047,7 +1132,12 @@ def execute_frozen_candidate(
             "against ONE shared primary population `true_estimand` for that cell. Any Oracle arm must compute the "
             "finite-sample empirical estimator using true nuisance functions (never constant true_estimand with SE=0). "
             "Use clean lowercase ASCII snake_case identifiers ([a-z0-9_]+) for every `dgp_id` and `method` key.\n"
-            "7. Return ONLY raw valid Python source code (no prose commentary)."
+            "7. PERFORMANCE & MULTI-CORE SCALING: When per-replicate sample size N >= 3,000 across >= 10 DGP cells at "
+            "R >= 1,000, parallelize the outer `dgp_cells` loop using `concurrent.futures.ProcessPoolExecutor("
+            "max_workers=min(8, os.cpu_count() or 4))` with a top-level worker function and deterministic per-cell "
+            "`np.random.default_rng([seed0, ci])`, and avoid re-running nested 5-fold x multi-lambda grid search on every "
+            "single replicate when `r > 0`.\n"
+            "8. Return ONLY raw valid Python source code (no prose commentary)."
         )
         usr_code = (
             f"FROZEN ADEMP PROTOCOL (SHA-256={proto_sha}):\n{json.dumps(protocol.to_dict(), indent=2)}\n\n"
@@ -1055,33 +1145,47 @@ def execute_frozen_candidate(
         )
         last_err = ""
         for attempt in range(1, max_codegen_retries + 1):
-            print(f"[sim_codegen] attempt {attempt}/{max_codegen_retries}: generating script...", flush=True)
-            prompt_use = (
-                usr_code
-                if attempt == 1
-                else (
-                    f"{usr_code}\n\nPREVIOUS ATTEMPT FAILED WITH ERROR:\n{last_err}\n\n"
-                    "Fix the issue completely and return the full corrected Python script."
+            reuse_existing = False
+            if attempt == 1 and sim_script.is_file() and not last_err:
+                existing_code = sim_script.read_text(encoding="utf-8")
+                pre_errs = validate_generated_sim_ast(
+                    existing_code,
+                    arms=list(protocol.extra.get("arms") or ()),
+                    methods_description=protocol.methods,
                 )
-            )
-            code_res = router.call("sim_codegen", sys_code, prompt_use)
-            code_txt = _strip_code_fences(code_res.text)
-            print(
-                f"[sim_codegen] attempt {attempt}: received {len(code_txt)} chars "
-                f"({code_res.elapsed_sec:.1f}s, ${code_res.cost_usd:.4f})",
-                flush=True,
-            )
-            ast_errs = validate_generated_sim_ast(
-                code_txt,
-                arms=list(protocol.extra.get("arms") or ()),
-                methods_description=protocol.methods,
-            )
-            ast_errs.extend(sb_runner.preflight_code_checks(code_txt))
-            if ast_errs:
-                last_err = "Static AST validation failed:\n- " + "\n- ".join(ast_errs)
-                print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
-                continue
-            sim_script.write_text(code_txt, encoding="utf-8")
+                pre_errs.extend(sb_runner.preflight_code_checks(existing_code))
+                if not pre_errs:
+                    code_txt = existing_code
+                    reuse_existing = True
+                    print(f"[sim_codegen] attempt 1/{max_codegen_retries}: validating existing generated_sim.py ({len(code_txt)} chars)...", flush=True)
+            if not reuse_existing:
+                print(f"[sim_codegen] attempt {attempt}/{max_codegen_retries}: generating script...", flush=True)
+                prompt_use = (
+                    usr_code
+                    if (attempt == 1 and not last_err)
+                    else (
+                        f"{usr_code}\n\nPREVIOUS ATTEMPT FAILED WITH ERROR:\n{last_err}\n\n"
+                        "Fix the issue completely and return the full corrected Python script."
+                    )
+                )
+                code_res = router.call("sim_codegen", sys_code, prompt_use)
+                code_txt = _strip_code_fences(code_res.text)
+                print(
+                    f"[sim_codegen] attempt {attempt}: received {len(code_txt)} chars "
+                    f"({code_res.elapsed_sec:.1f}s, ${code_res.cost_usd:.4f})",
+                    flush=True,
+                )
+                ast_errs = validate_generated_sim_ast(
+                    code_txt,
+                    arms=list(protocol.extra.get("arms") or ()),
+                    methods_description=protocol.methods,
+                )
+                ast_errs.extend(sb_runner.preflight_code_checks(code_txt))
+                if ast_errs:
+                    last_err = "Static AST validation failed:\n- " + "\n- ".join(ast_errs)
+                    print(f"[sim_codegen] attempt {attempt}: {last_err}", flush=True)
+                    continue
+                sim_script.write_text(code_txt, encoding="utf-8")
 
             # Smoke test at small R inside UnifiedSandboxRunner
             print(f"[sim_codegen] attempt {attempt}: running smoke test (R={smoke_reps})...", flush=True)
@@ -1147,16 +1251,24 @@ def execute_frozen_candidate(
                                     str(target_reps),
                                 ],
                                 work_dir=cdir,
-                                timeout_s=900,
+                                timeout_s=1500,
                             )
                             if full_proc.returncode == 0:
                                 exec_backend_used = full_proc.backend
                                 sim_script_sha = full_proc.script_sha256
                                 break
-                            last_err = (
-                                f"Full simulation execution at R={target_reps} failed (rc={full_proc.returncode}) "
-                                f"on a rare finite-sample edge case:\n{full_proc.stderr[-1500:]}"
-                            )
+                            if full_proc.timed_out:
+                                last_err = (
+                                    f"Full simulation execution TIMED OUT at R={target_reps}! Parallelize the outer "
+                                    "`dgp_cells` loop across `concurrent.futures.ProcessPoolExecutor(max_workers=min(8, os.cpu_count() or 4))` "
+                                    "with a top-level worker function and deterministic `np.random.default_rng([seed0, ci])`, "
+                                    "and avoid inner 5-fold x multi-lambda grid search on every single replicate."
+                                )
+                            else:
+                                last_err = (
+                                    f"Full simulation execution at R={target_reps} failed (rc={full_proc.returncode}) "
+                                    f"on a rare finite-sample edge case:\n{full_proc.stderr[-1500:]}"
+                                )
                             print(f"[sim_codegen] attempt {attempt}: {last_err[:350]}", flush=True)
                             continue
                         last_err = sanity_rep.failure_summary()
@@ -1789,6 +1901,12 @@ def draft_and_compile_candidate_manuscript(
     scen_adj = "preregistered" if eff_prereg else "evaluated"
     fig3_clause = ", Figure~\\ref{fig:sim_fig3_archetype}" if has_fig3 else ""
     app_clause = " (with complete factorial results in Appendix Table~\\ref{tab:sim_tab_a1_full_grid})" if has_app_tab else ""
+    n_bk = len(bib_keys)
+    cut1 = max(1, n_bk // 3)
+    cut2 = max(cut1 + 1, (2 * n_bk) // 3)
+    intro_bib_hint = ", ".join(bib_keys[: min(18, cut1)])
+    theory_bib_hint = ", ".join(bib_keys[cut1 : min(cut1 + 18, cut2)])
+    disc_bib_hint = ", ".join(bib_keys[cut2 : min(cut2 + 18, n_bk)])
     sections_spec = [
         (
             "abstract",
@@ -1802,7 +1920,7 @@ def draft_and_compile_candidate_manuscript(
             "introduction",
             (
                 f"Write \\section{{{headings['introduction']}}}\\label{{sec:intro}} (1350-1650 words across 6-8 substantive paragraphs): motivate the methodological gap in substantive and statistical literature, "
-                "cite at least 14-18 distinct foundational and contemporary works from the verified BibTeX catalog, preview the target estimand, and state neutral-comparison questions."
+                f"cite at least 16-20 distinct foundational and contemporary works from the verified BibTeX catalog (prioritizing keys such as: {intro_bib_hint}), preview the target estimand, and state neutral-comparison questions."
             ),
         ),
         (
@@ -1811,7 +1929,7 @@ def draft_and_compile_candidate_manuscript(
                 f"Write \\section{{{headings['theory']}}}\\label{{sec:theory}} (1550-1950 words across 3-4 subsections): formalize the probability model, target estimand, identification assumptions "
                 "(using \\begin{assumption}...\\end{assumption} or \\begin{proposition}...\\end{proposition}), exact estimating equations for each competing arm, "
                 "and analytical/sandwich/Rubin variance estimators using 7-10 numbered display equations (\\begin{equation}...\\end{equation} or \\begin{align}...\\end{align}) "
-                "with clean unescaped LaTeX math subscripts (NEVER write \\_ inside math mode!), citing 10-14 distinct classical and theoretical works from the verified BibTeX catalog. Do NOT invent empirical or simulation result numbers here."
+                f"with clean unescaped LaTeX math subscripts (NEVER write \\_ inside math mode!), citing 12-16 distinct classical and theoretical works from the verified BibTeX catalog (prioritizing keys such as: {theory_bib_hint}). Do NOT invent empirical or simulation result numbers here."
             ),
         ),
         (
@@ -1819,7 +1937,7 @@ def draft_and_compile_candidate_manuscript(
             (
                 f"Write \\section{{{headings['methods']}}}\\label{{sec:methods}} (1350-1650 words across 5-7 paragraphs): cover study objectives, "
                 "crossed factorial data-generating mechanisms, target estimands, competing estimators under strict neutrality (\\citet{boulesteix2013neutral}), "
-                f"and evaluation metrics with \\citet{{morris2019ademp}} MCSEs, citing 8-12 methodological design and variance works from the verified BibTeX catalog{meth_digest_txt}"
+                f"and evaluation metrics with \\citet{{morris2019ademp}} MCSEs, citing 10-14 methodological design and variance works from the verified BibTeX catalog{meth_digest_txt}"
             ),
         ),
         (
@@ -1839,7 +1957,7 @@ def draft_and_compile_candidate_manuscript(
                     f"Write \\section{{{headings['empirical']}}}\\label{{sec:empirical}} (1150-1450 words across 4-6 paragraphs): report the real-data method "
                     "comparison referencing Table~\\ref{tab:emp_tab2_illustration} and "
                     "Figure~\\ref{fig:emp_fig2_illustration} using ONLY verified \\val{results.empirical_illustration.*} "
-                    "macros, citing 4-6 substantive/survey design references, stating raw and analytic sample sizes, clustering/weight handling, dataset contract adherence, and honest "
+                    "macros, citing 5-8 substantive/survey design references, stating raw and analytic sample sizes, clustering/weight handling, dataset contract adherence, and honest "
                     "non-causal scope where population truth is unobserved."
                 ),
             )
@@ -1851,7 +1969,7 @@ def draft_and_compile_candidate_manuscript(
                 f"Write \\section{{{headings['discussion']}}}\\label{{sec:discussion}} (1350-1650 words across 5-7 paragraphs): provide "
                 "neutral practitioner decision rules in structured prose (showing where each method shines and fails "
                 "strictly consistent with the paired 2xMCSE ledger; do NOT emit an inline \\begin{tabular} table inside Discussion), "
-                "connect to at least 10-14 verified foundational and contemporary works so total unique cited references across the paper exceeds 36, and state limitations transparently."
+                f"connect to at least 14-18 verified foundational and contemporary works (prioritizing distinct keys from this slice: {disc_bib_hint}) so total unique cited references across the paper exceeds 38, and state limitations transparently."
             ),
         )
     )

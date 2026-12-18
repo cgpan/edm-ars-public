@@ -3659,6 +3659,8 @@ def _display_model_name(name: Any) -> str:
         return ""
     if raw in _FALLBACK_MODEL_NAMES:
         return _FALLBACK_MODEL_NAMES[raw]
+    if " " in raw or "-" in raw:
+        return raw
     return re.sub(r"(?<=[a-z0-9])(?=[A-Z])", " ", raw) or raw
 
 
@@ -3931,7 +3933,11 @@ def _fallback_forest(
             if resolved_lbl:
                 outcome_label = resolved_lbl
                 break
-    estimand = str(results.get("estimand") or "").strip() if engine_ok else ""
+    raw_estimand = str(results.get("estimand") or "").strip() if engine_ok else ""
+    _estimand_human = {
+        "DID_GAP_CHANGE": "cross-cohort rank-gap difference",
+    }
+    estimand = _estimand_human.get(raw_estimand, raw_estimand)
     effect = "Estimated " + estimand if estimand else "Estimated treatment effect"
     x_label = effect + (" on " + outcome_label if outcome_label else "")
     if outcome_type == "binary":
@@ -3979,11 +3985,18 @@ def _fallback_love(
     for key in pre:
         if not isinstance(pre.get(key), (int, float)):
             continue
-        base = str(key).split("_", 1)[0]
-        variable_label = _readable_feature(base, labels)
+        key_str = str(key)
+        direct_label = labels.get(key_str) or labels.get(key_str.lower())
+        if direct_label:
+            base = key_str
+            variable_label = _readable_feature(key_str, labels)
+            suffix = ""
+        else:
+            base = key_str.split("_", 1)[0]
+            variable_label = _readable_feature(base, labels)
+            suffix = key_str[len(base) + 1:] if "_" in key_str else ""
         if variable_label is None:
             continue
-        suffix = str(key)[len(base) + 1:] if "_" in str(key) else ""
         if suffix and not re.fullmatch(r"[\d.]+", suffix):
             # Replace sanitized dummy underscores (e.g. Amer_Indian_Alaska_Native_non_Hispanic)
             # with readable level text, preferring exact normalized match in value_labels.

@@ -208,11 +208,30 @@ def _parse_review_scores(raw_text: str) -> dict[str, float]:
     fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.DOTALL)
     if fence:
         cleaned = fence.group(1).strip()
-    obj = json.loads(cleaned)
-    scores_src = obj.get("scores") if isinstance(obj, Mapping) and isinstance(obj.get("scores"), Mapping) else obj
+    obj: Any = None
+    try:
+        obj = json.loads(cleaned)
+    except json.JSONDecodeError:
+        b_start = cleaned.find("{")
+        b_end = cleaned.rfind("}")
+        if b_start != -1 and b_end > b_start:
+            try:
+                obj = json.loads(cleaned[b_start : b_end + 1])
+            except json.JSONDecodeError:
+                obj = None
+    scores_src = (
+        obj.get("scores")
+        if isinstance(obj, Mapping) and isinstance(obj.get("scores"), Mapping)
+        else (obj if isinstance(obj, Mapping) else {})
+    )
     out: dict[str, float] = {}
     for dim in EMPIRICAL_DIMENSIONS:
-        val = float((scores_src or {}).get(dim, 7.0))
+        raw_val = (scores_src or {}).get(dim)
+        if raw_val is None:
+            m_dim = re.search(rf'"{re.escape(dim)}"\s*:\s*([0-9]+(?:\.[0-9]+)?)', raw_text)
+            val = float(m_dim.group(1)) if m_dim else 7.0
+        else:
+            val = float(raw_val)
         out[dim] = max(1.0, min(10.0, val))
     return out
 
@@ -286,13 +305,14 @@ def score_empirical_study(
 
     stage_name = "methods_reviewer"
     route = router.resolve_route(stage_name)
+    dims_template = ", ".join(f'"{d}": 7.5' for d in EMPIRICAL_DIMENSIONS)
     sys_p = (
         "You are a calibrated quantitative empirical journal reviewer scoring a manuscript across 7 dimensions "
         "(1.0 to 10.0 scale). Do NOT penalize standard non-preregistered social-science framing; evaluate "
         "identification clarity, honest primary-vs-exploratory separation, measurement/missingness rigor, "
         "diagnostic honesty, domain contribution, display quality, and lineage (accounting for both the full "
-        "rendered manuscript and the verified lineage/display bundle metadata). Return ONLY JSON: "
-        "{\"scores\": {<dim>: <float>, ...}, \"strengths\": [...], \"weaknesses\": [...]}."
+        "rendered manuscript and the verified lineage/display bundle metadata). Return ONLY valid JSON: "
+        f'{{"scores": {{{dims_template}}}, "strengths": ["..."], "weaknesses": ["..."]}}.'
     )
     usr_p = (
         f"CALIBRATION ANCHORS:\n{json.dumps(manifest, indent=2)}\n\n"

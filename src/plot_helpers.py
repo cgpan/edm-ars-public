@@ -292,6 +292,14 @@ def _normalise_model_phrase(text: str) -> str:
     if prefix:
         label = _METHOD_DISPLAY.get(prefix.group(1), "")
         rest = value[prefix.end():].strip()
+        if rest and any(
+            kw in rest.lower()
+            for kw in ("did", "difference-in-differences", "gap-in-gaps", "composition-adjusted", "ml heterogeneity")
+        ):
+            value = rest[0].upper() + rest[1:]
+            for pat, rep in _MODEL_PHRASE_REWRITES:
+                value = pat.sub(rep, value)
+            return value
         if label and rest:
             # "M6 doubly-robust policy learning" -> "Doubly-robust policy
             # learning", not the label repeated after the id.
@@ -2817,6 +2825,11 @@ def _series_names_from_encodings(encodings: Mapping[str, Any]) -> list[str]:
 def _reader_estimator_label(text: Any) -> str:
     """The method-registry name of one estimator, never the M id (section 4.2)."""
     raw = str(text or "").strip()
+    if _METHOD_PREFIX_RE.match(raw) and any(
+        kw in raw.lower()
+        for kw in ("did", "difference-in-differences", "gap-in-gaps", "composition-adjusted", "ml heterogeneity")
+    ):
+        return _normalise_model_phrase(raw)
     producer = _reader_label_producer()
     if producer is not None:
         try:

@@ -359,22 +359,30 @@ def _extract_claim_cards_list(ledger_obj: Any) -> list[Mapping[str, Any]]:
     return []
 
 
-def _match_governing_claims(macro_key: str, cards: Sequence[Mapping[str, Any]]) -> list[str]:
+def _match_governing_claims(
+    macro_key: str,
+    cards: Sequence[Mapping[str, Any]],
+    *,
+    card_blobs: Sequence[tuple[str, str]] | None = None,
+) -> list[str]:
     matched: list[str] = []
     parts = [p for p in macro_key.split(".") if len(p) >= 4 and p not in ("results", "data_report", "simulation_cells", "named_contrasts")]
-    for card in cards:
-        cid = str(card.get("claim_id") or card.get("id") or "")
-        if not cid:
-            continue
-        blob = json.dumps(card, sort_keys=True, default=str)
+    serialized = (
+        card_blobs
+        if card_blobs is not None
+        else [
+            (str(c.get("claim_id") or c.get("id") or ""), json.dumps(c, sort_keys=True, default=str))
+            for c in cards
+            if str(c.get("claim_id") or c.get("id") or "")
+        ]
+    )
+    for cid, blob in serialized:
         if macro_key in blob or any(tok in blob for tok in parts[:2]):
             matched.append(cid)
     if not matched:
         # Fallback to study-wide anchor cards if present
-        for card in cards[:2]:
-            cid = str(card.get("claim_id") or card.get("id") or "")
-            if cid:
-                matched.append(cid)
+        for cid, _ in serialized[:2]:
+            matched.append(cid)
     return matched
 
 
@@ -449,10 +457,7 @@ def build_macro_lineage(
     dr_sha = sha256_file(dr_p)
     numbers_sha = sha256_file(rdir / "numbers.tex")
 
-    inv_by_key: dict[str, Any] = {}
-    if results_obj or dr_obj:
-        for entry in inventory(results_obj, dr_obj, max_macros=8000):
-            inv_by_key[entry.key] = entry
+    inv_by_key: dict[str, Any] | None = None
 
     ledger_p = rdir / "claim_ledger.json"
     cards: list[Mapping[str, Any]] = []
@@ -481,6 +486,13 @@ def build_macro_lineage(
         or ((results_obj.get("empirical_illustration") or {}).get("data_sha256") if isinstance(results_obj, Mapping) else None)
     )
 
+    card_blobs: list[tuple[str, str]] = [
+        (str(c.get("claim_id") or c.get("id") or ""), json.dumps(c, sort_keys=True, default=str))
+        for c in cards
+        if str(c.get("claim_id") or c.get("id") or "")
+    ]
+    producer_cache: dict[str, tuple[str, str | None]] = {}
+
     macros_map: dict[str, dict[str, Any]] = {}
     unresolved: list[str] = []
 
@@ -501,15 +513,28 @@ def build_macro_lineage(
             artifact_sha = dr_sha
             found_raw, raw_val = _resolve_dot_path(dr_obj, key[len("data_report.") :])
 
-        if not found_raw and key in inv_by_key:
-            ent = inv_by_key[key]
-            found_raw = True
-            raw_val = ent.value
-            if artifact_source is None:
-                artifact_source = "data_report.json" if str(ent.source).startswith("data_report") else "results.json"
-                artifact_sha = dr_sha if artifact_source == "data_report.json" else results_sha
+        if not found_raw:
+            if inv_by_key is None:
+                inv_by_key = {}
+                if results_obj or dr_obj:
+                    for entry in inventory(results_obj, dr_obj, max_macros=8000):
+                        inv_by_key[entry.key] = entry
+            if key in inv_by_key:
+                ent = inv_by_key[key]
+                found_raw = True
+                raw_val = ent.value
+                if artifact_source is None:
+                    artifact_source = "data_report.json" if str(ent.source).startswith("data_report") else "results.json"
+                    artifact_sha = dr_sha if artifact_source == "data_report.json" else results_sha
 
-        prod_script, prod_sha = _resolve_producer_script(rdir, track=eff_track, macro_key=key)
+        prod_bucket = (
+            "emp_illus"
+            if (eff_track == "methodology" and key.startswith("results.empirical_illustration."))
+            else ("dr" if (eff_track != "methodology" and key.startswith("data_report.")) else "main")
+        )
+        if prod_bucket not in producer_cache:
+            producer_cache[prod_bucket] = _resolve_producer_script(rdir, track=eff_track, macro_key=key)
+        prod_script, prod_sha = producer_cache[prod_bucket]
         is_resolved = bool(
             in_numbers
             and rendered is not None
@@ -532,7 +557,7 @@ def build_macro_lineage(
             "upstream_design_lock_sha256": design_sha,
             "dataset_id": dataset_id,
             "dataset_sha256": dataset_sha,
-            "governing_claim_cards": _match_governing_claims(key, cards),
+            "governing_claim_cards": _match_governing_claims(key, cards, card_blobs=card_blobs),
             "referenced_in": used_in,
             "resolved": is_resolved,
         }
