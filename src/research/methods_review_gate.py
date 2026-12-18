@@ -366,6 +366,25 @@ def score_methodological_study(
         except (OSError, ValueError):
             pass
 
+    pf_p = sdir / "protocol_fidelity_report.json"
+    if pf_p.is_file():
+        try:
+            pf_obj = json.loads(pf_p.read_text(encoding="utf-8"))
+            if not bool(pf_obj.get("passed", True)):
+                pf_codes = [
+                    str(f.get("code"))
+                    for f in (pf_obj.get("findings") or [])
+                    if isinstance(f, Mapping) and f.get("severity") == "error"
+                ]
+                msg_pf = f"[PROTOCOL_CODE_FIDELITY_DRIFT] {len(pf_codes)} protocol-vs-code error(s): {pf_codes[:5]}"
+                caps["mathematical_and_algorithmic_fidelity"] = min(
+                    caps["mathematical_and_algorithmic_fidelity"], 3.5
+                )
+                flags.append(msg_pf)
+                veto_reasons.append(msg_pf)
+        except (OSError, ValueError):
+            pass
+
     stage_name = "final_sonnet_cert" if certify_sonnet else "methods_reviewer_dev"
     route: StageRoute = router.resolve_route(stage_name)
 

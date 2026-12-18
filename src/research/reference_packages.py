@@ -604,3 +604,126 @@ res <- list(
 )
 """
     return _run_inline_r_json(r_code, df, rscript_path=rscript_path)
+
+
+# ---------------------------------------------------------------------------
+# V11 M1: Single-Process High-Throughput Batch CRAN Monte Carlo Executor
+# ---------------------------------------------------------------------------
+def run_cran_monte_carlo_batch(
+    replicate_dfs: Sequence[Any] | Any,
+    *,
+    estimator: str,
+    outcome_col: str = "y",
+    predictor_cols: Sequence[str] = (),
+    focal_param: str | None = None,
+    cluster_col: str | None = None,
+    strata_col: str | None = None,
+    weight_col: str | None = None,
+    x_items: Sequence[str] = (),
+    y_items: Sequence[str] = (),
+    m_imputations: int = 5,
+    n_cores: int = 1,
+    true_value: float | None = None,
+    dgp_id: str = "cran_cell",
+    method_id: str | None = None,
+    timeout_s: int = 600,
+    rscript_path: str | None = None,
+) -> dict[str, Any]:
+    """Execute an official CRAN estimator (`ols_cr2`, `lme4_reml`, `lme4_cr2`, `survey_glm`,
+    `lavaan_sam_croon`, or `mice_barnard_rubin`) across `R` replications inside ONE `Rscript`
+    invocation via `r_helpers/cran_batch_estimators.R` (~50x faster than per-replicate R startup).
+    """
+    import tempfile
+
+    import numpy as np
+    import pandas as pd
+
+    if isinstance(replicate_dfs, pd.DataFrame):
+        stacked = replicate_dfs.copy()
+        if "rep_id" not in stacked.columns:
+            stacked["rep_id"] = 1
+    else:
+        frames: list[pd.DataFrame] = []
+        for idx, sub in enumerate(replicate_dfs, start=1):
+            f = sub.copy()
+            f["rep_id"] = idx
+            frames.append(f)
+        if not frames:
+            raise ValueError("run_cran_monte_carlo_batch requires at least 1 replicate DataFrame.")
+        stacked = pd.concat(frames, ignore_index=True)
+
+    with tempfile.TemporaryDirectory(prefix="qmars_cran_mc_") as tmpd:
+        csv_p = Path(tmpd) / "stacked_replications.csv"
+        stacked.to_csv(csv_p, index=False)
+        payload: dict[str, Any] = {
+            "csv_path": str(csv_p),
+            "estimator": estimator,
+            "focal_param": focal_param or (predictor_cols[0] if predictor_cols else ""),
+            "outcome_col": outcome_col,
+            "predictor_cols": list(predictor_cols),
+            "cluster_col": cluster_col or "",
+            "strata_col": strata_col or "",
+            "weight_col": weight_col or "",
+            "x_items": list(x_items),
+            "y_items": list(y_items),
+            "m_imputations": int(m_imputations),
+            "n_cores": max(1, int(n_cores)),
+        }
+        out = run_r_script(
+            "cran_batch_estimators.R",
+            payload,
+            timeout_s=timeout_s,
+            rscript_path=rscript_path,
+        )
+
+    if out.get("error"):
+        raise RBridgeError(f"cran_batch_estimators.R failed: {out['error']}")
+
+    reps = out.get("replications") or []
+    est_vals = np.array(
+        [float(r["estimate"]) for r in reps if r.get("converged") and r.get("estimate") is not None],
+        dtype=float,
+    )
+    se_vals = np.array(
+        [float(r["se"]) for r in reps if r.get("converged") and r.get("se") is not None],
+        dtype=float,
+    )
+    ci_lo = np.array(
+        [float(r["ci_lower"]) for r in reps if r.get("converged") and r.get("ci_lower") is not None],
+        dtype=float,
+    )
+    ci_hi = np.array(
+        [float(r["ci_upper"]) for r in reps if r.get("converged") and r.get("ci_upper") is not None],
+        dtype=float,
+    )
+
+    summary: dict[str, Any] = {
+        "engine": out.get("engine"),
+        "version": out.get("version"),
+        "n_replications": int(out.get("n_replications") or len(reps)),
+        "n_converged": int(out.get("n_converged") or len(est_vals)),
+        "estimates": [float(v) for v in est_vals],
+        "ses": [float(v) for v in se_vals],
+        "replications": reps,
+    }
+    if true_value is not None and len(est_vals) >= 2 and len(est_vals) == len(se_vals):
+        from src.research.sim_primitives import compute_cell_metrics_with_mcse
+
+        cell_m = compute_cell_metrics_with_mcse(
+            est_vals,
+            se_vals,
+            float(true_value),
+            dgp_id=dgp_id,
+            dgp_label=dgp_id,
+            method=method_id or f"cran_{estimator}",
+        )
+        exact_cov = (
+            float(np.mean((ci_lo <= float(true_value)) & (float(true_value) <= ci_hi)))
+            if len(ci_lo) == len(est_vals)
+            else float(cell_m.coverage)
+        )
+        cell_dict = cell_m.to_dict()
+        cell_dict["mean_estimate"] = round(float(np.mean(est_vals)), 6)
+        cell_dict["satterthwaite_or_design_ci_coverage"] = round(exact_cov, 6)
+        summary["cell_metrics"] = cell_dict
+    return summary

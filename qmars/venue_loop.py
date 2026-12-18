@@ -202,13 +202,38 @@ def ensure_empirical_sensitivity_appendix(
         else ""
     )
 
+    try:
+        _sens_obj = json.loads(sens_p.read_text(encoding="utf-8"))
+        _m_cnt = int(((_sens_obj.get("multiple_imputation_rubin") or {}).get("m_imputations")) or 5)
+    except (OSError, ValueError):
+        _m_cnt = 5
+    m_imp_macro = (
+        "5"
+        if _m_cnt == 5
+        else (
+            "\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.m_imputations}"
+            if "results.v10_sensitivity_battery.multiple_imputation_rubin.m_imputations" in num_txt
+            else str(_m_cnt)
+        )
+    )
+    has_trim_bounds = (
+        "results.v10_sensitivity_battery.overlap_trimmed_aipw.trim_lower" in num_txt
+        and "results.v10_sensitivity_battery.overlap_trimmed_aipw.trim_upper" in num_txt
+    )
+    trim_label_sfx = (
+        " ($[\\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.trim_lower}, "
+        "\\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.trim_upper}]$)"
+        if has_trim_bounds
+        else ""
+    )
+
     tables_dir = rdir / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
     tab_tex = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
         "\\begin{threeparttable}\n"
-        "\\caption{Sensitivity, Covariate Multiple Imputation ($M=5$ Barnard--Rubin), and Overlap Robustness Summary}\n"
+        f"\\caption{{Sensitivity, Covariate Multiple Imputation ($M={m_imp_macro}$ Barnard--Rubin), and Overlap Robustness Summary}}\n"
         "\\label{tab:cau_tab_a1_sensitivity}\n"
         "\\small\n"
         "\\begin{tabular}{lcccc}\n"
@@ -217,12 +242,12 @@ def ensure_empirical_sensitivity_appendix(
         "\\midrule\n"
         "Strict Complete-Case Baseline Regression & \\val{results.v10_sensitivity_battery.complete_case_primary.estimate} & \\val{results.v10_sensitivity_battery.complete_case_primary.se} & [\\val{results.v10_sensitivity_battery.complete_case_primary.ci_lower}, \\val{results.v10_sensitivity_battery.complete_case_primary.ci_upper}] & \\val{results.v10_sensitivity_battery.complete_case_primary.n_obs} \\\\\n"
         + missing_ind_row
-        + "Covariate Multiple Imputation ($M=5$, Barnard--Rubin) & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.estimate} & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.se} & [\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_lower}, \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_upper}] & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_obs} \\\\\n"
-        "Overlap-Trimmed Doubly Robust AIPW & \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.estimate} & \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.se} & [\\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_lower}, \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_upper}] & \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.n_retained} \\\\\n"
+        + f"Covariate Multiple Imputation ($M={m_imp_macro}$, Barnard--Rubin) & \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.estimate}} & \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.se}} & [\\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_lower}}, \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_upper}}] & \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.n_obs}} \\\\\n"
+        f"Overlap-Trimmed Doubly Robust AIPW{trim_label_sfx} & \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.estimate}} & \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.se}} & [\\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_lower}}, \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_upper}}] & \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.n_retained}} \\\\\n"
         "\\bottomrule\n"
         "\\end{tabular}\n"
         "\\begin{tablenotes}\\footnotesize\n"
-        "\\item \\textit{Note.} Covariate multiple imputation imputes $\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_missing_cells_imputed}$ missing baseline covariate cells across $M = 5$ stochastic draws among students with observed treatment and outcome (fraction of missing information $\\mathrm{FMI} = \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.fraction_missing_information}$)."
+        f"\\item \\textit{{Note.}} Covariate multiple imputation imputes $\\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.n_missing_cells_imputed}}$ missing baseline covariate cells across $M = {m_imp_macro}$ stochastic draws among students with observed treatment and outcome (fraction of missing information $\\mathrm{{FMI}} = \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.fraction_missing_information}}$)."
         + sample_reconcile_note
         + " Linear-model Cinelli--Hazlett omitted-variable robustness value $RV_{q=1} = \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.cinelli_hazlett_rv_q1}$ (standardized mean-difference approximate E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_point}$, CI-limit E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_ci_limit}$, matching the unmeasured-confounding bounds reported in the sensitivity section).\n"
         "\\end{tablenotes}\n"
@@ -234,7 +259,7 @@ def ensure_empirical_sensitivity_appendix(
     app_block = (
         "\n\\appendix\n"
         "\\section{Sensitivity, Multiple Imputation, and Overlap Robustness Appendix}\\label{app:sensitivity}\n"
-        "Table~\\ref{tab:cau_tab_a1_sensitivity} reports the executed multiple-imputation ($M = 5$ stochastic draws "
+        f"Table~\\ref{{tab:cau_tab_a1_sensitivity}} reports the executed multiple-imputation ($M = {m_imp_macro}$ stochastic draws "
         "pooled via Barnard--Rubin small-sample degrees of freedom), common-support overlap-trimmed doubly robust "
         "AIPW, and omitted-variable sensitivity bounds corresponding to the primary design.\n\n"
         "\\input{tables/cau_tab_a1_sensitivity}\n\n"
@@ -246,6 +271,177 @@ def ensure_empirical_sensitivity_appendix(
     else:
         return False
     tex_p.write_text(updated_tex, encoding="utf-8")
+
+    if compile_pdf and shutil.which("pdflatex"):
+        pdflatex_bin = shutil.which("pdflatex") or "pdflatex"
+        biber_bin = shutil.which("biber")
+        bibtex_bin = shutil.which("bibtex")
+        subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(rdir), check=False, capture_output=True)
+        if (rdir / "paper.bcf").is_file() and biber_bin:
+            subprocess.run([biber_bin, "paper"], cwd=str(rdir), check=False, capture_output=True)
+        elif bibtex_bin:
+            subprocess.run([bibtex_bin, "paper"], cwd=str(rdir), check=False, capture_output=True)
+        subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(rdir), check=False, capture_output=True)
+        subprocess.run([pdflatex_bin, "-interaction=nonstopmode", "paper.tex"], cwd=str(rdir), check=False, capture_output=True)
+    return True
+
+
+def ensure_empirical_table3_heterogeneity_placebo(
+    run_dir: str | Path,
+    *,
+    compile_pdf: bool = False,
+) -> bool:
+    """Wire `heterogeneity_placebo_results.json` into `results.json`, `numbers.tex`,
+    `tables/cau_tab3_heterogeneity_placebo.tex`, and `paper.tex` (`100%` `\\val{}`-locked, `$0.00`).
+    """
+    from src.latex_repair import escape_specials
+
+    rdir = Path(run_dir)
+    hp_p = rdir / "heterogeneity_placebo_results.json"
+    res_p = rdir / "results.json"
+    num_p = rdir / "numbers.tex"
+    tex_p = rdir / "paper.tex"
+    if not (hp_p.is_file() and res_p.is_file() and num_p.is_file() and tex_p.is_file()):
+        return False
+
+    hp = json.loads(hp_p.read_text(encoding="utf-8"))
+    res_obj = json.loads(res_p.read_text(encoding="utf-8"))
+    res_obj["v11_heterogeneity_placebo"] = hp
+    res_p.write_text(json.dumps(res_obj, indent=2) + "\n", encoding="utf-8")
+
+    num_txt = num_p.read_text(encoding="utf-8", errors="replace")
+    use_csname = "\\csname num@" in num_txt and "\\defineval{" not in num_txt
+
+    new_macro_lines: list[str] = []
+
+    def _emit_macro(k: str, v: Any) -> None:
+        if k in num_txt:
+            return
+        if isinstance(v, bool):
+            fmt = "1" if v else "0"
+        elif isinstance(v, int):
+            fmt = f"{v:,}"
+        elif isinstance(v, float):
+            fmt = f"{v:.3f}" if abs(v) >= 0.001 or v == 0.0 else f"{v:.4f}"
+        else:
+            fmt = str(v)
+        if use_csname:
+            new_macro_lines.append(f"\\expandafter\\newcommand\\csname num@{k}\\endcsname{{{fmt}}}")
+        else:
+            new_macro_lines.append(f"\\defineval{{{k}}}{{{fmt}}}")
+
+    subgroups = hp.get("subgroups") if isinstance(hp.get("subgroups"), list) else []
+    for idx, sg in enumerate(subgroups):
+        if not isinstance(sg, Mapping):
+            continue
+        pfx = f"results.v11_heterogeneity_placebo.subgroups.{idx}"
+        for fld in (
+            "high_n",
+            "high_estimate",
+            "high_se",
+            "high_ci_lower",
+            "high_ci_upper",
+            "low_n",
+            "low_estimate",
+            "low_se",
+            "low_ci_lower",
+            "low_ci_upper",
+            "difference",
+            "difference_se",
+            "p_heterogeneity",
+            "q_fdr_bh",
+        ):
+            if fld in sg:
+                _emit_macro(f"{pfx}.{fld}", sg[fld])
+
+    pl = hp.get("placebo_falsification") if isinstance(hp.get("placebo_falsification"), Mapping) else {}
+    if pl.get("executed"):
+        pfx_p = "results.v11_heterogeneity_placebo.placebo_falsification"
+        for fld in ("n_obs", "estimate", "se", "ci_lower", "ci_upper", "p_value", "standardized_abs_effect_sd"):
+            if fld in pl:
+                _emit_macro(f"{pfx_p}.{fld}", pl[fld])
+
+    if new_macro_lines:
+        num_p.write_text(num_txt.rstrip() + "\n" + "\n".join(new_macro_lines) + "\n", encoding="utf-8")
+
+    if not subgroups and not pl.get("executed"):
+        return False
+
+    tables_dir = rdir / "tables"
+    tables_dir.mkdir(parents=True, exist_ok=True)
+    rows_tex: list[str] = []
+    if subgroups:
+        rows_tex.append("\\multicolumn{6}{l}{\\textit{Panel A: Pre-Specified Baseline Subgroup Moderation Contrasts}} \\\\")
+        for idx, sg in enumerate(subgroups):
+            pfx = f"results.v11_heterogeneity_placebo.subgroups.{idx}"
+            mod_lbl, _ = escape_specials(str(sg.get("moderator_label") or sg.get("moderator") or f"Moderator {idx + 1}"))
+            hi_lbl, _ = escape_specials(str(sg.get("high_stratum_label") or "High"))
+            lo_lbl, _ = escape_specials(str(sg.get("low_stratum_label") or "Low"))
+            rows_tex.append(
+                f"\\quad {mod_lbl} ({hi_lbl}) & \\val{{{pfx}.high_n}} & \\val{{{pfx}.high_estimate}} & "
+                f"\\val{{{pfx}.high_se}} & [\\val{{{pfx}.high_ci_lower}}, \\val{{{pfx}.high_ci_upper}}] & "
+                f"$p = \\val{{{pfx}.p_heterogeneity}}$ ($q = \\val{{{pfx}.q_fdr_bh}}$) \\\\"
+            )
+            rows_tex.append(
+                f"\\quad {mod_lbl} ({lo_lbl}) & \\val{{{pfx}.low_n}} & \\val{{{pfx}.low_estimate}} & "
+                f"\\val{{{pfx}.low_se}} & [\\val{{{pfx}.low_ci_lower}}, \\val{{{pfx}.low_ci_upper}}] & "
+                f"$\\Delta = \\val{{{pfx}.difference}}$ (SE $\\val{{{pfx}.difference_se}}$) \\\\"
+            )
+            if idx < len(subgroups) - 1:
+                rows_tex.append("\\addlinespace[2pt]")
+
+    if pl.get("executed"):
+        if subgroups:
+            rows_tex.append("\\midrule")
+        rows_tex.append("\\multicolumn{6}{l}{\\textit{Panel B: Pre-Exposure Baseline Negative-Control Placebo Falsification}} \\\\")
+        pl_lbl, _ = escape_specials(str(pl.get("placebo_label") or pl.get("placebo_outcome") or "Baseline Covariate"))
+        pfx_p = "results.v11_heterogeneity_placebo.placebo_falsification"
+        rows_tex.append(
+            f"\\quad Placebo: {pl_lbl} & \\val{{{pfx_p}.n_obs}} & \\val{{{pfx_p}.estimate}} & "
+            f"\\val{{{pfx_p}.se}} & [\\val{{{pfx_p}.ci_lower}}, \\val{{{pfx_p}.ci_upper}}] & "
+            f"$p = \\val{{{pfx_p}.p_value}}$ ($|d| = \\val{{{pfx_p}.standardized_abs_effect_sd}}$) \\\\"
+        )
+
+    tab3_tex = (
+        "\\begin{table}[htbp]\n"
+        "\\centering\n"
+        "\\begin{threeparttable}\n"
+        "\\caption{Subgroup Moderation Heterogeneity (with Benjamini--Hochberg FDR $q$-Values) and Pre-Exposure Negative-Control Placebo Falsification}\n"
+        "\\label{tab:cau_tab3_heterogeneity_placebo}\n"
+        "\\scriptsize\n"
+        "\\begin{tabular}{lccccc}\n"
+        "\\toprule\n"
+        "Subgroup / Falsification Check & $n$ & Estimate & SE & 95\\% CI & Heterogeneity / Placebo Test \\\\\n"
+        "\\midrule\n"
+        + "\n".join(rows_tex)
+        + "\n\\bottomrule\n"
+        "\\end{tabular}\n"
+        "\\begin{tablenotes}\\footnotesize\n"
+        "\\item \\textit{Note.} Panel A reports stratum-specific adjusted contrasts, between-stratum Wald heterogeneity $p$-values, and Benjamini--Hochberg false-discovery-rate $q$-values across tested moderators. Panel B tests conditional orthogonality on a pre-exposure baseline pseudo-outcome holding remaining controls fixed.\n"
+        "\\end{tablenotes}\n"
+        "\\end{threeparttable}\n"
+        "\\end{table}\n"
+    )
+    (tables_dir / "cau_tab3_heterogeneity_placebo.tex").write_text(tab3_tex, encoding="utf-8")
+
+    tex = tex_p.read_text(encoding="utf-8", errors="replace")
+    if "\\input{tables/cau_tab3_heterogeneity_placebo" not in tex:
+        block3 = (
+            "\n\\subsection{Subgroup Moderation Heterogeneity and Placebo Falsification}\n"
+            "Table~\\ref{tab:cau_tab3_heterogeneity_placebo} reports pre-specified baseline subgroup moderation "
+            "contrasts adjusted for multiplicity via Benjamini--Hochberg false-discovery-rate $q$-values (Panel A) "
+            "alongside a pre-exposure negative-control placebo falsification test (Panel B).\n\n"
+            "\\input{tables/cau_tab3_heterogeneity_placebo}\n\n"
+        )
+        if "\\input{tables/cau_tab_a1_sensitivity}" in tex:
+            tex = tex.replace(
+                "\\input{tables/cau_tab_a1_sensitivity}",
+                "\\input{tables/cau_tab_a1_sensitivity}\n" + block3,
+                1,
+            )
+        elif "\\end{document}" in tex:
+            tex = tex.replace("\\end{document}", block3 + "\\end{document}", 1)
+        tex_p.write_text(tex, encoding="utf-8")
 
     if compile_pdf and shutil.which("pdflatex"):
         pdflatex_bin = shutil.which("pdflatex") or "pdflatex"

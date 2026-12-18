@@ -923,7 +923,27 @@ venues:
         display_equations: 8
         tables: 7
         figures: 11
-    rigor_contract: {}
+    rigor_contract:
+      allowed_domains:
+      - education
+      - psychometrics
+      - behavioral_statistics
+      - psychology
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 5
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 2
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6200
+      body_words_target: 8800
+      body_words_max: 10800
+      abstract_words_min: null
+      abstract_words_max: 200
   JLA:
     source_type: empirical_local_pdf_corpus
     n_anchors: 10
@@ -1217,7 +1237,28 @@ venues:
         display_equations: 3
         tables: 16
         figures: 1
-    rigor_contract: {}
+    rigor_contract:
+      allowed_domains:
+      - education
+      - educational_policy
+      - higher_education
+      - sociology_of_education
+      - causal_inference
+      - behavioral_statistics
+      disallowed_outcomes: []
+      display_equations_floor: 2
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 3
+      figures_floor: 2
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 6400
+      body_words_target: 8900
+      body_words_max: 11400
+      abstract_words_min: null
+      abstract_words_max: 250
   MBR:
     source_type: empirical_local_pdf_corpus
     n_anchors: 10

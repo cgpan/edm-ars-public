@@ -3933,9 +3933,14 @@ def _fallback_forest(
             if resolved_lbl:
                 outcome_label = resolved_lbl
                 break
-    raw_estimand = str(results.get("estimand") or "").strip() if engine_ok else ""
+    raw_est_field = str(results.get("estimand") or "").strip()
+    is_descriptive_gap = raw_est_field.upper() in ("DID_GAP_CHANGE", "COHORT_GAP_CHANGE") or str(
+        results.get("design_type") or ""
+    ).lower() in ("did_cross_cohort", "descriptive_cohort_gap")
+    raw_estimand = raw_est_field if (engine_ok or is_descriptive_gap) else ""
     _estimand_human = {
         "DID_GAP_CHANGE": "cross-cohort rank-gap difference",
+        "COHORT_GAP_CHANGE": "cross-cohort gap difference",
     }
     estimand = _estimand_human.get(raw_estimand, raw_estimand)
     effect = "Estimated " + estimand if estimand else "Estimated treatment effect"
@@ -6279,16 +6284,35 @@ def _fallback_overlap(
         partition=str(payload.get("partition") or "full"),
     )
     metadata["n"] = int(len(treated) + len(comparison))
+    raw_grp_lbls = payload.get("group_labels")
+    is_did_gap = str(results.get("estimand") or "").strip().upper() in ("DID_GAP_CHANGE", "COHORT_GAP_CHANGE") or str(
+        results.get("design_type") or ""
+    ).lower() in ("did_cross_cohort", "descriptive_cohort_gap")
+    if (
+        isinstance(raw_grp_lbls, (list, tuple))
+        and len(raw_grp_lbls) == 2
+        and all(isinstance(g, str) and g.strip() for g in raw_grp_lbls)
+    ):
+        g1_label, g0_label = str(raw_grp_lbls[0]).strip(), str(raw_grp_lbls[1]).strip()
+    elif is_did_gap:
+        g1_label, g0_label = "Focal cohort / group", "Reference cohort / group"
+    else:
+        g1_label, g0_label = "Treated students", "Comparison students"
+    overlap_kwargs: dict[str, Any] = dict(
+        groups={
+            g1_label: [float(value) for value in treated],
+            g0_label: [float(value) for value in comparison],
+        },
+        out_dir=None,
+        trim_bounds=trim_bounds,
+        title=entry.get("title"),
+        **metadata,
+    )
+    if is_did_gap:
+        overlap_kwargs["x_label"] = "Estimated group propensity score"
     return (
         helpers.overlap_plot,
-        dict(
-            groups={"Treated students": [float(value) for value in treated],
-                    "Comparison students": [float(value) for value in comparison]},
-            out_dir=None,
-            trim_bounds=trim_bounds,
-            title=entry.get("title"),
-            **metadata,
-        ),
+        overlap_kwargs,
     )
 
 

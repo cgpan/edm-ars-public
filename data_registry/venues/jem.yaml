@@ -1,0 +1,40 @@
+# Venue profile: Journal of Educational Measurement (JEM)
+# Auto-ingested by QMARS v11.0.0 (`qmars ingest-venue`, $0.00 local PDF corpus profiler).
+name: JEM
+full_name: Journal of Educational Measurement
+style: journal
+template: templates/paper_template_quant_journal.tex
+lsar_venue: JEM
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant_ADEMP
+  version: '2019'
+  note: APA 7 quantitative methodology reporting combined with Morris et al. (2019) ADEMP simulation standards.
+structure:
+- section: Introduction and Motivating Problem
+  words: 1400
+- section: Mathematical Model Estimands and Identification
+  words: 1600
+- section: Monte Carlo Simulation Design
+  words: 1750
+- section: Simulation Results
+  words: 1850
+- section: Empirical Illustration
+  words: 1150
+- section: Discussion and Practical Recommendations
+  words: 1050
+length:
+  body_words_target: 8800
+  body_words_min: 6200
+  body_words_max: 10800
+  abstract_words_max: 200
+  source: Empirically ingested from 10 published journal PDFs via qmars ingest-venue
+guidelines:
+  url: https://onlinelibrary.wiley.com/journal/17453984
+  retrieved_at: '2026-12-18'
+  verified: true
+  reference_style: APA 7
+  review: double-anonymized
+  notes: Auto-profiled from 10 local anchor PDFs (median body words = 8784, P25 = 7269, median refs =
+    52.0, median display equations = 10.0).
+latex_class: article

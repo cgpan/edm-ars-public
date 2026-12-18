@@ -625,6 +625,13 @@ def _role_for_artifact(rel_path: str) -> str:
         "v8_methods_review_gate.json": "methods_review_gate",
         "v9_empirical_review_gate.json": "empirical_review_gate",
         "venue_parity_report.json": "venue_parity_audit",
+        "protocol_fidelity_report.json": "protocol_code_ast_fidelity_audit",
+        "symbolic_proof_report.json": "sympy_symbolic_proof_verification",
+        "verify_theory.py": "custom_symbolic_proof_script",
+        "heterogeneity_placebo_results.json": "empirical_heterogeneity_placebo_battery",
+        "editor_decision_letter.json": "adversarial_rr_decision_letter",
+        "RESPONSE_TO_REVIEWERS.md": "response_to_reviewers_markdown",
+        "RESPONSE_TO_REVIEWERS.pdf": "response_to_reviewers_pdf",
         "sensitivity_results.json": "sensitivity_battery",
         "replication_package/manifest.json": "open_science_replication_manifest",
         "dag_checkpoint.json": "dag_checkpoint",
@@ -668,6 +675,13 @@ def collect_pipeline_artifacts(run_dir: Path) -> dict[str, dict[str, Any]]:
         "v8_methods_review_gate.json",
         "v9_empirical_review_gate.json",
         "venue_parity_report.json",
+        "protocol_fidelity_report.json",
+        "symbolic_proof_report.json",
+        "verify_theory.py",
+        "heterogeneity_placebo_results.json",
+        "editor_decision_letter.json",
+        "RESPONSE_TO_REVIEWERS.md",
+        "RESPONSE_TO_REVIEWERS.pdf",
         "sensitivity_results.json",
         "replication_package/manifest.json",
         "dag_checkpoint.json",
@@ -1180,6 +1194,15 @@ def _verify_single_run_dir(
                     f"Stale audit artifact {afname}: bound paper_pdf_sha256 ({rec_pdf_sha[:16]}...) "
                     f"!= live paper.pdf ({live_pdf_sha[:16]}...) -- post-audit PDF recompile detected!"
                 )
+
+    sym_p = rdir / "symbolic_proof_report.json"
+    if sym_p.is_file():
+        try:
+            sym_obj = json.loads(sym_p.read_text(encoding="utf-8"))
+            if not bool(sym_obj.get("verified", False)):
+                errors.append("symbolic_proof_report.json reports verified=False (failed SymPy proof or custom verify_theory.py)")
+        except (OSError, ValueError) as exc:
+            errors.append(f"symbolic_proof_report.json parse failure: {exc}")
 
     return {
         "verified": len(errors) == 0,

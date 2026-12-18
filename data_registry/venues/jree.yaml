@@ -1,0 +1,39 @@
+# Venue profile: Journal of Research on Educational Effectiveness (JREE)
+# Auto-ingested by QMARS v11.0.0 (`qmars ingest-venue`, $0.00 local PDF corpus profiler).
+name: JREE
+full_name: Journal of Research on Educational Effectiveness
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: JREE
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_Quant
+  version: current
+  note: APA Journal Article Reporting Standards for quantitative empirical research (JARS-Quant).
+structure:
+- section: Introduction and Research Motivation
+  words: 1250
+- section: Prior Literature and Theoretical Framework
+  words: 2150
+- section: Data Measures and Identification Strategy
+  words: 1950
+- section: Empirical Results and Heterogeneity
+  words: 1950
+- section: Discussion and Policy Implications
+  words: 1150
+- section: Limitations and Future Directions
+  words: 450
+length:
+  body_words_target: 8900
+  body_words_min: 6400
+  body_words_max: 11400
+  abstract_words_max: 250
+  source: Empirically ingested from 10 published journal PDFs via qmars ingest-venue
+guidelines:
+  url: https://www.tandfonline.com/journals/uree20
+  retrieved_at: '2026-12-18'
+  verified: true
+  reference_style: APA 7
+  review: double-anonymized
+  notes: Auto-profiled from 10 local anchor PDFs (median body words = 8888, P25 = 7558, median refs =
+    58.0, median display equations = 2.5).

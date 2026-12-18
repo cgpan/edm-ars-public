@@ -15,7 +15,7 @@ Provides host-verified, cluster-robust causal estimation batteries for:
 """
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -1278,9 +1278,11 @@ def execute_declared_empirical_sensitivities(
             else np.ones((len(df_cc), 1))
         )
         ps_hat = _fit_logit_newton(X_ps, p_cc)
-        trim_mask = (ps_hat >= 0.10) & (ps_hat <= 0.90)
+        trim_lo, trim_hi = 0.10, 0.90
+        trim_mask = (ps_hat >= trim_lo) & (ps_hat <= trim_hi)
         if int(np.sum(trim_mask)) < 20:
-            trim_mask = (ps_hat >= 0.02) & (ps_hat <= 0.98)
+            trim_lo, trim_hi = 0.02, 0.98
+            trim_mask = (ps_hat >= trim_lo) & (ps_hat <= trim_hi)
         yt = y_cc[trim_mask]
         gt = g_cc[trim_mask]
         pt = p_cc[trim_mask]
@@ -1300,9 +1302,11 @@ def execute_declared_empirical_sensitivities(
 
         X_ps = np.column_stack([np.ones(len(df_cc)), (X_cc - np.mean(X_cc, axis=0)) / np.maximum(np.std(X_cc, axis=0), 1e-8)]) if X_cc.shape[1] > 0 else np.ones((len(df_cc), 1))
         ps_hat = _fit_logit_newton(X_ps, d_bin)
-        trim_mask = (ps_hat >= 0.10) & (ps_hat <= 0.90)
+        trim_lo, trim_hi = 0.10, 0.90
+        trim_mask = (ps_hat >= trim_lo) & (ps_hat <= trim_hi)
         if int(np.sum(trim_mask)) < 12 or int(np.sum(d_bin[trim_mask] == 1.0)) < 3 or int(np.sum(d_bin[trim_mask] == 0.0)) < 3:
-            trim_mask = (ps_hat >= 0.02) & (ps_hat <= 0.98)
+            trim_lo, trim_hi = 0.02, 0.98
+            trim_mask = (ps_hat >= trim_lo) & (ps_hat <= trim_hi)
 
         yt = y_cc[trim_mask]
         dt = d_bin[trim_mask]
@@ -1407,6 +1411,8 @@ def execute_declared_empirical_sensitivities(
         "overlap_trimmed_aipw": {
             "n_retained": int(np.sum(trim_mask)),
             "retained_fraction": round(float(np.mean(trim_mask)), 4),
+            "trim_lower": round(float(trim_lo), 2),
+            "trim_upper": round(float(trim_hi), 2),
             "estimate": round(aipw_est, 6),
             "se": round(aipw_se, 6),
             "ci_lower": round(aipw_est - 1.959964 * aipw_se, 6),
@@ -1433,4 +1439,343 @@ def execute_declared_empirical_sensitivities(
         out_p.parent.mkdir(parents=True, exist_ok=True)
         out_p.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     return payload
+
+
+# ---------------------------------------------------------------------------
+# V11 M4: School Pseudo-Cluster Fingerprint Reconstruction & Table 3
+#         Subgroup Heterogeneity + Negative-Control Placebo Falsification
+# ---------------------------------------------------------------------------
+HSLS09_FINGERPRINT_COLUMNS: tuple[str, ...] = (
+    "X1SCHOOLCLI",
+    "X1COUPERTEA",
+    "X1COUPERCOU",
+    "X1COUPERPRI",
+    "X1CONTROL",
+    "X1LOCALE",
+    "X1REGION",
+)
+
+
+def reconstruct_pseudo_school_clusters(
+    df: pd.DataFrame,
+    *,
+    fingerprint_cols: Sequence[str] | None = None,
+    min_valid_clusters: int = 50,
+    output_col: str = "pseudo_school_id",
+) -> tuple[pd.DataFrame, str | None, dict[str, Any]]:
+    """Recover pseudo-school cluster IDs from invariant school-level covariate fingerprints when
+    public-use NCES datasets (`hsls09_public`) suppress explicit `SCH_ID` (`$0.00` deterministic).
+    """
+    # 1. Check if an explicit non-degenerate cluster column already exists
+    for explicit in ("SCH_ID", "school_id", "X1NCESID", "pseudo_school_id", "cluster_id", "idschool"):
+        match_col = next((c for c in df.columns if str(c).lower() == explicit.lower()), None)
+        if match_col is not None:
+            s_num = pd.to_numeric(df[match_col], errors="coerce")
+            valid_s = s_num.mask(s_num < 0).dropna() if s_num.notna().mean() >= 0.7 else df[match_col].dropna()
+            n_u = int(valid_s.nunique())
+            if n_u >= min(min_valid_clusters, max(2, len(df) // 4)):
+                sizes = df.groupby(match_col, dropna=True).size()
+                mean_sz = float(sizes.mean()) if len(sizes) else 0.0
+                cv_sz = float(sizes.std(ddof=0) / max(mean_sz, 1e-8)) if len(sizes) > 1 else 0.0
+                return (
+                    df,
+                    str(match_col),
+                    {
+                        "status": "explicit_cluster_column",
+                        "cluster_col": str(match_col),
+                        "n_clusters": n_u,
+                        "cluster_size_mean": round(mean_sz, 3),
+                        "cluster_size_median": round(float(sizes.median()), 3) if len(sizes) else 0.0,
+                        "cluster_size_min": int(sizes.min()) if len(sizes) else 0,
+                        "cluster_size_max": int(sizes.max()) if len(sizes) else 0,
+                        "cluster_size_cv": round(cv_sz, 4),
+                        "singleton_fraction": round(float((sizes == 1).mean()), 4) if len(sizes) else 0.0,
+                    },
+                )
+
+    cand_names = tuple(fingerprint_cols) if fingerprint_cols else HSLS09_FINGERPRINT_COLUMNS
+    col_lookup = {str(c).upper(): str(c) for c in df.columns}
+    matched_fps = [col_lookup[nm.upper()] for nm in cand_names if nm.upper() in col_lookup]
+
+    if len(matched_fps) < 3:
+        return (
+            df,
+            None,
+            {
+                "status": "failed_insufficient_fingerprint_columns",
+                "matched_fingerprint_cols": matched_fps,
+                "n_clusters": 0,
+            },
+        )
+
+    # Normalize NCES negative missing codes (<= -5) to a common sentinel "-9999" and round floats to 3 decimals
+    key_parts: list[pd.Series] = []
+    usable_fps: list[str] = []
+    for fc in matched_fps:
+        num_fc = pd.to_numeric(df[fc], errors="coerce")
+        if num_fc.notna().mean() >= 0.20:
+            cleaned = num_fc.mask(num_fc <= -5.0, np.nan).round(3)
+            if int(cleaned.dropna().nunique()) >= 2:
+                usable_fps.append(fc)
+                key_parts.append(cleaned.fillna(-9999.0).astype(str))
+        else:
+            s_fc = df[fc].astype(str).str.strip()
+            if int(s_fc.nunique()) >= 2:
+                usable_fps.append(fc)
+                key_parts.append(s_fc)
+
+    if len(usable_fps) < 3:
+        return (
+            df,
+            None,
+            {
+                "status": "failed_zero_variance_fingerprints",
+                "matched_fingerprint_cols": usable_fps,
+                "n_clusters": 0,
+            },
+        )
+
+    joint_key = key_parts[0]
+    for kp in key_parts[1:]:
+        joint_key = joint_key + "|" + kp
+
+    codes, _uniques = pd.factorize(joint_key, sort=True)
+    out_df = df.copy()
+    out_df[output_col] = [f"PSCH_{int(c) + 1:04d}" for c in codes]
+    sizes = out_df.groupby(output_col).size()
+    n_cl = len(sizes)
+    mean_sz = float(sizes.mean()) if n_cl else 0.0
+    cv_sz = float(sizes.std(ddof=0) / max(mean_sz, 1e-8)) if n_cl > 1 else 0.0
+    singleton_frac = float((sizes == 1).mean()) if n_cl else 0.0
+
+    status = "success" if n_cl >= min_valid_clusters else ("degenerate_few_clusters" if n_cl >= 2 else "failed_zero_clusters")
+    ret_col = output_col if n_cl >= 2 else None
+    return (
+        out_df,
+        ret_col,
+        {
+            "status": status,
+            "cluster_col": ret_col,
+            "fingerprint_cols_used": usable_fps,
+            "n_clusters": n_cl,
+            "cluster_size_mean": round(mean_sz, 3),
+            "cluster_size_median": round(float(sizes.median()), 3) if n_cl else 0.0,
+            "cluster_size_min": int(sizes.min()) if n_cl else 0,
+            "cluster_size_max": int(sizes.max()) if n_cl else 0,
+            "cluster_size_cv": round(cv_sz, 4),
+            "singleton_fraction": round(singleton_frac, 4),
+        },
+    )
+
+
+def _benjamini_hochberg_qvalues(p_values: Sequence[float]) -> list[float]:
+    m = len(p_values)
+    if m == 0:
+        return []
+    indexed = sorted(enumerate(float(p) for p in p_values), key=lambda t: t[1])
+    q_raw = [0.0] * m
+    running_min = 1.0
+    for rank_rev, (orig_idx, p_val) in enumerate(reversed(indexed)):
+        rank = m - rank_rev
+        adj = min(1.0, (p_val * m) / max(rank, 1))
+        running_min = min(running_min, adj)
+        q_raw[orig_idx] = running_min
+    return [round(q, 6) for q in q_raw]
+
+
+def execute_empirical_heterogeneity_and_placebo_suite(
+    df: pd.DataFrame,
+    *,
+    outcome_col: str,
+    treatment_col: str,
+    covariate_cols: Sequence[str] = (),
+    post_col: str | None = None,
+    moderator_cols: Sequence[str] = (),
+    placebo_outcome_col: str | None = None,
+    cluster_col: str | None = None,
+    weight_col: str | None = None,
+    variable_labels: Mapping[str, str] | None = None,
+    output_path: str | Any | None = None,
+) -> dict[str, Any]:
+    """Execute Table 3 Empirical Substantive Suite (`$0.00`):
+    - Panel A: Pre-specified subgroup heterogeneity contrasts with Wald heterogeneity `p` and BH-FDR `q`.
+    - Panel B: Pre-exposure baseline covariate negative-control placebo falsification test.
+    """
+    import json
+    from pathlib import Path
+
+    vlabels = dict(variable_labels or {})
+    work_df, resolved_cl, cl_diag = (
+        (df, cluster_col, {"status": "caller_supplied", "cluster_col": cluster_col})
+        if (cluster_col and cluster_col in df.columns)
+        else reconstruct_pseudo_school_clusters(df)
+    )
+    eff_cluster = resolved_cl if (resolved_cl and resolved_cl in work_df.columns) else None
+
+    is_did = bool(post_col and post_col in work_df.columns and post_col not in (outcome_col, treatment_col))
+    cov_list = [
+        c
+        for c in covariate_cols
+        if c in work_df.columns and c not in (outcome_col, treatment_col, post_col or "", eff_cluster or "", weight_col or "")
+    ]
+
+    # Coerce core columns
+    num_df = pd.DataFrame(index=work_df.index)
+    num_df[outcome_col] = _coerce_empirical_series(work_df[outcome_col], is_binary_target=True)
+    num_df[treatment_col] = _coerce_empirical_series(work_df[treatment_col], is_binary_target=is_did)
+    if is_did and post_col is not None:
+        num_df[post_col] = _coerce_empirical_series(work_df[post_col], is_binary_target=True)
+    usable_covs: list[str] = []
+    for c in cov_list:
+        s_c = _coerce_empirical_series(work_df[c], is_binary_target=False)
+        if int(s_c.notna().sum()) >= max(20, int(0.25 * len(work_df))) and int(s_c.dropna().nunique()) >= 2:
+            num_df[c] = s_c
+            usable_covs.append(c)
+
+    if eff_cluster:
+        num_df["__cluster"] = work_df[eff_cluster].astype(str)
+    if weight_col and weight_col in work_df.columns:
+        w_s = pd.to_numeric(work_df[weight_col], errors="coerce")
+        w_s = w_s.mask(w_s <= 0.0, np.nan)
+        num_df["__weight"] = w_s
+
+    def _fit_contrast(sub: pd.DataFrame, y_name: str, ctrl_names: Sequence[str]) -> tuple[float, float, int, int]:
+        req = [y_name, treatment_col, *([str(post_col)] if (is_did and post_col) else []), *ctrl_names]
+        cc = sub.dropna(subset=req)
+        n_sub = len(cc)
+        if n_sub < 20:
+            return float("nan"), float("nan"), 1, n_sub
+        y_a = cc[y_name].to_numpy(dtype=float)
+        w_a = cc["__weight"].fillna(1.0).to_numpy(dtype=float) if "__weight" in cc.columns else None
+        cl_a = cc["__cluster"].to_numpy() if "__cluster" in cc.columns else None
+        X_a = cc[list(ctrl_names)].to_numpy(dtype=float) if ctrl_names else np.zeros((n_sub, 0), dtype=float)
+        if is_did and post_col is not None:
+            g_a = cc[treatment_col].to_numpy(dtype=float)
+            p_a = cc[post_col].to_numpy(dtype=float)
+            m1 = g_a == 1.0
+            m0 = g_a == 0.0
+            if int(np.sum(m1)) < 10 or int(np.sum(m0)) < 10:
+                return float("nan"), float("nan"), 1, n_sub
+            e1, s1, df1 = _ols_cluster_weighted_effect(
+                y_a[m1], p_a[m1], X_a[m1], weights=(w_a[m1] if w_a is not None else None), clusters=(cl_a[m1] if cl_a is not None else None)
+            )
+            e0, s0, df0 = _ols_cluster_weighted_effect(
+                y_a[m0], p_a[m0], X_a[m0], weights=(w_a[m0] if w_a is not None else None), clusters=(cl_a[m0] if cl_a is not None else None)
+            )
+            return float(e1 - e0), float(np.sqrt(s1**2 + s0**2)), max(min(df1, df0), 1), n_sub
+        d_a = cc[treatment_col].to_numpy(dtype=float)
+        est, se, df_eff = _ols_cluster_weighted_effect(y_a, d_a, X_a, weights=w_a, clusters=cl_a)
+        return float(est), float(se), int(df_eff), n_sub
+
+    # Choose up to 3 moderators (preferring caller-specified or binary/interpretable covariates)
+    cand_mods = [m for m in moderator_cols if m in usable_covs]
+    if not cand_mods:
+        binary_covs = [c for c in usable_covs if int(num_df[c].dropna().nunique()) == 2]
+        cont_covs = [c for c in usable_covs if c not in binary_covs]
+        cand_mods = (binary_covs + cont_covs)[:3]
+
+    subgroups_raw: list[dict[str, Any]] = []
+    het_pvals: list[float] = []
+    for mod in cand_mods[:3]:
+        s_mod = num_df[mod]
+        u_vals = np.sort(s_mod.dropna().unique())
+        if len(u_vals) < 2:
+            continue
+        if len(u_vals) == 2:
+            hi_mask = s_mod == u_vals[-1]
+            lo_mask = s_mod == u_vals[0]
+            hi_lbl = "Indicator = 1"
+            lo_lbl = "Indicator = 0"
+        else:
+            med_v = float(s_mod.median())
+            hi_mask = s_mod >= med_v
+            lo_mask = s_mod < med_v
+            hi_lbl = f"At/Above Median (>= {med_v:.2f})"
+            lo_lbl = f"Below Median (< {med_v:.2f})"
+
+        rem_ctrls = [c for c in usable_covs if c != mod]
+        est_hi, se_hi, df_hi, n_hi = _fit_contrast(num_df.loc[hi_mask], outcome_col, rem_ctrls)
+        est_lo, se_lo, df_lo, n_lo = _fit_contrast(num_df.loc[lo_mask], outcome_col, rem_ctrls)
+        if not (np.isfinite(est_hi) and np.isfinite(se_hi) and np.isfinite(est_lo) and np.isfinite(se_lo)):
+            continue
+        diff_est = est_hi - est_lo
+        diff_se = float(np.sqrt(max(se_hi**2 + se_lo**2, 1e-14)))
+        wald_z = abs(diff_est) / diff_se
+        p_het = float(2.0 * (1.0 - stats.norm.cdf(wald_z)))
+        tc_hi = float(stats.t.ppf(0.975, df=max(df_hi, 1)))
+        tc_lo = float(stats.t.ppf(0.975, df=max(df_lo, 1)))
+        mod_disp = str(vlabels.get(mod) or mod.replace("_", " "))
+        subgroups_raw.append(
+            {
+                "moderator": mod,
+                "moderator_label": mod_disp,
+                "high_stratum_label": hi_lbl,
+                "low_stratum_label": lo_lbl,
+                "high_n": int(n_hi),
+                "high_estimate": round(est_hi, 6),
+                "high_se": round(se_hi, 6),
+                "high_ci_lower": round(est_hi - tc_hi * se_hi, 6),
+                "high_ci_upper": round(est_hi + tc_hi * se_hi, 6),
+                "low_n": int(n_lo),
+                "low_estimate": round(est_lo, 6),
+                "low_se": round(se_lo, 6),
+                "low_ci_lower": round(est_lo - tc_lo * se_lo, 6),
+                "low_ci_upper": round(est_lo + tc_lo * se_lo, 6),
+                "difference": round(diff_est, 6),
+                "difference_se": round(diff_se, 6),
+                "wald_z": round(float(wald_z), 4),
+                "p_heterogeneity": round(p_het, 6),
+            }
+        )
+        het_pvals.append(p_het)
+
+    q_vals = _benjamini_hochberg_qvalues(het_pvals)
+    for idx, sg in enumerate(subgroups_raw):
+        sg["q_fdr_bh"] = q_vals[idx]
+
+    # Panel B: Pre-exposure baseline covariate negative-control placebo falsification
+    chosen_placebo = placebo_outcome_col if (placebo_outcome_col and placebo_outcome_col in usable_covs) else None
+    if chosen_placebo is None and usable_covs:
+        # Prefer continuous pre-treatment baseline covariate (most distinct levels) not used as binary gender if possible
+        chosen_placebo = max(usable_covs, key=lambda c: int(num_df[c].dropna().nunique()))
+
+    placebo_block: dict[str, Any] = {"executed": False}
+    if chosen_placebo is not None:
+        rem_placebo_ctrls = [c for c in usable_covs if c != chosen_placebo]
+        p_est, p_se, p_df, p_n = _fit_contrast(num_df, chosen_placebo, rem_placebo_ctrls)
+        if np.isfinite(p_est) and np.isfinite(p_se) and p_se > 0.0:
+            p_tcrit = float(stats.t.ppf(0.975, df=max(p_df, 1)))
+            p_z = abs(p_est) / p_se
+            p_pval = float(2.0 * (1.0 - stats.t.cdf(p_z, df=max(p_df, 1))))
+            sd_pl = max(float(num_df[chosen_placebo].dropna().std(ddof=1)), 1e-8)
+            std_eff = abs(p_est) / sd_pl
+            placebo_block = {
+                "executed": True,
+                "placebo_outcome": chosen_placebo,
+                "placebo_label": str(vlabels.get(chosen_placebo) or chosen_placebo.replace("_", " ")),
+                "n_obs": int(p_n),
+                "estimate": round(p_est, 6),
+                "se": round(p_se, 6),
+                "ci_lower": round(p_est - p_tcrit * p_se, 6),
+                "ci_upper": round(p_est + p_tcrit * p_se, 6),
+                "z_stat": round(float(p_z), 4),
+                "p_value": round(p_pval, 6),
+                "standardized_abs_effect_sd": round(float(std_eff), 4),
+                # Practical equivalence / placebo null: p >= 0.05 or standardized residual imbalance < 0.05 SD
+                "passed_falsification": bool(p_pval >= 0.05 or std_eff < 0.05),
+            }
+
+    out_payload: dict[str, Any] = {
+        "schema_version": "v11-empirical-heterogeneity-placebo/1",
+        "is_did_design": is_did,
+        "cluster_diagnostics": cl_diag,
+        "n_moderators_tested": len(subgroups_raw),
+        "subgroups": subgroups_raw,
+        "placebo_falsification": placebo_block,
+    }
+    if output_path is not None:
+        out_p = Path(output_path)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        out_p.write_text(json.dumps(out_payload, indent=2) + "\n", encoding="utf-8")
+    return out_payload
 

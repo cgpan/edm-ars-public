@@ -685,7 +685,41 @@ def _build_generic_displays(
     t1_path = tables_dir / "sim_tab1_performance.tex"
     t1_path.write_text("\n".join(t1) + "\n", encoding="utf-8")
 
-    # 2-panel Figure 1: Coverage & RMSE with +/- 1.96 MCSE error bars
+    # V11 M2: When crossed factorial grid exceeds 6 scenarios and uses uniform nominal coverage,
+    # render a 100%-scenario 2D Faceted Small-Multiples Lattice (or horizontal Cleveland grid)
+    # so zero scenarios are omitted and zero rotated x-tick labels collide.
+    if len(dgp_order) > 6 and not multi_nom:
+        from src.research.faceted_displays import render_faceted_simulation_grid
+
+        sim_cells_payload: dict[str, dict[str, Any]] = {}
+        for d in dgp_order:
+            sim_cells_payload[d] = {}
+            for m in methods_order:
+                if (d, m) in cell_map:
+                    cm = cell_map[(d, m)]
+                    sim_cells_payload[d][m] = {
+                        "coverage": float(cm.coverage),
+                        "coverage_mcse": float(cm.coverage_mcse),
+                        "rmse": float(cm.rmse),
+                        "rmse_mcse": float(cm.rmse_mcse),
+                    }
+        f1_info = render_faceted_simulation_grid(
+            {
+                "replications_executed": int(contract.replications_executed),
+                "methods": list(methods_order),
+                "dgp_labels": dict(dgp_labels),
+                "arm_display_labels": arm_disp_override,
+                "dgp_display_labels": dgp_disp_override,
+                "simulation_cells": sim_cells_payload,
+            },
+            candidate_dir,
+            metric="coverage_and_rmse",
+            out_filename="sim_fig1_performance.pdf",
+            nominal_coverage=float(contract.nominal_coverage),
+        )
+        return [t1_path], [Path(f1_info["figure_path"])]
+
+    # 2-panel Figure 1: Coverage & RMSE with +/- 1.96 MCSE error bars (<= 6 scenarios or multi-nominal conformal)
     plt.rcParams.update({
         "font.family": "serif",
         "font.size": 9.2,

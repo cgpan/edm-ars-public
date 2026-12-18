@@ -591,45 +591,56 @@ def build_adaptive_methodology_displays(
             archetype_fig_path = str(fp)
 
     elif arch in ("new_estimand", "assumption_relaxation") and len(sim_cells) >= 2:
-        scen_keys = list(sim_cells.keys())[:10]
-        first_map = sim_cells[scen_keys[0]]
-        arms = list(first_map.keys()) if isinstance(first_map, Mapping) else []
-        if arms:
-            fig, ax = plt.subplots(figsize=(7.0, 4.2))
-            xs = np.arange(len(scen_keys))
-            for arm_id in arms:
-                ys = [
-                    float(((sim_cells[sk] or {}).get(arm_id) or {}).get("rmse", float("nan")))
-                    for sk in scen_keys
-                ]
-                ax.plot(
-                    xs,
-                    ys,
-                    marker="o",
-                    linewidth=1.8,
-                    label=_humanize_plot_text(str(arm_id), arm_disp_map, mode="short"),
+        if len(sim_cells) > 6:
+            from src.research.faceted_displays import render_faceted_simulation_grid
+
+            f3_meta = render_faceted_simulation_grid(
+                results_obj,
+                cdir,
+                metric="rmse",
+                out_filename="sim_fig3_archetype.pdf",
+            )
+            archetype_fig_path = str(f3_meta["figure_path"])
+        else:
+            scen_keys = list(sim_cells.keys())
+            first_map = sim_cells[scen_keys[0]]
+            arms = list(first_map.keys()) if isinstance(first_map, Mapping) else []
+            if arms:
+                fig, ax = plt.subplots(figsize=(7.0, 4.2))
+                xs = np.arange(len(scen_keys))
+                for arm_id in arms:
+                    ys = [
+                        float(((sim_cells[sk] or {}).get(arm_id) or {}).get("rmse", float("nan")))
+                        for sk in scen_keys
+                    ]
+                    ax.plot(
+                        xs,
+                        ys,
+                        marker="o",
+                        linewidth=1.8,
+                        label=_humanize_plot_text(str(arm_id), arm_disp_map, mode="short"),
+                    )
+                ax.set_xticks(xs)
+                ax.set_xticklabels(
+                    [_humanize_plot_text(str(dgp_labels.get(sk) or sk), dgp_disp_map, mode="short") for sk in scen_keys],
+                    rotation=14,
+                    ha="right",
+                    fontsize=8.8,
                 )
-            ax.set_xticks(xs)
-            ax.set_xticklabels(
-                [_humanize_plot_text(str(dgp_labels.get(sk) or sk), dgp_disp_map, mode="short") for sk in scen_keys],
-                rotation=18,
-                ha="right",
-                fontsize=8.8,
-            )
-            ax.set_ylabel("Root Mean Squared Error (RMSE)")
-            title_str = (
-                "Multi-N Asymptotic RMSE Scaling Profile"
-                if arch == "new_estimand"
-                else "Assumption-Violation RMSE Breakdown Profile"
-            )
-            ax.set_title(title_str)
-            ax.legend(frameon=False, fontsize=8.8)
-            ax.grid(True, linestyle=":", alpha=0.5)
-            fig.tight_layout()
-            fp = cdir / "figures" / "sim_fig3_archetype.pdf"
-            fig.savefig(fp, format="pdf")
-            plt.close(fig)
-            archetype_fig_path = str(fp)
+                ax.set_ylabel("Root Mean Squared Error (RMSE)")
+                title_str = (
+                    "Multi-N Asymptotic RMSE Scaling Profile"
+                    if arch == "new_estimand"
+                    else "Assumption-Violation RMSE Breakdown Profile"
+                )
+                ax.set_title(title_str)
+                ax.legend(frameon=False, fontsize=8.8)
+                ax.grid(True, linestyle=":", alpha=0.5)
+                fig.tight_layout()
+                fp = cdir / "figures" / "sim_fig3_archetype.pdf"
+                fig.savefig(fp, format="pdf")
+                plt.close(fig)
+                archetype_fig_path = str(fp)
 
     elif arch in ("neutral_comparison", "setting_transfer") and len(sim_cells) >= 3:
         scen_keys = list(sim_cells.keys())

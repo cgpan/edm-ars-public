@@ -331,6 +331,83 @@ def _cmd_verify_pipeline(args: argparse.Namespace) -> int:
     return 0 if rep["verified"] else 1
 
 
+def _cmd_verify_theory(args: argparse.Namespace) -> int:
+    from src.research.symbolic_proof_verifier import verify_study_symbolic_theory
+
+    rep = verify_study_symbolic_theory(
+        args.run_dir,
+        proposition_ids=getattr(args, "proposition", None) or None,
+        write_report=not bool(getattr(args, "no_write", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(rep.to_dict(), indent=2))
+    else:
+        verdict = "PASS" if rep.verified else "FAIL"
+        print(
+            f"[QMARS verify-theory] {verdict} | propositions={rep.n_propositions_verified}/{rep.n_propositions_checked} "
+            f"| custom_script={rep.custom_script_executed} (ok={rep.custom_script_verified})"
+        )
+        for p in rep.propositions:
+            print(f"  - [{ 'OK' if p.verified else 'FAIL' }] {p.proposition_id}: {p.title}")
+    return 0 if rep.verified else 1
+
+
+def _cmd_revise_rr(args: argparse.Namespace) -> int:
+    from qmars.rr_loop import run_adversarial_rr_revision
+
+    rep = run_adversarial_rr_revision(
+        args.run_dir,
+        venue=getattr(args, "venue", None),
+        track=getattr(args, "track", None),
+        offline=not bool(getattr(args, "live_llm", False)),
+        compile_pdf=not bool(getattr(args, "no_pdf", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(rep, indent=2))
+    else:
+        print(
+            f"[QMARS revise-rr] {rep['post_revision_decision']} | venue={rep['venue']} | track={rep['track']} | "
+            f"resolved={rep['n_items_resolved']}/{rep['n_items_total']} | parity={rep['post_revision_metrics']['parity_score']}/10 | "
+            f"vis_errors={rep['post_revision_metrics']['visual_geometry_errors']} | "
+            f"sympy={rep['post_revision_metrics']['sympy_propositions_verified']} | "
+            f"prov_verified={rep['provenance_verified']} | spend=${rep['api_spend_usd']:.4f}"
+        )
+    return 0 if rep["provenance_verified"] and rep["n_items_resolved"] == rep["n_items_total"] else 1
+
+
+def _cmd_ingest_venue(args: argparse.Namespace) -> int:
+    from qmars.venue_ingest import ingest_venue_from_pdf_corpus
+
+    out_yaml = args.output_yaml
+    if out_yaml is None and getattr(args, "register", False):
+        slug = str(args.venue_id).strip().lower()
+        out_yaml = str(REPO_ROOT / "data_registry" / "venues" / f"{slug}.yaml")
+
+    rep = ingest_venue_from_pdf_corpus(
+        args.pdf_dir,
+        venue_id=args.venue_id,
+        full_name=getattr(args, "full_name", None),
+        track=getattr(args, "track", "auto"),
+        abstract_words_max=getattr(args, "abstract_max", None),
+        guidelines_url=getattr(args, "guidelines_url", "") or "",
+        output_yaml_path=out_yaml,
+        output_report_json=getattr(args, "output_json", None),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(rep, indent=2))
+    else:
+        bw = rep["norms"]["body_words"]
+        rf = rep["norms"]["refs"]
+        eq = rep["norms"]["display_equations"]
+        print(
+            f"[QMARS ingest-venue] {rep['venue_id']} ({rep['full_name']}) | "
+            f"track={rep['inferred_track']} | n_pdfs={rep['n_pdfs_profiled']} | "
+            f"body_words_med={bw['median']} (P25={bw['p25']}) | refs_med={rf['median']} | eqs_med={eq['median']} | "
+            f"yaml={rep['output_yaml_path'] or 'not-written'}"
+        )
+    return 0
+
+
 def _cmd_compare_venues(args: argparse.Namespace) -> int:
     from qmars.venue_loop import compare_venues_for_runs
 
@@ -558,6 +635,45 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_vp.add_argument("--json", action="store_true", help="Emit verification report as JSON")
 
+    # verify-theory (V11 M3)
+    p_vt = sub.add_parser(
+        "verify-theory",
+        help="Offline ($0 API) SymPy computer-algebra proof & asymptotic bias verifier",
+    )
+    p_vt.add_argument("--run-dir", required=True, help="Study/candidate directory")
+    p_vt.add_argument("--proposition", action="append", default=None, help="Explicit proposition ID(s) to verify")
+    p_vt.add_argument("--no-write", action="store_true", help="Do not write symbolic_proof_report.json")
+    p_vt.add_argument("--json", action="store_true", help="Emit JSON report")
+
+    # revise-rr (V11 M5)
+    p_rr = sub.add_parser(
+        "revise-rr",
+        help="Run 3-Referee + Associate Editor R&R audit, surgical upgrades & RESPONSE_TO_REVIEWERS.pdf ($0 offline default)",
+    )
+    p_rr.add_argument("--run-dir", required=True, help="Study/candidate directory to audit and revise")
+    p_rr.add_argument("--venue", default=None, help="Optional venue profile override")
+    p_rr.add_argument("--track", default=None, choices=["methodology", "empirical"], help="Optional study track override")
+    p_rr.add_argument("--offline", action="store_true", default=True, help="Zero-cost ($0.00) deterministic mode (default)")
+    p_rr.add_argument("--live-llm", action="store_true", help="Opt-in live LLM prose touch-ups (off by default)")
+    p_rr.add_argument("--no-pdf", action="store_true", help="Skip pdflatex compilation")
+    p_rr.add_argument("--json", action="store_true", help="Emit JSON summary")
+
+    # ingest-venue (V11 M6)
+    p_iv = sub.add_parser(
+        "ingest-venue",
+        help="Zero-shot ($0 API) PDF corpus profiler emitting a pure 7-bit ASCII VenueProfile YAML + norms report",
+    )
+    p_iv.add_argument("--pdf-dir", required=True, help="Directory of published sample PDFs for the target venue")
+    p_iv.add_argument("--venue-id", required=True, help="Canonical uppercase venue ID (e.g., JREE, JEM, BIOMETRICS)")
+    p_iv.add_argument("--full-name", default=None, help="Human-readable full journal title")
+    p_iv.add_argument("--track", default="auto", choices=["auto", "methodology", "empirical"], help="Track classification")
+    p_iv.add_argument("--abstract-max", type=int, default=None, help="Optional explicit abstract word cap")
+    p_iv.add_argument("--guidelines-url", default="", help="Optional publisher author-guidelines URL")
+    p_iv.add_argument("--output-yaml", default=None, help="Explicit output path for VenueProfile YAML")
+    p_iv.add_argument("--register", action="store_true", help="Write directly to data_registry/venues/<venue_id>.yaml")
+    p_iv.add_argument("--output-json", default=None, help="Optional output path for JSON corpus norms report")
+    p_iv.add_argument("--json", action="store_true", help="Print JSON payload")
+
     # spawn-methods
     p_sm = sub.add_parser(
         "spawn-methods",
@@ -660,6 +776,12 @@ def main(
         return _cmd_status(args)
     if args.command == "verify-pipeline":
         return _cmd_verify_pipeline(args)
+    if args.command == "verify-theory":
+        return _cmd_verify_theory(args)
+    if args.command == "revise-rr":
+        return _cmd_revise_rr(args)
+    if args.command == "ingest-venue":
+        return _cmd_ingest_venue(args)
     if args.command == "spawn-methods":
         return _cmd_spawn_methods(args)
     if args.command == "compare-venues":

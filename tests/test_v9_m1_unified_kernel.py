@@ -48,7 +48,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_research_dag_topology_cycles_resume_and_invalidation(tmp_path: Path) -> None:
-    assert KERNEL_VERSION.startswith(("9.0", "10.0"))
+    assert KERNEL_VERSION.startswith(("9.0", "10.0", "11.0"))
 
     # 1. Cycle detection & unknown dependency detection
     cyclic = ResearchDAG(dag_id="cyclic-test", track="methodology")

@@ -17,7 +17,7 @@ from qmars.kernel.llm import UnifiedLLMRouter
 from qmars.kernel.sandbox_runner import SandboxScriptResult, UnifiedSandboxRunner
 from qmars.kernel.skill_bridge import compose_methodology_skills_for_stage
 
-KERNEL_VERSION = "10.0.0"
+KERNEL_VERSION = "11.0.0"
 
 __all__ = [
     "KERNEL_VERSION",

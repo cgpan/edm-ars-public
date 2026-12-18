@@ -595,6 +595,16 @@ def run_deterministic_empirical_comparison(
             cluster_col = cand_cl
             break
 
+    # V11 M4: When public-use NCES data (e.g. HSLS:09) suppresses explicit SCH_ID, recover
+    # pseudo-school clusters from school-level scale fingerprints before running clustered arms.
+    if cluster_col is None:
+        from src.empirical_causal_designs import reconstruct_pseudo_school_clusters
+
+        df_recon, recon_col, recon_diag = reconstruct_pseudo_school_clusters(df_raw, min_valid_clusters=30)
+        if recon_col is not None and recon_diag.get("status") in ("success", "explicit_cluster_column"):
+            df_raw = df_recon
+            cluster_col = recon_col
+
     weight_col: str | None = None
     for cand_wt in profile.weight_candidates:
         if cand_wt not in df_raw.columns:
