@@ -102,6 +102,14 @@ def load_config(path: str = "config.yaml") -> dict:
 
     # LLM provider defaults
     config.setdefault("llm_provider", "anthropic")
+    config.setdefault("claude_backend", "api")
+    config.setdefault("claude_cli", {})
+    config["claude_cli"].setdefault("max_concurrency", 1)
+    config["claude_cli"].setdefault("timeout_sec", 300)
+    config["claude_cli"].setdefault("max_retries", 2)
+    config["claude_cli"].setdefault("cache_enabled", False)
+    config["claude_cli"].setdefault("cache_dir", ".cache/claude_cli_responses")
+    config["claude_cli"].setdefault("allow_paid_fallback", False)
     config.setdefault("minimax", {})
     config["minimax"].setdefault("base_url", "https://api.minimax.io/anthropic")
     _default_minimax_models = {

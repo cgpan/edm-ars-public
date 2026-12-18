@@ -102,6 +102,11 @@ class UnifiedLLMRouter(Phase2LLMRouter):
             completion_tokens=res.completion_tokens,
             cached_prompt_tokens=res.cached_tokens,
             cache_creation_tokens=res.cache_creation_tokens,
+            backend=res.backend,
+            billing_mode=res.billing_mode,
+            estimated_api_equivalent_cost_usd=res.estimated_api_equivalent_cost_usd,
+            request_id=res.request_id,
+            claude_code_version=res.claude_code_version,
         )
         utc_cost = cost_usd(usage, self._v7_pricing) if self._v7_pricing else None
         eff_cost = round(float(utc_cost if utc_cost is not None else res.cost_usd), 6)

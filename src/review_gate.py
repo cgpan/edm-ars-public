@@ -414,9 +414,15 @@ class ReviewGate:
                 provider_models.get("revision_writer") or self.revision_model
             )
         else:
-            api_key = os.environ.get("ANTHROPIC_API_KEY", "")
-            self._llm_client = anthropic.Anthropic(api_key=api_key)
+            from src.claude_cli_backend import resolve_claude_backend
+
+            self._claude_backend = resolve_claude_backend(config)
             self._llm_model = self.revision_model
+            if self._claude_backend == "cli":
+                self._llm_client = None
+            else:
+                api_key = os.environ.get("ANTHROPIC_API_KEY", "")
+                self._llm_client = anthropic.Anthropic(api_key=api_key)
 
     # ------------------------------------------------------------------
     # Internal logging helper
@@ -969,6 +975,44 @@ class ReviewGate:
                 )
                 self._record_gate_usage(response)
                 return response.choices[0].message.content or ""
+            if (
+                self._llm_provider == "anthropic"
+                and getattr(self, "_claude_backend", "api") == "cli"
+            ):
+                from src.claude_cli_backend import call_claude_detailed
+                from src.cost import TokenUsage, record_usage
+
+                cli_res = call_claude_detailed(
+                    prompt=prompt,
+                    model=self._llm_model,
+                    system_prompt=self._REVISION_SYSTEM_TEXT,
+                    backend="cli",
+                    config=self.config,
+                    max_tokens=self.revision_max_tokens,
+                    unsupported_param_policy="warn",
+                )
+                meta = cli_res.metadata
+                usage = TokenUsage(
+                    agent="review_gate_revision",
+                    model=meta.actual_model or self._llm_model,
+                    provider=self._llm_provider,
+                    prompt_tokens=meta.total_prompt_tokens,
+                    completion_tokens=meta.output_tokens,
+                    cached_prompt_tokens=meta.cache_read_input_tokens,
+                    cache_creation_tokens=meta.cache_creation_input_tokens,
+                    stage="REVIEWING",
+                    timestamp=meta.timestamp,
+                    backend="cli",
+                    billing_mode="subscription_included",
+                    estimated_api_equivalent_cost_usd=meta.estimated_api_equivalent_cost_usd,
+                    request_id=meta.request_id,
+                    claude_code_version=meta.claude_code_version,
+                )
+                record_usage(str(self.output_dir), usage)
+                if guard is not None:
+                    guard.observe(usage)
+                return cli_res.text
+
             from src.agents.base import should_omit_temperature
 
             stream_kwargs: dict[str, Any] = {

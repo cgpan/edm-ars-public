@@ -780,10 +780,51 @@ def _call_llm_text(
     agent_label: str = "pdf_falsifier_repair",
     pdf_path: Path | None = None,
     use_native_pdf: bool = True,
+    config: Mapping[str, Any] | None = None,
 ) -> tuple[str, str | None, TokenUsage]:
     """Execute one LLM completion with native-PDF multimodal support on Anthropic + streaming."""
     prov = (provider or "deepseek").strip().lower()
     if prov == "anthropic":
+        from src.claude_cli_backend import call_claude_detailed, resolve_claude_backend
+
+        if resolve_claude_backend(config) == "cli":
+            cli_res = call_claude_detailed(
+                prompt=prompt,
+                model=model,
+                system_prompt=system_prompt or "",
+                backend="cli",
+                config=config,
+                max_tokens=int(max_tokens),
+                pdf_path=(
+                    pdf_path
+                    if (
+                        use_native_pdf
+                        and pdf_path is not None
+                        and pdf_path.is_file()
+                        and pdf_path.stat().st_size > 100
+                    )
+                    else None
+                ),
+                unsupported_param_policy="warn",
+            )
+            meta = cli_res.metadata
+            usage = TokenUsage(
+                agent=agent_label,
+                model=meta.actual_model or model,
+                provider="anthropic",
+                prompt_tokens=meta.total_prompt_tokens,
+                completion_tokens=meta.output_tokens,
+                cached_prompt_tokens=meta.cache_read_input_tokens,
+                cache_creation_tokens=meta.cache_creation_input_tokens,
+                timestamp=meta.timestamp,
+                backend="cli",
+                billing_mode="subscription_included",
+                estimated_api_equivalent_cost_usd=meta.estimated_api_equivalent_cost_usd,
+                request_id=meta.request_id,
+                claude_code_version=meta.claude_code_version,
+            )
+            return cli_res.text, meta.stop_reason, usage
+
         import base64
         import anthropic  # type: ignore[import-not-found]
 
@@ -1178,10 +1219,14 @@ def run_pdf_falsifier_repair_loop(
 
     usages: list[TokenUsage] = []
 
+    from src.claude_cli_backend import resolve_claude_backend
+
+    cli_mode = provider == "anthropic" and resolve_claude_backend(config) == "cli"
+    default_native_pdf = not cli_mode
     use_native_pdf = bool(
-        ((config or {}).get("v7") or {}).get("pdf_falsifier_repair", {}).get("native_pdf", True)
+        ((config or {}).get("v7") or {}).get("pdf_falsifier_repair", {}).get("native_pdf", default_native_pdf)
         if isinstance(((config or {}).get("v7") or {}).get("pdf_falsifier_repair"), Mapping)
-        else True
+        else default_native_pdf
     )
 
     def _default_audit(prompt: str) -> tuple[str, str | None, TokenUsage]:
@@ -1193,6 +1238,7 @@ def run_pdf_falsifier_repair_loop(
             agent_label="pdf_falsifier_audit",
             pdf_path=pdf_path if provider == "anthropic" else None,
             use_native_pdf=use_native_pdf,
+            config=config,
         )
 
     def _default_repair(prompt: str) -> tuple[str, TokenUsage]:
@@ -1206,6 +1252,7 @@ def run_pdf_falsifier_repair_loop(
             ),
             max_tokens=4096,
             agent_label="pdf_falsifier_repair",
+            config=config,
         )
         return text, usage
 

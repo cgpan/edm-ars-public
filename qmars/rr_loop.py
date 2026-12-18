@@ -268,6 +268,7 @@ def run_adversarial_rr_revision(
     offline: bool = True,
     router: Phase2LLMRouter | None = None,
     compile_pdf: bool = True,
+    profile_path: str | Path | None = None,
 ) -> dict[str, Any]:
     """Execute a complete 3-Referee + Associate Editor `R&R` audit & surgical revision cycle.
 

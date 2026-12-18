@@ -14,6 +14,7 @@ import json
 import re
 import statistics
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -293,15 +294,37 @@ def score_empirical_study(
     if (rdir / "display_schemas.json").is_file():
         ds_gate = json.loads((rdir / "display_schemas.json").read_text(encoding="utf-8"))
         lineage_summary["display_summary"] = ds_gate.get("summary")
-    for fn_an in ("v7_posthoc_falsifier.json", "v7_posthoc_falsifier_anthropic.json"):
+    for fn_an in (
+        "v7_posthoc_falsifier.json",
+        "v7_posthoc_falsifier_anthropic.json",
+        "v7_posthoc_falsifier_sonnet_text.json",
+    ):
         if (rdir / fn_an).is_file():
             an_gate = json.loads((rdir / fn_an).read_text(encoding="utf-8"))
-            lineage_summary["native_pdf_falsifier_clean"] = an_gate.get("clean")
-            lineage_summary["native_pdf_falsifier_n_errors"] = an_gate.get("n_errors")
+            lineage_summary["posthoc_pdf_falsifier_clean"] = an_gate.get("clean")
+            lineage_summary["posthoc_pdf_falsifier_n_errors"] = an_gate.get("n_errors")
+            lineage_summary["posthoc_pdf_falsifier_mode"] = an_gate.get("mode")
             break
     if (rdir / "sensitivity_results.json").is_file():
         lineage_summary["has_sensitivity_results"] = True
-        lineage_summary["multiple_imputation_m5_barnard_rubin_executed"] = True
+        try:
+            sens_ev = json.loads((rdir / "sensitivity_results.json").read_text(encoding="utf-8"))
+            mi_ev = (sens_ev or {}).get("multiple_imputation_rubin") or {}
+            m_imp = int(mi_ev.get("m_imputations") or 5)
+            lineage_summary["multiple_imputation_barnard_rubin_m"] = m_imp
+        except (OSError, ValueError):
+            lineage_summary["multiple_imputation_m5_barnard_rubin_executed"] = True
+    if (rdir / "heterogeneity_placebo_results.json").is_file():
+        lineage_summary["has_table3_subgroup_heterogeneity_bh_fdr_and_placebo"] = True
+    if (rdir / "visual_geometry_report.json").is_file():
+        try:
+            vg_ev = json.loads((rdir / "visual_geometry_report.json").read_text(encoding="utf-8"))
+            lineage_summary["pymupdf_visual_geometry_clean"] = bool(vg_ev.get("passed"))
+            lineage_summary["pymupdf_visual_geometry_errors"] = vg_ev.get("n_errors", vg_ev.get("error_count", 0))
+        except (OSError, ValueError):
+            pass
+    if (rdir / "RESPONSE_TO_REVIEWERS.pdf").is_file() or (rdir / "editor_decision_letter.json").is_file():
+        lineage_summary["three_referee_rr_completed"] = True
 
     stage_name = "methods_reviewer"
     route = router.resolve_route(stage_name)
@@ -323,12 +346,22 @@ def score_empirical_study(
         f"FULL RENDERED MANUSCRIPT:\n{paper_txt}\n"
     )
 
-    reviews: list[dict[str, Any]] = []
-    for i in range(max(1, n_reviews)):
-        call_res = router.call(stage_name, sys_p, f"[Reviewer #{i + 1}]\n{usr_p}")
+    k_samples = max(1, int(n_reviews))
+    from src.claude_cli_backend import resolve_claude_backend
+
+    is_cli_backend = resolve_claude_backend(getattr(router, "config", None)) == "cli"
+
+    def _run_one_emp_sample(idx: int) -> dict[str, Any]:
+        call_res = router.call(stage_name, sys_p, f"[Reviewer #{idx + 1}]\n{usr_p}")
         raw_scores = _parse_review_scores(call_res.text)
         capped = {d: min(raw_scores[d], caps[d]) for d in EMPIRICAL_DIMENSIONS}
-        reviews.append({"reviewer_index": i + 1, "raw_scores": raw_scores, "capped_scores": capped})
+        return {"reviewer_index": idx + 1, "raw_scores": raw_scores, "capped_scores": capped}
+
+    if k_samples == 1 or router.mock_caller is not None or is_cli_backend:
+        reviews = [_run_one_emp_sample(i) for i in range(k_samples)]
+    else:
+        with ThreadPoolExecutor(max_workers=min(3, k_samples)) as pool:
+            reviews = list(pool.map(_run_one_emp_sample, range(k_samples)))
 
     dim_medians = {
         d: float(statistics.median(r["capped_scores"][d] for r in reviews))

@@ -17,7 +17,7 @@ QMARS (evolved from **EDM-ARS `v7.0.0`** and **QMARS `v8.0.0`**) is a unified du
 - [Verification layers](#verification-layers)
 - [Install](#install)
 - [Data setup](#data-setup)
-- [API keys](#api-keys)
+- [API keys and subscription Claude CLI backend](#api-keys)
 - [Running the pipeline](#running-the-pipeline)
 - [The review gate (optional)](#the-review-gate-optional)
 - [Cost](#cost)
@@ -211,12 +211,32 @@ Keys are read from environment variables or a local gitignored `.env` file (see 
 
 ```bash
 export DEEPSEEK_API_KEY="..."           # default provider (llm_provider: deepseek)
-export ANTHROPIC_API_KEY="..."          # when llm_provider: anthropic
+export CLAUDE_BACKEND="api"             # "api" (paid Anthropic SDK) or "cli" (subscription Claude Code CLI)
+export ANTHROPIC_API_KEY="..."          # required only when CLAUDE_BACKEND=api and provider is anthropic
 export OPENAI_API_KEY="..."             # when llm_provider: openai
 export SEMANTIC_SCHOLAR_API_KEY="..."   # optional; higher rate limit for literature search
 ```
 
 Configure the active provider and per-agent model IDs in `config.yaml` under `llm_provider` and `<provider>.models`.
+
+### Personal subscription Claude Code CLI backend (`CLAUDE_BACKEND=cli`)
+
+For personal, locally executed research workflows using an active Claude subscription (`claude-sonnet-5-5` and `claude-haiku-5-5`), you can route Anthropic calls through the official non-interactive Claude Code CLI (`claude -p`) instead of the paid Messages API:
+
+```bash
+# 1. Install official Claude Code CLI (v2.1.284+) and sign in with your Claude subscription
+curl -fsSL https://claude.ai/install.sh | bash
+claude auth login
+claude auth status
+
+# 2. Verify subscription preflight (and optional 2-call live smoke test)
+.venv/bin/python scripts/claude_cli_smoke_test.py --preflight-only
+
+# 3. Run with CLAUDE_BACKEND=cli (or --profile runs/v11_qmars_claude_cli_sonnet_haiku.yaml)
+export CLAUDE_BACKEND=cli
+```
+
+When `CLAUDE_BACKEND=cli` is active, conflicting paid-API/cloud environment variables (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, etc.) are automatically stripped from child `claude` processes without modifying `.env`, automatic fallback to the paid Anthropic API is disabled (`CLAUDE_ALLOW_PAID_FALLBACK=false`), and `run_cost.json` records `cost_usd: 0.0` separately from `estimated_api_equivalent_cost_usd`. See [`docs/CLAUDE_CLI_BACKEND.md`](docs/CLAUDE_CLI_BACKEND.md) for complete setup, usage monitoring (`https://claude.ai/settings/usage`), caching, and CLI-vs-API limitations.
 
 ---
 
@@ -410,7 +430,7 @@ For the initial system design and methodology, see the technical report:
 ```bibtex
 @techreport{pan2026edmars,
   title={{EDM-ARS}: A Domain-Specific Multi-Agent System for Automated Educational Data Mining Research},
-  author={Pan, Chenguang and Zhang, Zhou and Xiao, Weixuan and Yao, Chengyuan},
+  author={Pan, Chenguang and Zhang, Zhou and Xiao, Weixuan and Yao, Chengyuan}, % audit-allow-path
   institution={arXiv},
   number={arXiv:2603.18273},
   type={Technical Report},

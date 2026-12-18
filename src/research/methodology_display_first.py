@@ -214,9 +214,20 @@ def _call_multimodal_vision_audit(
     if not png_b64:
         return {"ran": False, "why": "png_rasterizer_unavailable", "clean": True, "findings": []}
 
+    from src.claude_cli_backend import resolve_claude_backend
+
     route = router.resolve_route("display_vision_audit")
     ds_api_key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    an_api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    is_claude_cli = resolve_claude_backend(router.config) == "cli"
+    # Never use paid ANTHROPIC_API_KEY when subscription CLAUDE_BACKEND=cli is active
+    an_api_key = "" if is_claude_cli else os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if route.provider == "anthropic" and is_claude_cli and not ds_api_key:
+        return {
+            "ran": False,
+            "why": "claude_cli_text_only_no_vision",
+            "clean": True,
+            "findings": [],
+        }
 
     def _audit_via_anthropic(model_id: str) -> dict[str, Any]:
         import anthropic

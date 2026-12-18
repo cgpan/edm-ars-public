@@ -355,12 +355,21 @@ def _cmd_verify_theory(args: argparse.Namespace) -> int:
 def _cmd_revise_rr(args: argparse.Namespace) -> int:
     from qmars.rr_loop import run_adversarial_rr_revision
 
+    explicit_profile = getattr(args, "profile", None)
+    live_flag = bool(getattr(args, "live_llm", False))
+    offline_flag = bool(getattr(args, "offline", False))
+    is_offline = True
+    if live_flag or (explicit_profile is not None and not offline_flag):
+        is_offline = False
+    eff_profile = explicit_profile or str(REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml")
+
     rep = run_adversarial_rr_revision(
         args.run_dir,
         venue=getattr(args, "venue", None),
         track=getattr(args, "track", None),
-        offline=not bool(getattr(args, "live_llm", False)),
+        offline=is_offline,
         compile_pdf=not bool(getattr(args, "no_pdf", False)),
+        profile_path=eff_profile if not is_offline else None,
     )
     if getattr(args, "json", False):
         print(json.dumps(rep, indent=2))
@@ -645,7 +654,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_vt.add_argument("--no-write", action="store_true", help="Do not write symbolic_proof_report.json")
     p_vt.add_argument("--json", action="store_true", help="Emit JSON report")
 
-    # revise-rr (V11 M5)
+    # revise-rr (V11 M5 / L1)
     p_rr = sub.add_parser(
         "revise-rr",
         help="Run 3-Referee + Associate Editor R&R audit, surgical upgrades & RESPONSE_TO_REVIEWERS.pdf ($0 offline default)",
@@ -653,8 +662,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_rr.add_argument("--run-dir", required=True, help="Study/candidate directory to audit and revise")
     p_rr.add_argument("--venue", default=None, help="Optional venue profile override")
     p_rr.add_argument("--track", default=None, choices=["methodology", "empirical"], help="Optional study track override")
-    p_rr.add_argument("--offline", action="store_true", default=True, help="Zero-cost ($0.00) deterministic mode (default)")
-    p_rr.add_argument("--live-llm", action="store_true", help="Opt-in live LLM prose touch-ups (off by default)")
+    p_rr.add_argument("--offline", action="store_true", default=False, help="Zero-cost ($0.00) deterministic mode (default unless --live-llm or --profile is passed)")
+    p_rr.add_argument("--live-llm", action="store_true", help="Opt-in live subscription CLI 3-Referee R&R & surgical LaTeX rewriter")
+    p_rr.add_argument("--profile", default=None, help="Routing profile for live LLM R&R mode (default: runs/v11_qmars_claude_cli_sonnet_haiku.yaml)")
     p_rr.add_argument("--no-pdf", action="store_true", help="Skip pdflatex compilation")
     p_rr.add_argument("--json", action="store_true", help="Emit JSON summary")
 
@@ -722,7 +732,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rl.add_argument("--venue", default=None, help="Optional target venue profile override")
     p_rl.add_argument("--no-pdf", action="store_true")
     p_rl.add_argument("--certify-sonnet", action="store_true")
-    p_rl.add_argument("--profile", default=str(REPO_ROOT / "runs" / "v10_qmars_sonnet_haiku.yaml"))
+    p_rl.add_argument("--profile", default=str(REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml"))
     p_rl.add_argument("--deepseek-only", action="store_true")
     p_rl.add_argument("--total-cap", type=float, default=7.00)
     p_rl.add_argument("--anthropic-cap", type=float, default=7.00)

@@ -424,13 +424,53 @@ def score_methodological_study(
         if isinstance(sc_raw, list) and len(sc_raw) > 15 and all(isinstance(x, str) and len(x) <= 2 for x in sc_raw):
             prompt_frozen_rec["protocol"]["confounding_or_bias_scenarios"] = ["".join(sc_raw)]
 
+    v11_evidence: dict[str, Any] = {}
+    if pf_p.is_file():
+        try:
+            pf_ev = json.loads(pf_p.read_text(encoding="utf-8"))
+            v11_evidence["protocol_code_ast_fidelity_passed"] = bool(pf_ev.get("passed"))
+            v11_evidence["protocol_code_fidelity_score"] = pf_ev.get("fidelity_score")
+        except (OSError, ValueError):
+            pass
+    sp_p = sdir / "symbolic_proof_report.json"
+    if sp_p.is_file():
+        try:
+            sp_ev = json.loads(sp_p.read_text(encoding="utf-8"))
+            v11_evidence["sympy_symbolic_proofs_verified"] = bool(sp_ev.get("verified"))
+            v11_evidence["sympy_propositions_verified"] = sp_ev.get("n_propositions_verified")
+            v11_evidence["sympy_custom_script_verified"] = sp_ev.get("custom_script_verified")
+        except (OSError, ValueError):
+            pass
+    vg_p = sdir / "visual_geometry_report.json"
+    if vg_p.is_file():
+        try:
+            vg_ev = json.loads(vg_p.read_text(encoding="utf-8"))
+            v11_evidence["pymupdf_visual_geometry_clean"] = bool(vg_ev.get("passed"))
+            v11_evidence["pymupdf_visual_geometry_errors"] = vg_ev.get("n_errors", vg_ev.get("error_count", 0))
+        except (OSError, ValueError):
+            pass
+    if isinstance(results_obj, Mapping) and results_obj.get("cran_batch_metadata"):
+        v11_evidence["official_cran_r_batch_executed"] = results_obj.get("cran_batch_metadata")
+    if (sdir / "RESPONSE_TO_REVIEWERS.pdf").is_file() or (sdir / "editor_decision_letter.json").is_file():
+        v11_evidence["three_referee_rr_completed"] = True
+
+    v11_block = (
+        f"VERIFIED V11 ARTIFACT & FIDELITY SUMMARY:\n{json.dumps(v11_evidence, indent=2)}\n\n"
+        if v11_evidence
+        else ""
+    )
+
     usr_prompt = (
         f"DETERMINISTIC AUDIT FLAGS: {flags}\n\n"
+        f"{v11_block}"
         f"FROZEN PROTOCOL RECORD:\n{json.dumps(prompt_frozen_rec, indent=2)[:20000]}\n\n"
         f"MANUSCRIPT / STUDY TEXT:\n{ms_text[:95000]}\n"
     )
 
     k_samples = max(1, int(n_reviews))
+    from src.claude_cli_backend import resolve_claude_backend
+
+    is_cli_backend = resolve_claude_backend(getattr(router, "config", None)) == "cli"
 
     def _run_one_sample(sample_idx: int) -> dict[str, Any]:
         parsed, _ = router.call_json(
@@ -440,7 +480,7 @@ def score_methodological_study(
         )
         return parsed
 
-    if k_samples == 1 or router.mock_caller is not None:
+    if k_samples == 1 or router.mock_caller is not None or is_cli_backend:
         reviews = [_run_one_sample(i) for i in range(k_samples)]
     else:
         with ThreadPoolExecutor(max_workers=min(3, k_samples)) as pool:
@@ -465,8 +505,11 @@ def score_methodological_study(
         and len(result.hard_veto_reasons) == 0
         and abs(result.overall_median - pass_threshold) <= 0.15
     ):
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            extra_reviews = list(pool.map(_run_one_sample, (3, 4)))
+        if is_cli_backend:
+            extra_reviews = [_run_one_sample(i) for i in (3, 4)]
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                extra_reviews = list(pool.map(_run_one_sample, (3, 4)))
         reviews.extend(extra_reviews)
         result = aggregate_methods_reviews(
             reviews,

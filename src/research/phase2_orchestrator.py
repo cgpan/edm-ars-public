@@ -2134,8 +2134,13 @@ def draft_and_compile_candidate_manuscript(
         )
         return sec_id, tex, mf_rep
 
-    with ThreadPoolExecutor(max_workers=max_workers) as pool:
-        drafted = list(pool.map(_draft_section, sections_spec))
+    from src.claude_cli_backend import resolve_claude_backend
+
+    if resolve_claude_backend(getattr(router, "config", None)) == "cli" or max_workers <= 1:
+        drafted = [_draft_section(spec) for spec in sections_spec]
+    else:
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            drafted = list(pool.map(_draft_section, sections_spec))
 
     sec_map = {sid: txt for sid, txt, _ in drafted}
     mf_reports = [rep for _, _, rep in drafted]
@@ -2550,8 +2555,15 @@ def audit_candidate_pdf(
         raise FileNotFoundError(f"Missing compiled PDF at {pdf_path}. Run manuscript stage first.")
 
     falsifier_script = REPO_ROOT / "scripts" / "v7_falsifier_check.py"
+    from src.claude_cli_backend import resolve_claude_backend
+
+    is_cli_backend = resolve_claude_backend(getattr(router, "config", None)) == "cli"
     env = dict(os.environ)
     env["PYTHONPATH"] = str(REPO_ROOT)
+    if is_cli_backend:
+        env["CLAUDE_BACKEND"] = "cli"
+        env["CLAUDE_CLI_MAX_CONCURRENCY"] = "1"
+        env["CLAUDE_ALLOW_PAID_FALLBACK"] = "false"
 
     def _is_currently_released() -> bool:
         rs_p = cdir / "run_status.json"
@@ -2576,20 +2588,27 @@ def audit_candidate_pdf(
         create_u = int(u.get("cache_creation_tokens") or 0)
         if pt_u <= 0 and ct_u <= 0:
             return
-        raw_cost = u.get("cost_usd")
-        cost_u = (
-            float(raw_cost)
-            if isinstance(raw_cost, (int, float)) and float(raw_cost) > 0
-            else estimate_cost_usd(
-                mdl_u,
-                pt_u,
-                ct_u,
-                cached_tokens=cached_u,
-                cache_creation_tokens=create_u,
-                pricing_table=router.pricing,
-                apply_deepseek_peak=(prov_u == "deepseek"),
-            )
+        is_sub_cli = (
+            u.get("billing_mode") == "subscription_included"
+            or u.get("backend") == "cli"
+            or (prov_u == "anthropic" and is_cli_backend)
         )
+        est_equiv = estimate_cost_usd(
+            mdl_u,
+            pt_u,
+            ct_u,
+            cached_tokens=cached_u,
+            cache_creation_tokens=create_u,
+            pricing_table=router.pricing,
+            apply_deepseek_peak=(prov_u == "deepseek"),
+        )
+        raw_cost = u.get("cost_usd")
+        if is_sub_cli:
+            cost_u = 0.0
+        elif isinstance(raw_cost, (int, float)) and float(raw_cost) >= 0:
+            cost_u = float(raw_cost) if float(raw_cost) > 0 else est_equiv
+        else:
+            cost_u = est_equiv
         call_rec = LLMCallResult(
             stage=stage_label,
             provider=prov_u,
@@ -2600,14 +2619,26 @@ def audit_candidate_pdf(
             cached_tokens=cached_u,
             cache_creation_tokens=create_u,
             cost_usd=cost_u,
+            backend="cli" if is_sub_cli else (str(u.get("backend")) if u.get("backend") else None),
+            billing_mode="subscription_included" if is_sub_cli else (str(u.get("billing_mode")) if u.get("billing_mode") else None),
+            estimated_api_equivalent_cost_usd=(
+                float(u["estimated_api_equivalent_cost_usd"])
+                if isinstance(u.get("estimated_api_equivalent_cost_usd"), (int, float))
+                else (est_equiv if is_sub_cli else None)
+            ),
         )
         router.budget.record(call_rec)
         if hasattr(router, "_append_unified_token_usage"):
             router._append_unified_token_usage(call_rec)  # type: ignore[attr-defined]
 
     def _run_ds_falsifier() -> dict[str, Any]:
+        from src.claude_cli_backend import resolve_claude_backend
+
         loop_rt = router.resolve_route("pdf_falsifier_loop")
-        if loop_rt.provider == "anthropic" and os.environ.get("ANTHROPIC_API_KEY"):
+        if loop_rt.provider == "anthropic" and (
+            resolve_claude_backend(router.config) == "cli"
+            or os.environ.get("ANTHROPIC_API_KEY")
+        ):
             router.budget.check_before_call("anthropic", "pdf_falsifier_loop")
             cmd_an_txt = [
                 sys.executable,
@@ -2766,6 +2797,16 @@ def audit_candidate_pdf(
     sonnet_report: dict[str, Any] | None = None
     if certify_sonnet:
         def _run_an_falsifier() -> dict[str, Any]:
+            if is_cli_backend and isinstance(ds_report, dict) and ds_report.get("provider") == "anthropic":
+                # Avoid redundant duplicate text-mode Sonnet CLI audit when pdf_falsifier_loop already ran Sonnet 5.5 on identical PDF
+                pdf_cur = cdir / "paper.pdf"
+                cur_sha = hashlib.sha256(pdf_cur.read_bytes()).hexdigest() if pdf_cur.is_file() else ""
+                if cur_sha and ds_report.get("paper_pdf_sha256") == cur_sha and ds_report.get("model") == "claude-sonnet-5-5":
+                    st_p = cdir / "v7_posthoc_falsifier_sonnet_text.json"
+                    if st_p.is_file():
+                        shutil.copyfile(st_p, cdir / "v7_posthoc_falsifier.json")
+                        shutil.copyfile(st_p, cdir / "v7_posthoc_falsifier_anthropic.json")
+                    return dict(ds_report)
             router.budget.check_before_call("anthropic", "final_sonnet_cert")
             cmd_an = [
                 sys.executable,
@@ -2777,6 +2818,8 @@ def audit_candidate_pdf(
                 "--model",
                 "claude-sonnet-5-5",
             ]
+            if is_cli_backend:
+                cmd_an.extend(["--text-mode", "--output-name", "v7_posthoc_falsifier.json"])
             if not _is_currently_released():
                 cmd_an.append("--diagnostic")
             an_proc = subprocess.run(

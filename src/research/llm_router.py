@@ -97,9 +97,14 @@ class LLMCallResult:
     elapsed_sec: float = 0.0
     finish_reason: str = "stop"
     cache_creation_tokens: int = 0
+    backend: str | None = None
+    billing_mode: str | None = None
+    estimated_api_equivalent_cost_usd: float | None = None
+    request_id: str | None = None
+    claude_code_version: str | None = None
 
     def to_record(self) -> dict[str, Any]:
-        return {
+        rec: dict[str, Any] = {
             "timestamp": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "stage": self.stage,
             "provider": self.provider,
@@ -112,6 +117,19 @@ class LLMCallResult:
             "elapsed_sec": round(self.elapsed_sec, 2),
             "finish_reason": self.finish_reason,
         }
+        if self.backend is not None:
+            rec["backend"] = self.backend
+        if self.billing_mode is not None:
+            rec["billing_mode"] = self.billing_mode
+        if self.estimated_api_equivalent_cost_usd is not None:
+            rec["estimated_api_equivalent_cost_usd"] = round(
+                float(self.estimated_api_equivalent_cost_usd), 6
+            )
+        if self.request_id is not None:
+            rec["request_id"] = self.request_id
+        if self.claude_code_version is not None:
+            rec["claude_code_version"] = self.claude_code_version
+        return rec
 
 
 def estimate_cost_usd(
@@ -398,7 +416,14 @@ class Phase2LLMRouter:
             thinking_enabled=thinking_enabled,
         )
 
+    def _claude_backend(self) -> str:
+        from src.claude_cli_backend import resolve_claude_backend
+
+        return resolve_claude_backend(self.config)
+
     def _can_use_anthropic(self) -> bool:
+        if self._claude_backend() == "cli":
+            return True
         return bool(os.environ.get("ANTHROPIC_API_KEY", "").strip())
 
     def _call_deepseek(
@@ -500,6 +525,48 @@ class Phase2LLMRouter:
     def _call_anthropic(
         self, route: StageRoute, system_prompt: str, user_prompt: str, max_retries: int = 4
     ) -> LLMCallResult:
+        if self._claude_backend() == "cli":
+            from src.claude_cli_backend import call_claude_detailed
+
+            cli_res = call_claude_detailed(
+                prompt=user_prompt,
+                model=route.model,
+                system_prompt=system_prompt,
+                backend="cli",
+                config=self.config,
+                effort=route.effort,
+                temperature=route.temperature,
+                max_tokens=route.max_tokens,
+                unsupported_param_policy="warn",
+            )
+            meta = cli_res.metadata
+            est_cost = estimate_cost_usd(
+                meta.actual_model or route.model,
+                meta.total_prompt_tokens,
+                meta.output_tokens,
+                cached_tokens=meta.cache_read_input_tokens,
+                cache_creation_tokens=meta.cache_creation_input_tokens,
+                pricing_table=self.pricing,
+            )
+            return LLMCallResult(
+                stage=route.stage,
+                provider="anthropic",
+                model=meta.actual_model or route.model,
+                text=cli_res.text,
+                prompt_tokens=meta.total_prompt_tokens,
+                completion_tokens=meta.output_tokens,
+                cached_tokens=meta.cache_read_input_tokens,
+                cache_creation_tokens=meta.cache_creation_input_tokens,
+                cost_usd=0.0,
+                elapsed_sec=meta.duration_sec,
+                finish_reason=meta.stop_reason or "end_turn",
+                backend="cli",
+                billing_mode="subscription_included",
+                estimated_api_equivalent_cost_usd=est_cost,
+                request_id=meta.request_id,
+                claude_code_version=meta.claude_code_version,
+            )
+
         api_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("ANTHROPIC_API_KEY is not set.")
@@ -636,7 +703,12 @@ class Phase2LLMRouter:
         if route.provider == "anthropic":
             try:
                 res = self._call_anthropic(route, system_prompt, user_prompt)
-            except Exception:
+            except Exception as exc:
+                from src.claude_cli_backend import ClaudeBackendError
+
+                # Never fall back to paid providers on subscription CLI safeguard errors
+                if isinstance(exc, ClaudeBackendError) or self._claude_backend() == "cli":
+                    raise
                 if not self.fallback_to_deepseek:
                     raise
                 is_codegen = stage in {"sim_codegen", "empirical_codegen"}

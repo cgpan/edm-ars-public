@@ -58,6 +58,12 @@ class TokenUsage:
     #: billed at ``cache_write`` (default 1.25x base input for 5-min TTL).
     #: Appended at the end to preserve positional-argument compatibility.
     cache_creation_tokens: int = 0
+    #: Optional backend & billing-mode annotations for subscription CLI calls.
+    backend: Optional[str] = None
+    billing_mode: Optional[str] = None
+    estimated_api_equivalent_cost_usd: Optional[float] = None
+    request_id: Optional[str] = None
+    claude_code_version: Optional[str] = None
 
     @property
     def total_tokens(self) -> int:
@@ -65,6 +71,15 @@ class TokenUsage:
 
     def to_dict(self) -> dict:
         d = asdict(self)
+        for opt_key in (
+            "backend",
+            "billing_mode",
+            "estimated_api_equivalent_cost_usd",
+            "request_id",
+            "claude_code_version",
+        ):
+            if d.get(opt_key) is None:
+                d.pop(opt_key, None)
         d["total_tokens"] = self.total_tokens
         return d
 
@@ -274,8 +289,8 @@ def load_pricing(config: dict) -> "Pricing":
     return pricing
 
 
-def cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
-    """USD for one call, or None when the model has no configured rate."""
+def _raw_rate_cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
+    """API list-rate USD for one call, or None when the model has no configured rate."""
     rates = (pricing or {}).get(usage.model)
     if not rates:
         return None
@@ -309,6 +324,19 @@ def cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
         + completion_tokens * output_rate
     )
     return total / 1_000_000.0
+
+
+def cost_usd(usage: TokenUsage, pricing: dict) -> Optional[float]:
+    """Actual billed USD for one call, or None when the model has no configured rate.
+
+    Subscription-authenticated Claude Code CLI calls (``billing_mode ==
+    'subscription_included'`` or ``backend == 'cli'``) incur $0.00 incremental
+    API billing; their API-equivalent token estimate is tracked separately so
+    client-side estimates are never reported as money charged to the account.
+    """
+    if usage.billing_mode == "subscription_included" or usage.backend == "cli":
+        return 0.0
+    return _raw_rate_cost_usd(usage, pricing)
 
 
 _USAGE_WRITE_LOCK = threading.Lock()
@@ -420,6 +448,9 @@ def load_usage_from_checkpoint(output_dir: str) -> list[TokenUsage]:
                 cached_prompt_tokens=int(e.get("cached_prompt_tokens") or 0),
                 timestamp=e.get("timestamp"),
                 cache_creation_tokens=int(e.get("cache_creation_tokens") or 0),
+                backend=e.get("backend"),
+                billing_mode=e.get("billing_mode"),
+                estimated_api_equivalent_cost_usd=e.get("estimated_api_equivalent_cost_usd"),
             )
         )
     return out
@@ -508,12 +539,15 @@ class CostSummary:
     #: a model with no time-of-day rate).
     by_period: dict = field(default_factory=dict)
     cache_creation_tokens: int = 0
+    subscription_cli_calls: int = 0
+    estimated_api_equivalent_cost_usd: float = 0.0
 
 
 def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
     """Aggregate a run's calls into totals, by agent and by model."""
     s = CostSummary(n_calls=len(usages))
     priced_total = 0.0
+    est_equiv_total = 0.0
     any_priced = False
     unpriced: set[str] = set()
     total_tokens_acc = 0
@@ -523,12 +557,23 @@ def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
         s.cached_prompt_tokens += u.cached_prompt_tokens
         s.cache_creation_tokens += u.cache_creation_tokens
         total_tokens_acc += u.total_tokens
+        is_sub_cli = u.billing_mode == "subscription_included" or u.backend == "cli"
+        if is_sub_cli:
+            s.subscription_cli_calls += 1
+            raw_est = (
+                u.estimated_api_equivalent_cost_usd
+                if u.estimated_api_equivalent_cost_usd is not None
+                else (_raw_rate_cost_usd(u, pricing) or 0.0)
+            )
+            est_equiv_total += float(raw_est)
         c = cost_usd(u, pricing)
         if c is None:
             unpriced.add(u.model)
         else:
             any_priced = True
             priced_total += c
+            if not is_sub_cli:
+                est_equiv_total += c
             bucket = s.by_period.setdefault(call_period(u, pricing), {"n_calls": 0, "cost_usd": 0.0})
             bucket["n_calls"] += 1
             bucket["cost_usd"] += c
@@ -548,6 +593,7 @@ def summarize(usages: list[TokenUsage], pricing: dict) -> CostSummary:
         model["cost_usd"] += c or 0.0
     s.total_tokens = total_tokens_acc
     s.cost_usd = round(priced_total, 6) if any_priced else None
+    s.estimated_api_equivalent_cost_usd = round(est_equiv_total, 6)
     s.unpriced_models = sorted(unpriced)
     return s
 
@@ -571,9 +617,10 @@ def write_summary(output_dir: str, config: dict) -> Optional[dict]:
         else "none configured: flat rates"
     )
     payload["note"] = (
-        "Token counts are MEASURED from provider usage reports. Cost is "
-        "those counts multiplied by the configured rate; if rates change, "
-        "re-price from the raw counts rather than re-running."
+        "Token counts are MEASURED from provider usage reports. Cost (cost_usd) "
+        "reflects paid API billing only (subscription-included Claude CLI calls "
+        "record cost_usd=0.0 and report API-equivalent estimates separately in "
+        "estimated_api_equivalent_cost_usd)."
     )
     try:
         with open(

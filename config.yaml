@@ -1,4 +1,12 @@
 llm_provider: deepseek
+claude_backend: api
+claude_cli:
+  max_concurrency: 1
+  timeout_sec: 300
+  max_retries: 2
+  cache_enabled: false
+  cache_dir: .cache/claude_cli_responses
+  allow_paid_fallback: false
 models:
   problem_formulator: claude-sonnet-4-6
   data_engineer: claude-sonnet-4-6

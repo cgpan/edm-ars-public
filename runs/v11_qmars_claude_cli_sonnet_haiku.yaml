@@ -1,0 +1,153 @@
+# QMARS Subscription Claude Code CLI Routing Profile (`claude -p`)
+# Routes high-stakes formulation, drafting, codegen, and text-mode review through exact `claude-sonnet-5-5`
+# and routine planning, red-teaming, and micro-falsifier checks through exact `claude-haiku-5-5`
+# using the official subscription-authenticated Claude Code CLI (`claude_backend: cli`, $0.00 incremental API spend).
+
+llm_provider: anthropic
+claude_backend: cli
+
+claude_cli:
+  max_concurrency: 1
+  timeout_sec: 300
+  max_retries: 2
+  cache_enabled: false
+  cache_dir: .cache/claude_cli_responses
+  allow_paid_fallback: false
+
+v7:
+  pdf_falsifier_repair:
+    native_pdf: false
+
+qmars:
+  profile_name: v11_qmars_claude_cli_sonnet_haiku
+  claude_backend: cli
+  default_track: methodology
+  default_domain: general
+  default_venue: PSYCHOLOGICAL_METHODS
+  require_human_confirmation: true
+  default_n_candidates: 3
+  default_scan_years: [1975, 2026]
+  default_replications_target_mcse: 0.005
+  default_nominal_coverage: 0.95
+  max_sim_codegen_retries: 5
+  max_empirical_codegen_retries: 3
+  max_pdf_falsifier_passes: 3
+  max_venue_loop_cycles: 2
+  enforce_venue_parity_vetoes: true
+
+  budget_caps_usd:
+    total_run_cap: 7.00
+    anthropic_run_cap: 7.00
+    deepseek_run_cap: 0.00
+    sonnet_cert_extra_cap: 2.00
+
+  stages:
+    query_planner:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 8192
+    gap_synthesizer:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+    gap_synthesis:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+    gap_critic:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 8192
+    protocol_drafter:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+    protocol_draft:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+    ademp_red_teamer:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: medium
+      max_tokens: 8192
+    protocol_red_team:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: medium
+      max_tokens: 8192
+    sim_codegen:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 32768
+    empirical_codegen:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 32768
+    display_vision_audit:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 4096
+    manuscript_writer:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+    micro_falsifier:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: low
+      max_tokens: 8192
+    pdf_falsifier_loop:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 8192
+    methods_reviewer_dev:
+      provider: anthropic
+      model: claude-haiku-5-5
+      effort: medium
+      max_tokens: 8192
+    methods_reviewer:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 8192
+    final_sonnet_cert:
+      provider: anthropic
+      model: claude-sonnet-5-5
+      effort: low
+      max_tokens: 16384
+
+pricing:
+  currency: USD
+  per_million_tokens:
+    claude-sonnet-5-5:
+      input: 2.00
+      cache_write: 2.50
+      cached_input: 0.10
+      output: 10.00
+    claude-haiku-5-5:
+      input: 0.10
+      cache_write: 0.125
+      cached_input: 0.01
+      output: 0.50
+      long_context_threshold: 100000
+      long_context:
+        input: 0.50
+        cache_write: 0.625
+        cached_input: 0.05
+        output: 2.50
+    deepseek-flash:
+      input: 0.15
+      cached_input: 0.003
+      output: 0.60

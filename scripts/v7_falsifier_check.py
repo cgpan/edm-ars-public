@@ -69,8 +69,55 @@ def _extract_pdf_pages_text(pdf_path: Path) -> str:
 
 
 def _call_anthropic(
-    payload: dict[str, Any], model: str, max_tokens: int, *, text_mode: bool = False
+    payload: dict[str, Any],
+    model: str,
+    max_tokens: int,
+    *,
+    text_mode: bool = False,
+    config: dict[str, Any] | None = None,
 ) -> tuple[str, str | None, TokenUsage]:
+    from src.claude_cli_backend import (
+        UnsupportedClaudeParameterError,
+        call_claude_detailed,
+        resolve_claude_backend,
+    )
+
+    if resolve_claude_backend(config) == "cli":
+        if not text_mode:
+            raise UnsupportedClaudeParameterError(
+                "CLAUDE_BACKEND=cli supports text input only and cannot send binary native_pdf "
+                "attachments. Re-run with --text-mode or switch CLAUDE_BACKEND=api explicitly."
+            )
+        pdf_text = _extract_pdf_pages_text(Path(payload["pdf_path"]))
+        full_prompt = (
+            f"{payload['prompt']}\n\n=== RENDERED MANUSCRIPT PDF TEXT (BY PAGE) ===\n{pdf_text}"
+        )
+        cli_res = call_claude_detailed(
+            prompt=full_prompt,
+            model=model,
+            backend="cli",
+            config=config,
+            max_tokens=int(max_tokens),
+            unsupported_param_policy="warn",
+        )
+        meta = cli_res.metadata
+        usage = TokenUsage(
+            agent="v7_posthoc_falsifier_sonnet_text",
+            model=meta.actual_model or model,
+            provider="anthropic",
+            prompt_tokens=meta.total_prompt_tokens,
+            completion_tokens=meta.output_tokens,
+            cached_prompt_tokens=meta.cache_read_input_tokens,
+            cache_creation_tokens=meta.cache_creation_input_tokens,
+            timestamp=meta.timestamp,
+            backend="cli",
+            billing_mode="subscription_included",
+            estimated_api_equivalent_cost_usd=meta.estimated_api_equivalent_cost_usd,
+            request_id=meta.request_id,
+            claude_code_version=meta.claude_code_version,
+        )
+        return cli_res.text, (meta.stop_reason or "end_turn"), usage
+
     prompt_str = str(payload["prompt"])
     prompt_block: dict[str, Any] = {"type": "text", "text": prompt_str}
     if len(prompt_str) >= 2048:
@@ -319,8 +366,11 @@ def audit_run_dir(
         }
     else:
         payload = p1j.build_payload(run_dir, diagnostic=diagnostic)
+    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8")) or {}
     if prov == "anthropic":
-        text, stop_reason, usage = _call_anthropic(payload, resolved_model, max_tokens, text_mode=text_mode)
+        text, stop_reason, usage = _call_anthropic(
+            payload, resolved_model, max_tokens, text_mode=text_mode, config=cfg
+        )
         ok_stops = {"end_turn"}
     elif prov == "gemini":
         text, stop_reason, usage = _call_gemini(payload, resolved_model, max_tokens)
@@ -344,7 +394,6 @@ def audit_run_dir(
     error_free = falsifier_failure is None and p1j.is_clean(findings)
     clean = bool(error_free and payload["released"])
 
-    cfg = yaml.safe_load(config_path.read_text(encoding="utf-8"))
     pricing = load_pricing(cfg)
     call_cost = cost_usd(usage, pricing)
 
@@ -380,6 +429,14 @@ def audit_run_dir(
             "cache_creation_tokens": usage.cache_creation_tokens,
             "completion_tokens": usage.completion_tokens,
             "cost_usd": round(call_cost or 0.0, 6),
+            "billed_cost_usd": round(call_cost or 0.0, 6),
+            "backend": usage.backend,
+            "billing_mode": usage.billing_mode,
+            "estimated_api_equivalent_cost_usd": (
+                round(float(usage.estimated_api_equivalent_cost_usd), 6)
+                if usage.estimated_api_equivalent_cost_usd is not None
+                else None
+            ),
         },
         "raw_response": text,
     }

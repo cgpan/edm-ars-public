@@ -928,8 +928,11 @@ def make_llm_judge(
         provider = resolved.name
         model = resolved.model or "deepseek-flash"
         resolved_base_url = resolved.base_url
+    from src.claude_cli_backend import resolve_claude_backend
+
+    use_claude_cli = provider == "anthropic" and resolve_claude_backend(cfg) == "cli"
     api_key = _provider_api_key(provider)
-    if not api_key:
+    if not api_key and not use_claude_cli:
         return None
 
     def _before_call() -> None:
@@ -984,6 +987,45 @@ def make_llm_judge(
                 return response.choices[0].message.content or ""
 
             return LLMJudge(_call, provider=provider, model=model)
+        if use_claude_cli:
+            from src.claude_cli_backend import call_claude_detailed
+            from src.cost import TokenUsage, record_usage
+
+            def _call_anthropic_cli(prompt: str) -> str:
+                _before_call()
+                cli_res = call_claude_detailed(
+                    prompt=prompt,
+                    model=model,
+                    backend="cli",
+                    config=cfg,
+                    effort="low",
+                    max_tokens=1600,
+                    unsupported_param_policy="warn",
+                )
+                if output_dir:
+                    meta = cli_res.metadata
+                    usage = TokenUsage(
+                        agent=agent,
+                        model=meta.actual_model or model,
+                        provider=provider,
+                        prompt_tokens=meta.total_prompt_tokens,
+                        completion_tokens=meta.output_tokens,
+                        cached_prompt_tokens=meta.cache_read_input_tokens,
+                        cache_creation_tokens=meta.cache_creation_input_tokens,
+                        stage=stage,
+                        timestamp=meta.timestamp,
+                        backend="cli",
+                        billing_mode="subscription_included",
+                        estimated_api_equivalent_cost_usd=meta.estimated_api_equivalent_cost_usd,
+                        request_id=meta.request_id,
+                        claude_code_version=meta.claude_code_version,
+                    )
+                    record_usage(str(output_dir), usage)
+                    if run_guard is not None:
+                        run_guard.observe(usage)
+                return cli_res.text
+
+            return LLMJudge(_call_anthropic_cli, provider=provider, model=model)
         if provider in ("anthropic", "minimax"):
             import anthropic  # type: ignore[import-not-found]
             from src.agents.base import should_omit_temperature

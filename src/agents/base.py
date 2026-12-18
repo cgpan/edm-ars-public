@@ -421,18 +421,30 @@ class BaseAgent(ABC):
             self.model = provider_cfg.model or "gemini-2.5-flash"
             self.client = openai.OpenAI(api_key=api_key, base_url=base_url)
         else:
-            api_key = os.environ.get("ANTHROPIC_API_KEY")
-            if not api_key:
-                raise EnvironmentError(
-                    "ANTHROPIC_API_KEY environment variable is not set. "
-                    "Export it before running the pipeline: "
-                    "export ANTHROPIC_API_KEY=sk-ant-..."
-                )
+            from src.claude_cli_backend import ClaudeBackendConfig, resolve_claude_backend
+
+            self._claude_backend: str = resolve_claude_backend(config)
             self.model = provider_cfg.model or config.get("models", {}).get(agent_key, "")
-            anthropic_kwargs: dict[str, Any] = {"api_key": api_key}
-            if provider_cfg.base_url:
-                anthropic_kwargs["base_url"] = provider_cfg.base_url
-            self.client = anthropic.Anthropic(**anthropic_kwargs)
+            if self._claude_backend == "cli":
+                # Validate CLI backend configuration safeguards upfront (e.g. allow_paid_fallback=False)
+                self._claude_cli_cfg = ClaudeBackendConfig.from_env(
+                    config,
+                    backend="cli",
+                    unsupported_param_policy="warn",
+                )
+                self.client = None
+            else:
+                api_key = os.environ.get("ANTHROPIC_API_KEY")
+                if not api_key:
+                    raise EnvironmentError(
+                        "ANTHROPIC_API_KEY environment variable is not set. "
+                        "Export it before running the pipeline: "
+                        "export ANTHROPIC_API_KEY=sk-ant-... (or set CLAUDE_BACKEND=cli)"
+                    )
+                anthropic_kwargs: dict[str, Any] = {"api_key": api_key}
+                if provider_cfg.base_url:
+                    anthropic_kwargs["base_url"] = provider_cfg.base_url
+                self.client = anthropic.Anthropic(**anthropic_kwargs)
 
         # Phase 3b.10 / §10.2: per-stage max_tokens resolution.
         # Stash the resolved value as a default; per-call max_tokens
@@ -641,6 +653,52 @@ class BaseAgent(ABC):
         except Exception:  # noqa: BLE001 — metering is never fatal
             pass
 
+    def _meter_cli(self, cli_result: Any) -> None:
+        """Record measured token usage for a subscription Claude Code CLI call."""
+        try:
+            from datetime import UTC
+            from src.cost import TokenUsage
+
+            meta = cli_result.metadata
+            usage = TokenUsage(
+                agent=self.agent_name,
+                model=meta.actual_model or self.model,
+                provider=self._provider,
+                prompt_tokens=meta.total_prompt_tokens,
+                completion_tokens=meta.output_tokens,
+                cached_prompt_tokens=meta.cache_read_input_tokens,
+                cache_creation_tokens=meta.cache_creation_input_tokens,
+                stage=getattr(self.ctx, "current_state", None)
+                and str(getattr(self.ctx, "current_state")),
+                timestamp=datetime.now(UTC).isoformat(),
+                backend="cli",
+                billing_mode="subscription_included",
+                estimated_api_equivalent_cost_usd=meta.estimated_api_equivalent_cost_usd,
+                request_id=meta.request_id,
+                claude_code_version=meta.claude_code_version,
+            )
+            record_usage(getattr(self.ctx, "output_dir", None), usage)
+            self.ctx.log.append(
+                {
+                    "timestamp": usage.timestamp,
+                    "agent": self.agent_name,
+                    "tokens_used": usage.total_tokens,
+                    "prompt_tokens": usage.prompt_tokens,
+                    "completion_tokens": usage.completion_tokens,
+                    "cached_prompt_tokens": usage.cached_prompt_tokens,
+                    "cache_creation_tokens": usage.cache_creation_tokens,
+                    "provider": self._provider,
+                    "model": usage.model,
+                    "backend": "cli",
+                    "billing_mode": "subscription_included",
+                    "estimated_api_equivalent_cost_usd": meta.estimated_api_equivalent_cost_usd,
+                }
+            )
+            guard = getattr(self.ctx, "run_guard", None)
+            if guard is not None:
+                guard.observe(usage)
+        except Exception:  # noqa: BLE001 — metering is never fatal
+            pass
     def _truncation_records(self) -> list:
         """The run per-call truncation ledger (Phase 1d section 1).
 
@@ -1021,6 +1079,62 @@ class BaseAgent(ABC):
                             pass
                     return full_text
 
+                if (
+                    self._provider == _PROVIDER_ANTHROPIC
+                    and getattr(self, "_claude_backend", "api") == "cli"
+                ):
+                    from src.claude_cli_backend import call_claude_detailed
+
+                    effort = (
+                        effort_override
+                        if effort_override is not None
+                        else getattr(self, "_effort", None)
+                    )
+                    output_dir_val = getattr(self.ctx, "output_dir", None)
+                    cli_log_path = (
+                        os.path.join(output_dir_val, "claude_cli_metadata.jsonl")
+                        if output_dir_val
+                        else None
+                    )
+                    cli_res = call_claude_detailed(
+                        prompt=full_user_text,
+                        model=self.model or "claude-sonnet-5-5",
+                        system_prompt=rendered_system_prompt,
+                        backend="cli",
+                        config=self.config,
+                        effort=effort,
+                        temperature=(
+                            None
+                            if should_omit_temperature(
+                                self.model,
+                                provider=self._provider,
+                                omit_temperature=getattr(
+                                    getattr(self, "_provider_cfg", None),
+                                    "omit_temperature",
+                                    None,
+                                ),
+                            )
+                            else temperature
+                        ),
+                        max_tokens=max_tokens,
+                        image_paths=image_paths,
+                        unsupported_param_policy="warn",
+                        log_path=cli_log_path,
+                    )
+                    full_text = cli_res.text
+                    self._meter_cli(cli_res)
+                    stop_reason = cli_res.stop_reason
+                    self._guard_truncation(
+                        full_text, stop_reason, max_tokens, on_truncation
+                    )
+                    self._note_completed_response(stop_reason)
+                    if capture_dir is not None:
+                        try:
+                            self._write_response_capture(capture_dir, full_text)
+                        except Exception:
+                            pass
+                    return full_text
+
                 # Anthropic / MiniMax (Anthropic-SDK-compatible) path.
                 # Use streaming to avoid SDK timeout on large responses
                 # (> 10 min non-streaming limit).
@@ -1135,6 +1249,10 @@ class BaseAgent(ABC):
                         pass
                 return full_text
             except Exception as exc:
+                from src.claude_cli_backend import ClaudeBackendError
+
+                if isinstance(exc, ClaudeBackendError):
+                    raise
                 # Catch rate-limit (429) and Anthropic overload (529) errors
                 # from either SDK and back off. We can't reference
                 # openai.RateLimitError unconditionally because the openai SDK

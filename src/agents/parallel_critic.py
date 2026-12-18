@@ -727,21 +727,35 @@ def run_parallel_critic(
     m_budget = min(int(getattr(auditor_a, "max_tokens", 8192) or 8192), 12288)
     s_budget = min(int(getattr(auditor_b, "max_tokens", 6144) or 6144), 8192)
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        fut_a = pool.submit(
-            auditor_a.run,
+    from src.claude_cli_backend import resolve_claude_backend
+
+    if resolve_claude_backend(config) == "cli":
+        method_out = auditor_a.run(
             cache_prefix=m_cache,
             dynamic_suffix=m_suffix,
             max_tokens=m_budget,
         )
-        fut_b = pool.submit(
-            auditor_b.run,
+        subst_out = auditor_b.run(
             cache_prefix=s_cache,
             dynamic_suffix=s_suffix,
             max_tokens=s_budget,
         )
-        method_out = fut_a.result()
-        subst_out = fut_b.result()
+    else:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_a = pool.submit(
+                auditor_a.run,
+                cache_prefix=m_cache,
+                dynamic_suffix=m_suffix,
+                max_tokens=m_budget,
+            )
+            fut_b = pool.submit(
+                auditor_b.run,
+                cache_prefix=s_cache,
+                dynamic_suffix=s_suffix,
+                max_tokens=s_budget,
+            )
+            method_out = fut_a.result()
+            subst_out = fut_b.result()
 
     cascade_agents = list(critic_agent.task_template.get_agent_order())
     merged = merge_parallel_critic_reports(
