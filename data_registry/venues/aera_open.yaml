@@ -24,10 +24,11 @@ structure:
   # and rationale, prior literature, conceptual/theoretical framework,
   # methodology, results, discussion, conclusion. A body without a literature
   # or theoretical section is not an AERA Open manuscript, so the plan has
-  # one; total 10,500 words sits inside the 8,000-12,000 band.
+  # one; total 12,000 words targets rendered output in the 10,374-11,410 real
+  # corpus P25-median band inside SAGE's 8,000-12,000 limit.
   - {section: Introduction and Rationale, words: 1500}
-  - {section: Prior Literature, words: 1200}
-  - {section: Conceptual Framework, words: 700}
+  - {section: Prior Literature, words: 2000}
+  - {section: Conceptual Framework, words: 1400}
   - {section: Method, words: 2200}
   - {section: Results, words: 2500}
   - {section: Discussion, words: 1800}
@@ -38,7 +39,7 @@ length:
   # VERIFIED 2026-11-01 from SAGE's submission-guidelines PDF for AERA Open:
   # "approximately 8,000-10,000 words (max 12,000) ... excluding tables,
   # appendices, figures, notes, and references"; abstract 100-150 words.
-  body_words_target: 10000
+  body_words_target: 11000
   body_words_min: 8000
   body_words_max: 12000
   abstract_words_min: 100

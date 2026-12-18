@@ -161,6 +161,78 @@ def _compact_fact_sheet_text(fact_sheet: Mapping[str, Any]) -> str:
     return "{" + ",".join(hparts + ['"facts":[\n' + lines + "\n]"]) + "}"
 
 
+def prune_methodology_audit_records(
+    run_dir: Path,
+    results: Mapping[str, Any],
+    fact_sheet: Mapping[str, Any] | None = None,
+) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """Prune redundant unreferenced pairwise contrasts from 9+ cell methodological audit payloads.
+
+    Preserves 100% of ``simulation_cells``, ``empirical_illustration``, ``simulation_summary``,
+    provenance metadata, baseline-scenario contrasts, and every ``named_contrasts`` entry cited
+    in ``paper.tex`` or ``tables/*.tex``, keeping 24-36 cell falsifier prompts under 100k tokens.
+    """
+    sim_cells = results.get("simulation_cells")
+    if not (isinstance(sim_cells, Mapping) and len(sim_cells) > 8):
+        return dict(results), (dict(fact_sheet) if isinstance(fact_sheet, Mapping) else None)
+
+    tex_src = (
+        (run_dir / "paper.tex").read_text(encoding="utf-8", errors="replace")
+        if (run_dir / "paper.tex").is_file()
+        else ""
+    )
+    if (run_dir / "tables").is_dir():
+        for tf in sorted((run_dir / "tables").glob("*.tex")):
+            tex_src += "\n" + tf.read_text(encoding="utf-8", errors="replace")
+
+    ref_nc_prefixes = {
+        m.group(1)
+        for m in re.finditer(r"results\.named_contrasts\.([A-Za-z0-9_]+\.[A-Za-z0-9_]+)", tex_src)
+    }
+    has_nc = isinstance(results.get("named_contrasts"), Mapping) and bool(results.get("named_contrasts"))
+    drop_keys = {"paired_contrasts", "pairwise_comparisons"} if has_nc else set()
+    pruned_res = {k: v for k, v in results.items() if k not in drop_keys}
+
+    baseline_sc = ""
+    nc_all = results.get("named_contrasts")
+    if isinstance(nc_all, Mapping):
+        kept_nc: dict[str, Any] = {}
+        for idx_sc, (sc_k, sc_v) in enumerate(nc_all.items()):
+            if idx_sc == 0:
+                baseline_sc = str(sc_k)
+            if not isinstance(sc_v, Mapping):
+                continue
+            sub_nc = {
+                pair_k: pair_v
+                for pair_k, pair_v in sc_v.items()
+                if idx_sc == 0 or f"{sc_k}.{pair_k}" in ref_nc_prefixes
+            }
+            if sub_nc:
+                kept_nc[str(sc_k)] = sub_nc
+        pruned_res["named_contrasts"] = kept_nc
+
+    pruned_fs: dict[str, Any] | None = dict(fact_sheet) if isinstance(fact_sheet, Mapping) else None
+    if pruned_fs is not None and isinstance(pruned_fs.get("facts"), list):
+        kept_facts: list[Any] = []
+        for f in pruned_fs["facts"]:
+            if not isinstance(f, Mapping):
+                kept_facts.append(f)
+                continue
+            fid = str(f.get("id") or f.get("source") or f.get("path") or "")
+            if has_nc and fid.startswith(("results.paired_contrasts.", "results.pairwise_comparisons.")):
+                continue
+            if fid.startswith("results.named_contrasts."):
+                parts = fid.split(".")
+                if len(parts) >= 4:
+                    sc_name, pair_name = parts[2], parts[3]
+                    if sc_name != baseline_sc and f"{sc_name}.{pair_name}" not in ref_nc_prefixes:
+                        continue
+            kept_facts.append(f)
+        pruned_fs = {**pruned_fs, "n_facts": len(kept_facts), "facts": kept_facts}
+
+    return pruned_res, pruned_fs
+
+
 def build_pdf_audit_prompt(output_dir: str | Path) -> dict[str, Any]:
     """Build the full PDF text + compact run-records audit prompt."""
     run_dir = Path(output_dir)
@@ -175,38 +247,21 @@ def build_pdf_audit_prompt(output_dir: str | Path) -> dict[str, Any]:
     if not isinstance(data_report, dict):
         data_report = {}
 
-    # V10 24-36 cell crossed-factorial grids emit 7,000+ pairwise contrasts (>1.2 MB),
-    # which would otherwise exceed MAX_RECORD_CHARS and truncate mid-JSON. Keep 100% of
-    # simulation_cells, empirical_illustration, and all named_contrasts referenced in paper.tex.
-    results_for_audit = results
-    sim_cells = results.get("simulation_cells")
-    if isinstance(sim_cells, Mapping) and len(sim_cells) > 8:
-        tex_src = (run_dir / "paper.tex").read_text(encoding="utf-8", errors="replace") if (run_dir / "paper.tex").is_file() else ""
-        ref_nc_prefixes = {
-            m.group(1)
-            for m in re.finditer(r"results\.named_contrasts\.([A-Za-z0-9_]+\.[A-Za-z0-9_]+)", tex_src)
-        }
-        pruned_res = {k: v for k, v in results.items() if k != "paired_contrasts"}
-        nc_all = results.get("named_contrasts")
-        if isinstance(nc_all, Mapping):
-            kept_nc: dict[str, Any] = {}
-            for idx_sc, (sc_k, sc_v) in enumerate(nc_all.items()):
-                if not isinstance(sc_v, Mapping):
-                    continue
-                sub_nc = {
-                    pair_k: pair_v
-                    for pair_k, pair_v in sc_v.items()
-                    if idx_sc == 0 or f"{sc_k}.{pair_k}" in ref_nc_prefixes
-                }
-                if sub_nc:
-                    kept_nc[str(sc_k)] = sub_nc
-            pruned_res["named_contrasts"] = kept_nc
-        results_for_audit = pruned_res
+    recorded_fs = _read_json(run_dir / "fact_sheet.json")
+    results_for_audit, pruned_fs = prune_methodology_audit_records(
+        run_dir,
+        results,
+        recorded_fs if isinstance(recorded_fs, dict) else None,
+    )
+    fact_sheet = (
+        pruned_fs
+        if pruned_fs is not None
+        else _load_or_build_fact_sheet(run_dir, results_for_audit, data_report)
+    )
 
     from src.results_view import compact_results_view
 
     compact_view = compact_results_view(results_for_audit)
-    fact_sheet = _load_or_build_fact_sheet(run_dir, results_for_audit, data_report)
 
     records_parts = [
         _compact_json("compact_results_view") + ":" + _compact_json(compact_view),
@@ -228,12 +283,11 @@ def build_pdf_audit_prompt(output_dir: str | Path) -> dict[str, Any]:
 
     pdf_text = extract_pdf_pages_text(pdf_path)
     prompt = (
-        "=== MANUSCRIPT PDF TEXT (EXTRACTED BY PAGE) ===\n"
-        + pdf_text
-        + "\n\n"
-        + PDF_FALSIFIER_PROMPT
+        PDF_FALSIFIER_PROMPT
         + "\nRun records (JSON):\n"
         + records_text
+        + "\n\n=== MANUSCRIPT PDF TEXT (EXTRACTED BY PAGE) ===\n"
+        + pdf_text
         + "\n"
     )
     return {
@@ -742,22 +796,46 @@ def _call_llm_text(
             and pdf_path.stat().st_size > 100
         ):
             pdf_b64 = base64.b64encode(pdf_path.read_bytes()).decode("ascii")
-            user_content = [
-                {
-                    "type": "document",
-                    "source": {
-                        "type": "base64",
-                        "media_type": "application/pdf",
-                        "data": pdf_b64,
+            split_marker = "\n\n=== MANUSCRIPT PDF TEXT (EXTRACTED BY PAGE) ===\n"
+            if split_marker in prompt:
+                static_prefix, dyn_pdf_txt = prompt.split(split_marker, 1)
+                user_content = [
+                    {
+                        "type": "text",
+                        "text": static_prefix,
+                        "cache_control": {"type": "ephemeral"},
                     },
-                    "cache_control": {"type": "ephemeral"},
-                },
-                {
-                    "type": "text",
-                    "text": prompt,
-                    "cache_control": {"type": "ephemeral"},
-                },
-            ]
+                    {
+                        "type": "document",
+                        "source": {
+                            "type": "base64",
+                            "media_type": "application/pdf",
+                            "data": pdf_b64,
+                        },
+                        "cache_control": {"type": "ephemeral"},
+                    },
+                    {
+                        "type": "text",
+                        "text": "=== MANUSCRIPT PDF TEXT (EXTRACTED BY PAGE) ===\n" + dyn_pdf_txt,
+                    },
+                ]
+            else:
+                user_content = [
+                    {
+                        "type": "text",
+                        "text": prompt,
+                        "cache_control": {"type": "ephemeral"},
+                    },
+                    {
+                        "type": "document",
+                        "source": {
+                            "type": "base64",
+                            "media_type": "application/pdf",
+                            "data": pdf_b64,
+                        },
+                        "cache_control": {"type": "ephemeral"},
+                    },
+                ]
         req: dict[str, Any] = {
             "model": model,
             "max_tokens": int(max_tokens),

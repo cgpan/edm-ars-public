@@ -4941,6 +4941,7 @@ def _run_assembler(
             # Phase 1j batch 56a-2b (the review's M2): the run's dataset, for
             # the words of the sentences above the displays.
             dataset_name=spec.get("dataset"),
+            authors=((config or {}).get("paper") or {}).get("authors"),
         )
     except Exception as exc:  # noqa: BLE001 - recorded, never fatal
         return {"ran": False, "error": type(exc).__name__ + ": " + str(exc)}

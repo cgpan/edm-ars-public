@@ -274,9 +274,9 @@ def run_stage5_prewrite_compilers_hook(
             )
 
             out_p = Path(out_dir_str)
-            frame_p = out_p / "analysis_frame.csv"
-            if not frame_p.is_file():
-                frame_p = out_p / "analytic_input.csv"
+            pre_del_p = out_p / "analytic_input.csv"
+            enc_frame_p = out_p / "analysis_frame.csv"
+            frame_p = pre_del_p if pre_del_p.is_file() else enc_frame_p
             y_raw = spec.get("outcome_variable") or spec.get("outcome") or data_report.get("outcome_variable")
             y_col = (
                 str(y_raw.get("variable") or y_raw.get("name") or "")
@@ -296,6 +296,9 @@ def run_stage5_prewrite_compilers_hook(
             ).strip()
             if frame_p.is_file():
                 df_sens = _pd.read_csv(frame_p, low_memory=False)
+                df_enc = _pd.read_csv(enc_frame_p, low_memory=False) if (enc_frame_p.is_file() and enc_frame_p != frame_p) else None
+                if (not y_col or y_col not in df_sens.columns) and df_enc is not None:
+                    df_sens, df_enc = df_enc, None
                 if not y_col or y_col not in df_sens.columns:
                     for cand_y in ("Y", "outcome", str(data_report.get("outcome_variable") or "")):
                         if cand_y and cand_y in df_sens.columns:
@@ -317,7 +320,7 @@ def run_stage5_prewrite_compilers_hook(
                 if not cov_candidates:
                     skip_cols = {y_col, t_col, "student_id", "id", "ID", "STU_ID", "W1STUDENT", "cluster_id", "school_id"}
                     for col in df_sens.columns:
-                        if col not in skip_cols and _pd.api.types.is_numeric_dtype(df_sens[col]):
+                        if col not in skip_cols:
                             cov_candidates.append(col)
                             if len(cov_candidates) >= 14:
                                 break
@@ -344,9 +347,11 @@ def run_stage5_prewrite_compilers_hook(
                         declared_plan=declared_plan,
                         m_imputations=5,
                         output_path=out_p / "sensitivity_results.json",
+                        missing_indicator_df=df_enc,
                     )
                     results["v10_sensitivity_battery"] = {
                         "complete_case_primary": sens_payload["complete_case_primary"],
+                        "missing_indicator_specification": sens_payload["missing_indicator_specification"],
                         "multiple_imputation_rubin": {
                             k: v for k, v in sens_payload["multiple_imputation_rubin"].items() if k != "imputation_estimates"
                         },

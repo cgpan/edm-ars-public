@@ -166,6 +166,36 @@ def ensure_empirical_sensitivity_appendix(
     if not all(k in num_txt for k in required_keys):
         return False
 
+    has_missing_ind = all(
+        k in num_txt
+        for k in (
+            "results.v10_sensitivity_battery.missing_indicator_specification.estimate",
+            "results.v10_sensitivity_battery.missing_indicator_specification.se",
+            "results.v10_sensitivity_battery.missing_indicator_specification.ci_lower",
+            "results.v10_sensitivity_battery.missing_indicator_specification.ci_upper",
+            "results.v10_sensitivity_battery.missing_indicator_specification.n_obs",
+        )
+    )
+    missing_ind_row = (
+        "Missing-Indicator Covariate Specification & "
+        "\\val{results.v10_sensitivity_battery.missing_indicator_specification.estimate} & "
+        "\\val{results.v10_sensitivity_battery.missing_indicator_specification.se} & "
+        "[\\val{results.v10_sensitivity_battery.missing_indicator_specification.ci_lower}, "
+        "\\val{results.v10_sensitivity_battery.missing_indicator_specification.ci_upper}] & "
+        "\\val{results.v10_sensitivity_battery.missing_indicator_specification.n_obs} \\\\\n"
+        if has_missing_ind
+        else ""
+    )
+    sample_reconcile_note = (
+        " Sample-size transitions across rows reflect missing-data handling: strict listwise complete-case deletion retains "
+        "$n = \\val{results.v10_sensitivity_battery.complete_case_primary.n_obs}$ observations with zero missing covariates; "
+        "missing-indicator encoding retains $n = \\val{results.v10_sensitivity_battery.missing_indicator_specification.n_obs}$ "
+        "observations by assigning explicit missingness indicators; and stochastic multiple imputation pools across "
+        "$n = \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_obs}$ observed-treatment/outcome units."
+        if has_missing_ind
+        else ""
+    )
+
     tables_dir = rdir / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
     tab_tex = (
@@ -179,13 +209,16 @@ def ensure_empirical_sensitivity_appendix(
         "\\toprule\n"
         "Specification & Estimate & SE & 95\\% CI & Analytic $n$ \\\\\n"
         "\\midrule\n"
-        "Complete-Case Baseline Regression & \\val{results.v10_sensitivity_battery.complete_case_primary.estimate} & \\val{results.v10_sensitivity_battery.complete_case_primary.se} & [\\val{results.v10_sensitivity_battery.complete_case_primary.ci_lower}, \\val{results.v10_sensitivity_battery.complete_case_primary.ci_upper}] & \\val{results.v10_sensitivity_battery.complete_case_primary.n_obs} \\\\\n"
-        "Covariate Multiple Imputation ($M=5$, Barnard--Rubin) & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.estimate} & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.se} & [\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_lower}, \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_upper}] & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_obs} \\\\\n"
+        "Strict Complete-Case Baseline Regression & \\val{results.v10_sensitivity_battery.complete_case_primary.estimate} & \\val{results.v10_sensitivity_battery.complete_case_primary.se} & [\\val{results.v10_sensitivity_battery.complete_case_primary.ci_lower}, \\val{results.v10_sensitivity_battery.complete_case_primary.ci_upper}] & \\val{results.v10_sensitivity_battery.complete_case_primary.n_obs} \\\\\n"
+        + missing_ind_row
+        + "Covariate Multiple Imputation ($M=5$, Barnard--Rubin) & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.estimate} & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.se} & [\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_lower}, \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_upper}] & \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_obs} \\\\\n"
         "Overlap-Trimmed Doubly Robust AIPW & \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.estimate} & \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.se} & [\\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_lower}, \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_upper}] & \\val{results.v10_sensitivity_battery.overlap_trimmed_aipw.n_retained} \\\\\n"
         "\\bottomrule\n"
         "\\end{tabular}\n"
         "\\begin{tablenotes}\\footnotesize\n"
-        "\\item \\textit{Note.} Covariate multiple imputation imputes $\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_missing_cells_imputed}$ missing baseline covariate cells across $M = 5$ stochastic draws among students with observed treatment and outcome (fraction of missing information $\\mathrm{FMI} = \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.fraction_missing_information}$). Linear-model Cinelli--Hazlett omitted-variable robustness value $RV_{q=1} = \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.cinelli_hazlett_rv_q1}$ (linear $d$-scale approximate E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_point}$, distinct from the primary matched risk-ratio E-value reported in Section 5).\n"
+        "\\item \\textit{Note.} Covariate multiple imputation imputes $\\val{results.v10_sensitivity_battery.multiple_imputation_rubin.n_missing_cells_imputed}$ missing baseline covariate cells across $M = 5$ stochastic draws among students with observed treatment and outcome (fraction of missing information $\\mathrm{FMI} = \\val{results.v10_sensitivity_battery.multiple_imputation_rubin.fraction_missing_information}$)."
+        + sample_reconcile_note
+        + " Linear-model Cinelli--Hazlett omitted-variable robustness value $RV_{q=1} = \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.cinelli_hazlett_rv_q1}$ (linear $d$-scale approximate E-value $= \\val{results.v10_sensitivity_battery.unmeasured_confounding_bounds.e_value_point}$, distinct from the primary matched risk-ratio E-value reported in Section 5).\n"
         "\\end{tablenotes}\n"
         "\\end{threeparttable}\n"
         "\\end{table}\n"

@@ -187,11 +187,12 @@ def _extract_braced(text: str, command: str) -> str:
 
 
 def split_front_matter(front: str) -> dict[str, str]:
-    """Extract title, abstract, keywords and an optional short title."""
+    """Extract title, abstract, keywords, authors, and an optional short title."""
     text = str(front or "")
     title = _extract_braced(text, r"\title")
     short = _extract_braced(text, r"\shorttitle")
     keywords = _extract_braced(text, r"\keywords")
+    authors = _extract_braced(text, r"\authorsnames")
     abstract_env = re.search(r"\\begin\{abstract\}(.*?)\\end\{abstract\}", text, re.DOTALL)
     if abstract_env:
         abstract = abstract_env.group(1).strip()
@@ -202,7 +203,26 @@ def split_front_matter(front: str) -> dict[str, str]:
         "shorttitle": short,
         "abstract": abstract,
         "keywords": keywords,
+        "authors": authors,
     }
+
+
+def resolve_author_byline(authors: Any = None, front_authors: str = "") -> str:
+    """Resolve the manuscript author byline from ``config['paper']['authors']`` or front matter.
+
+    Defaults to ``"EDM-ARS"`` when unconfigured so all legacy unit tests remain unchanged.
+    """
+    if isinstance(authors, str) and authors.strip():
+        return authors.strip()
+    if isinstance(authors, (list, tuple)):
+        names = [str(a).strip() for a in authors if str(a).strip()]
+        if names:
+            return ", ".join(names)
+    if authors is None and isinstance(front_authors, str):
+        cleaned_front = front_authors.strip()
+        if cleaned_front and "%%PLACEHOLDER:" not in cleaned_front:
+            return cleaned_front
+    return "EDM-ARS"
 
 
 # ---------------------------------------------------------------------------
@@ -2122,6 +2142,7 @@ def assemble_manuscript(
     display_plan: Optional[dict[str, Any]] = None,
     required_displays: Iterable[str] = (),
     dataset_name: Any = None,
+    authors: Any = None,
 ) -> tuple[str, dict[str, Any]]:
     """Assemble the final paper.tex from restricted Writer output and artifacts.
 
@@ -2318,13 +2339,14 @@ def assemble_manuscript(
             + " appendix display(s) dropped: "
             + ", ".join(placement["appendix_dropped"])
         )
+    author_byline = resolve_author_byline(authors, front_bits.get("authors") or "")
     out = template
     out = out.replace("%%PLACEHOLDER:TITLE%%", title)
     out = out.replace("%%PLACEHOLDER:SHORTTITLE%%", short)
     out = out.replace("%%PLACEHOLDER:ABSTRACT%%", front_bits["abstract"])
     out = out.replace("%%PLACEHOLDER:KEYWORDS%%", front_bits["keywords"])
     out = out.replace("%%PLACEHOLDER:PAPER_BODY%%", body_tex)
-    out = out.replace("%%PLACEHOLDER:AUTHORS%%", "EDM-ARS")
+    out = out.replace("%%PLACEHOLDER:AUTHORS%%", author_byline)
     out = out.replace("%%PLACEHOLDER:DATASET_CITATION%%", "")
     out = out.replace("%%PLACEHOLDER:APPENDIX%%", appendix_tex)
 
@@ -2385,6 +2407,7 @@ def reassemble_paper(
     display_plan: Optional[dict[str, Any]] = None,
     required_displays: Iterable[str] = (),
     dataset_name: Any = None,
+    authors: Any = None,
 ) -> tuple[str, dict[str, Any]]:
     """Deterministic re-assembly of the Writer's paper.tex (finalize entry)."""
     front, sections = split_paper_tex(paper_tex)
@@ -2399,6 +2422,7 @@ def reassemble_paper(
         display_plan=display_plan,
         required_displays=required_displays,
         dataset_name=dataset_name,
+        authors=authors,
     )
 
 

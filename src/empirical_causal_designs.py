@@ -944,8 +944,13 @@ def _coerce_empirical_series(s: pd.Series, *, is_binary_target: bool = False) ->
     """Convert numeric or NCES string-labeled survey columns into float Series while preserving missingness as NaN."""
     num = pd.to_numeric(s, errors="coerce")
     if int(num.notna().sum()) >= max(15, int(0.25 * len(s))):
-        # Map negative NCES missingness codes (-9..-1) to NaN
-        return num.where(num >= -0.0001 if is_binary_target else ~num.isin([-9, -8, -7, -6, -5, -4, -3, -1]))
+        # Map negative NCES missingness codes (-9..-1 on integer/binary items; exact integer sentinels
+        # -9..-4 / -99 / -999 on continuous floating-point outcomes) without dropping negative z-scores!
+        non_na = num.dropna()
+        is_int_binary_or_cat = bool(len(non_na) > 0 and np.all(np.isclose(non_na, np.round(non_na))))
+        if is_int_binary_or_cat and float(non_na.max()) <= 20.0:
+            return num.where(~num.isin([-9, -8, -7, -6, -5, -4, -3, -2, -1, -99, -999]))
+        return num.where(~num.isin([-9.0, -8.0, -7.0, -6.0, -99.0, -999.0]))
     missing_tokens = {
         "", "nan", "none", "null", "na", "n/a", "missing",
         "unit non-response", "item legitimate skip/na", "component not applicable", "don't know",
@@ -978,6 +983,7 @@ def execute_declared_empirical_sensitivities(
     m_imputations: int = 5,
     seed: int = 202610,
     output_path: str | Any | None = None,
+    missing_indicator_df: pd.DataFrame | None = None,
 ) -> dict[str, Any]:
     """Deterministically execute all declared empirical robustness checks and emit non-null `sensitivity_results.json`."""
     import json
@@ -992,7 +998,7 @@ def execute_declared_empirical_sensitivities(
     for c in cov_list:
         num_c = pd.to_numeric(df[c], errors="coerce")
         if int(num_c.notna().sum()) >= max(15, int(0.25 * len(df))):
-            work_dict[c] = num_c.where(~num_c.isin([-9, -8, -7, -6, -5, -4, -3, -1]))
+            work_dict[c] = _coerce_empirical_series(df[c], is_binary_target=False)
             expanded_covs.append(c)
         else:
             coerced = _coerce_empirical_series(df[c], is_binary_target=False)
@@ -1049,6 +1055,70 @@ def execute_declared_empirical_sensitivities(
     # 1. Complete-case primary specification
     cc_est, cc_se, cc_df = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=wt_cc, clusters=cl_cc)
     cc_tcrit = float(stats.t.ppf(0.975, df=cc_df))
+
+    # 1b. Missing-indicator covariate specification (reconciles strict complete-case n with
+    # DataEngineer's missing-category dummy encoding on observed-(Y, T) / analysis_frame rows)
+    mi_ind_source = missing_indicator_df if (missing_indicator_df is not None and outcome_col in missing_indicator_df.columns and treatment_col in missing_indicator_df.columns) else None
+    if mi_ind_source is not None and len(mi_ind_source) >= len(df_cc):
+        y_ind_s = _coerce_empirical_series(mi_ind_source[outcome_col], is_binary_target=True)
+        d_ind_s = _coerce_empirical_series(mi_ind_source[treatment_col], is_binary_target=False)
+        if int(d_ind_s.dropna().nunique()) > 2 and int(y_ind_s.dropna().nunique()) == 2:
+            d_med_ind = float(d_ind_s.median())
+            d_ind_s = pd.Series(
+                np.where(d_ind_s.notna(), (d_ind_s >= d_med_ind).astype(float), np.nan),
+                index=d_ind_s.index,
+                dtype=float,
+            )
+        ind_keep = y_ind_s.notna() & d_ind_s.notna()
+        ind_cov_cols = [
+            c for c in mi_ind_source.columns
+            if c not in {outcome_col, treatment_col, cluster_col or "", weight_col or "", "student_id", "id", "ID", "STU_ID", "school_id", "pseudo_school_id", "cluster_id", "SCH_ID"}
+            and pd.api.types.is_numeric_dtype(mi_ind_source[c])
+        ][:32]
+        X_ind_df = pd.DataFrame({c: pd.to_numeric(mi_ind_source.loc[ind_keep, c], errors="coerce") for c in ind_cov_cols})
+        for c in list(X_ind_df.columns):
+            miss_c = X_ind_df[c].isna()
+            if bool(miss_c.any()):
+                fill_v = float(X_ind_df[c].mean()) if bool(X_ind_df[c].notna().any()) else 0.0
+                X_ind_df[c] = X_ind_df[c].fillna(fill_v)
+                X_ind_df[f"__miss_{c}"] = miss_c.astype(float)
+        y_ind = y_ind_s.loc[ind_keep].to_numpy(dtype=float)
+        d_ind = d_ind_s.loc[ind_keep].to_numpy(dtype=float)
+        X_ind = X_ind_df.to_numpy(dtype=float) if X_ind_df.shape[1] > 0 else np.zeros((len(y_ind), 0), dtype=float)
+        cl_ind = (
+            mi_ind_source.loc[ind_keep, cluster_col].astype(str).to_numpy()
+            if (cluster_col and cluster_col in mi_ind_source.columns)
+            else None
+        )
+        wt_ind = (
+            pd.to_numeric(mi_ind_source.loc[ind_keep, weight_col], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+            if (weight_col and weight_col in mi_ind_source.columns)
+            else None
+        )
+    else:
+        X_ind_cols: dict[str, np.ndarray] = {}
+        for c in cov_list:
+            col_arr = mi_input[c].to_numpy(dtype=float)
+            miss_c = np.isnan(col_arr)
+            fill_v = float(np.nanmean(col_arr)) if not bool(np.all(miss_c)) else 0.0
+            X_ind_cols[c] = np.where(miss_c, fill_v, col_arr)
+            if int(np.sum(miss_c)) >= 5:
+                X_ind_cols[f"__miss_{c}"] = miss_c.astype(float)
+        y_ind = mi_input[outcome_col].to_numpy(dtype=float)
+        d_ind = mi_input[treatment_col].to_numpy(dtype=float)
+        X_ind = np.column_stack(list(X_ind_cols.values())) if X_ind_cols else np.zeros((len(y_ind), 0), dtype=float)
+        cl_ind = (
+            mi_input[cluster_col].astype(str).to_numpy()
+            if (cluster_col and cluster_col in mi_input.columns)
+            else None
+        )
+        wt_ind = (
+            pd.to_numeric(mi_input[weight_col], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+            if (weight_col and weight_col in mi_input.columns)
+            else None
+        )
+    ind_est, ind_se, ind_df = _ols_cluster_weighted_effect(y_ind, d_ind, X_ind, weights=wt_ind, clusters=cl_ind)
+    ind_tcrit = float(stats.t.ppf(0.975, df=ind_df))
 
     # 2. Stochastic Multiple Imputation (`M >= 5`) + Barnard-Rubin pooling
     mi_res = run_mi_rubin_causal_sensitivity(
@@ -1152,6 +1222,14 @@ def execute_declared_empirical_sensitivities(
             "se": round(cc_se, 6),
             "ci_lower": round(cc_est - cc_tcrit * cc_se, 6),
             "ci_upper": round(cc_est + cc_tcrit * cc_se, 6),
+        },
+        "missing_indicator_specification": {
+            "n_obs": len(y_ind),
+            "n_missing_covariate_rows_retained": max(0, len(y_ind) - len(df_cc)),
+            "estimate": round(ind_est, 6),
+            "se": round(ind_se, 6),
+            "ci_lower": round(ind_est - ind_tcrit * ind_se, 6),
+            "ci_upper": round(ind_est + ind_tcrit * ind_se, 6),
         },
         "multiple_imputation_rubin": mi_res,
         "overlap_trimmed_aipw": {

@@ -199,14 +199,54 @@ def compile_methodology_claim_cards(
     )
 
     # ------------------------------------------------------------------
-    # 2. CLM_METH_PAIRWISE_2XMCSE_MATRIX
+    # 2. CLM_METH_PAIRWISE_2XMCSE_MATRIX (+ R2 CLM_PRACTICAL_NEGLIGIBLE_VS_PAIRED_WIN)
     # ------------------------------------------------------------------
+    named_blocks = res.get("named_contrasts")
     paired_blocks = res.get("paired_contrasts")
     pairwise_list = res.get("pairwise_comparisons") if isinstance(res.get("pairwise_comparisons"), list) else []
     ties_summary: list[str] = []
     wins_summary: list[str] = []
+    practical_negligible_paired_wins: list[str] = []
+    paired_rmse_lookup: dict[tuple[str, str, str], tuple[float, float, bool]] = {}
 
-    if isinstance(paired_blocks, Mapping) and paired_blocks:
+    if isinstance(named_blocks, Mapping) and named_blocks:
+        for dgp_id, pair_map in sorted(named_blocks.items()):
+            if not isinstance(pair_map, Mapping):
+                continue
+            for pair_key, metric_map in sorted(pair_map.items()):
+                if not isinstance(metric_map, Mapping):
+                    continue
+                parts = str(pair_key).split("_vs_", 1)
+                ma = parts[0] if len(parts) == 2 else str(pair_key)
+                mb = parts[1] if len(parts) == 2 else ""
+                for m_tag in ("rmse", "abs_bias", "coverage"):
+                    m_obj = metric_map.get(m_tag)
+                    if not isinstance(m_obj, Mapping) or "exceeds_2mcse" not in m_obj:
+                        continue
+                    ma_rec = str(m_obj.get("method_a") or ma)
+                    mb_rec = str(m_obj.get("method_b") or mb)
+                    d_val = abs(
+                        float(
+                            m_obj.get("abs_diff")
+                            if m_obj.get("abs_diff") is not None
+                            else (m_obj.get("diff_a_minus_b") or m_obj.get("difference_a_minus_b") or 0.0)
+                        )
+                    )
+                    twosig = float(m_obj.get("threshold_2mcse") or 0.0)
+                    ex_bool = bool(m_obj.get("exceeds_2mcse"))
+                    win_name = str(m_obj.get("winner") or f"{ma_rec} vs {mb_rec}")
+                    if m_tag == "rmse" and ma_rec and mb_rec:
+                        paired_rmse_lookup[(str(dgp_id), ma_rec, mb_rec)] = (d_val, twosig, ex_bool)
+                        paired_rmse_lookup[(str(dgp_id), mb_rec, ma_rec)] = (d_val, twosig, ex_bool)
+                    if ex_bool:
+                        wins_summary.append(f"{dgp_id}/{m_tag}: {win_name} (|delta|={d_val:.4f} > 2*MCSE={twosig:.4f})")
+                        if m_tag in ("rmse", "abs_bias") and d_val < 0.003:
+                            practical_negligible_paired_wins.append(
+                                f"{dgp_id}/{m_tag}: {ma_rec} vs {mb_rec} (|delta|={d_val:.4f} > paired 2*MCSE={twosig:.5f}, winner={win_name})"
+                            )
+                    else:
+                        ties_summary.append(f"{dgp_id}/{m_tag}: {ma_rec} vs {mb_rec} TIE (|delta|={d_val:.4f} <= 2*MCSE={twosig:.4f})")
+    elif isinstance(paired_blocks, Mapping) and paired_blocks:
         for dgp_id, blk in sorted(paired_blocks.items()):
             contrasts = blk.get("contrasts") if isinstance(blk, Mapping) else (blk if isinstance(blk, list) else [])
             for c in contrasts or []:
@@ -222,8 +262,16 @@ def compile_methodology_claim_cards(
                         continue
                     d_val = abs(float(c.get(d_key) or 0.0))
                     twosig = 2.0 * float(c.get(mcse_key) or 0.0)
-                    if bool(c.get(ex_key)):
+                    ex_bool = bool(c.get(ex_key))
+                    if m_tag == "rmse":
+                        paired_rmse_lookup[(str(dgp_id), ma, mb)] = (d_val, twosig, ex_bool)
+                        paired_rmse_lookup[(str(dgp_id), mb, ma)] = (d_val, twosig, ex_bool)
+                    if ex_bool:
                         wins_summary.append(f"{dgp_id}/{m_tag}: {c.get(win_key)} (|delta|={d_val:.4f} > 2*MCSE={twosig:.4f})")
+                        if m_tag in ("rmse", "abs_bias") and d_val < 0.003:
+                            practical_negligible_paired_wins.append(
+                                f"{dgp_id}/{m_tag}: {ma} vs {mb} (|delta|={d_val:.4f} > paired 2*MCSE={twosig:.5f}, winner={c.get(win_key)})"
+                            )
                     else:
                         ties_summary.append(f"{dgp_id}/{m_tag}: {ma} vs {mb} TIE (|delta|={d_val:.4f} <= 2*MCSE={twosig:.4f})")
     else:
@@ -237,10 +285,18 @@ def compile_methodology_claim_cards(
             twosig = float(c.get("threshold_2mcse") or 0.0)
             if bool(c.get("exceeds_2mcse")):
                 wins_summary.append(f"{dgp_id}/{m_tag}: {c.get('winner')} (|delta|={d_val:.4f} > 2*MCSE={twosig:.4f})")
+                if m_tag in ("rmse", "abs_bias") and d_val < 0.003:
+                    practical_negligible_paired_wins.append(
+                        f"{dgp_id}/{m_tag}: {ma} vs {mb} (|delta|={d_val:.4f} > 2*MCSE={twosig:.5f}, winner={c.get('winner')})"
+                    )
             else:
                 ties_summary.append(f"{dgp_id}/{m_tag}: {ma} vs {mb} TIE (|delta|={d_val:.4f} <= 2*MCSE={twosig:.4f})")
 
-    contrast_mode = "paired" if (isinstance(paired_blocks, Mapping) and paired_blocks) else "unpaired"
+    contrast_mode = (
+        "paired"
+        if ((isinstance(named_blocks, Mapping) and named_blocks) or (isinstance(paired_blocks, Mapping) and paired_blocks))
+        else "unpaired"
+    )
     extreme_variance_cells: list[str] = []
     for dgp_id, arm_map in sim_cells.items():
         if not isinstance(arm_map, Mapping):
@@ -267,6 +323,14 @@ def compile_methodology_claim_cards(
     ]
     if ties_summary:
         mcse_prohibs.append("Pairs locked as statistical TIES (MUST NOT declare a winner): " + "; ".join(ties_summary[:10]))
+    if practical_negligible_paired_wins:
+        mcse_prohibs.append(
+            "CLM_PRACTICAL_NEGLIGIBLE_VS_PAIRED_WIN (3-DECIMAL ROUNDED NEAR-EQUALITY WITH PAIRED 2xMCSE SEPARATION): "
+            "The following contrasts differ by < 0.003 (appearing equal or within 0.002 at 3 decimals) YET exceed paired "
+            "2xMCSE due to positive across-arm replicate correlation — NEVER say they 'tie on RMSE' or call them a "
+            "'statistical tie'; instead state that they 'differ by less than 0.002 on RMSE, though statistically "
+            "distinguishable under paired replications': " + "; ".join(practical_negligible_paired_wins[:10])
+        )
     if extreme_variance_cells:
         mcse_prohibs.append(
             "MANDATORY EXTREME VARIANCE DISCLOSURE (>5x SE ratio): Results MUST explicitly note and explain the finite-sample SE inflation in: "
@@ -287,8 +351,10 @@ def compile_methodology_claim_cards(
                 "contrast_mode": contrast_mode,
                 "n_separable_contrasts": len(wins_summary),
                 "n_indistinguishable_ties": len(ties_summary),
+                "n_practical_negligible_paired_wins": len(practical_negligible_paired_wins),
                 "separable_contrasts_preview": wins_summary[:14],
                 "indistinguishable_ties_preview": ties_summary[:14],
+                "practical_negligible_paired_wins_preview": practical_negligible_paired_wins[:14],
                 "extreme_variance_cells": extreme_variance_cells,
             },
             allowed_interpretation=(
@@ -298,6 +364,31 @@ def compile_methodology_claim_cards(
             explicit_prohibitions=mcse_prohibs,
         )
     )
+    if practical_negligible_paired_wins:
+        cards.append(
+            _card(
+                claim_id="CLM_PRACTICAL_NEGLIGIBLE_VS_PAIRED_WIN",
+                section_scope=["Abstract", "Results", "Discussion"],
+                estimand="Practical magnitude (< 0.003) vs. replicate-paired 2xMCSE statistical separation",
+                population="Contrasts with |Delta| < 0.003 and exceeds_2mcse == True",
+                sample_stage="pairwise_mcse_practical_vs_statistical",
+                val_keys={},
+                val_rendered={},
+                printed_in="Table 1 (tab:sim_tab1_performance)",
+                computed_facts={
+                    "n_contrasts": len(practical_negligible_paired_wins),
+                    "contrasts": practical_negligible_paired_wins[:20],
+                },
+                allowed_interpretation=(
+                    "State that the estimators differ by less than 0.002 on RMSE (practically negligible), "
+                    "though statistically distinguishable under paired replications."
+                ),
+                explicit_prohibitions=[
+                    "NEVER summarize any contrast in `contrasts` as 'tying on RMSE', 'ties on RMSE', or 'statistically indistinguishable': "
+                    + "; ".join(practical_negligible_paired_wins[:10])
+                ],
+            )
+        )
 
     # ------------------------------------------------------------------
     # 3. CLM_METH_NON_WIN_BOUNDARY
@@ -321,14 +412,28 @@ def compile_methodology_claim_cards(
             best_complex = min(complex_arms, key=lambda m: float(non_oracle[m].get("rmse", 999.0)))
             rs = float(non_oracle[best_simple].get("rmse", 0.0))
             rc = float(non_oracle[best_complex].get("rmse", 0.0))
-            ms = float(non_oracle[best_simple].get("rmse_mcse", 0.0))
-            mc = float(non_oracle[best_complex].get("rmse_mcse", 0.0))
-            comb_2sig = 2.0 * ((ms ** 2 + mc ** 2) ** 0.5)
-            if rs <= rc + comb_2sig or dgp_id == base_dgp:
-                verdict = "outperforms or ties" if rs <= rc + comb_2sig else "serves as validity baseline"
-                non_win_cells.append(
-                    f"{dgp_id}: {best_simple} (RMSE={rs:.3f}) {verdict} vs {best_complex} (RMSE={rc:.3f}, 2*MCSE={comb_2sig:.3f})"
-                )
+            paired_hit = paired_rmse_lookup.get((str(dgp_id), str(best_simple), str(best_complex)))
+            if paired_hit is not None:
+                d_paired, comb_2sig, ex_paired = paired_hit
+                if not ex_paired or rs < rc:
+                    verdict = "outperforms" if (ex_paired and rs < rc) else "ties within paired 2xMCSE"
+                    non_win_cells.append(
+                        f"{dgp_id}: {best_simple} (RMSE={rs:.3f}) {verdict} vs {best_complex} (RMSE={rc:.3f}, paired 2*MCSE={comb_2sig:.4f})"
+                    )
+                elif d_paired < 0.003 or dgp_id == base_dgp:
+                    non_win_cells.append(
+                        f"{dgp_id}: {best_simple} (RMSE={rs:.3f}) differs by <0.003 practically vs {best_complex} "
+                        f"(RMSE={rc:.3f}), though statistically distinguishable under paired replications (paired 2*MCSE={comb_2sig:.4f}; NOT a tie)"
+                    )
+            else:
+                ms = float(non_oracle[best_simple].get("rmse_mcse", 0.0))
+                mc = float(non_oracle[best_complex].get("rmse_mcse", 0.0))
+                comb_2sig = 2.0 * ((ms ** 2 + mc ** 2) ** 0.5)
+                if rs <= rc + comb_2sig or dgp_id == base_dgp:
+                    verdict = "outperforms or ties" if rs <= rc + comb_2sig else "serves as validity baseline"
+                    non_win_cells.append(
+                        f"{dgp_id}: {best_simple} (RMSE={rs:.3f}) {verdict} vs {best_complex} (RMSE={rc:.3f}, 2*MCSE={comb_2sig:.3f})"
+                    )
 
     declared_boundaries = [str(x) for x in (spec.get("confounding_or_bias_scenarios") or ()) if str(x).strip()]
     cards.append(
@@ -711,6 +816,21 @@ def audit_methodology_prose_deterministically(
                     "quote": _short_quote(sent),
                     "record": "prohibition: zero raw pipeline/JSON identifiers in reader prose",
                     "why": "Contains raw pipeline/JSON identifier (e.g. exploratory_deviation or simulation_cells) instead of plain English.",
+                }
+            )
+
+        # 5. First-person singular pronoun shift ("I evaluate", "I recommend", etc.) instead of plural academic voice ("we")
+        if re.search(
+            r"\bI\s+(?:evaluate|evaluated|examine|examined|recommend|conclude|find|found|compare|compared|show|note|observe|observed|assess|assessed|advise|report|define|defined|estimate|estimated|analyze|analyzed|investigate|propose|demonstrate)\b",
+            sent,
+        ):
+            findings.append(
+                {
+                    "severity": "error",
+                    "page": None,
+                    "quote": _short_quote(sent),
+                    "record": "voice contract: plural academic voice ('we', 'our') or third-person only; never singular 'I'",
+                    "why": "Shifts into first-person singular ('I ...') instead of consistent plural academic voice ('we ...').",
                 }
             )
 

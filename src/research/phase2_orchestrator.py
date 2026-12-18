@@ -1683,7 +1683,10 @@ def draft_and_compile_candidate_manuscript(
         "(`results.simulation_cells.<scenario>.<arm>.<metric>`, `results.named_contrasts.<scenario>.<armA>_vs_<armB>.<metric>.*`, "
         "and `results.empirical_illustration.*`).\n"
         "2. Enforce strict 2xMCSE discipline: compare `abs_diff` against `threshold_2mcse` from `results.named_contrasts` "
-        "and never declare a winner when `abs_diff <= threshold_2mcse`. NEVER use unnegated universal-superiority "
+        "and never declare a winner when `abs_diff <= threshold_2mcse`. Conversely, when `exceeds_2mcse == True` yet "
+        "`abs_diff < 0.003` (so 3-decimal rounded values appear equal or within 0.002), state that the estimators "
+        "'differ by less than 0.002 on RMSE, though statistically distinguishable under paired replications'—NEVER "
+        "call such a contrast a 'tie' or say they 'tie on RMSE'. NEVER use unnegated universal-superiority "
         "phrases ('uniformly superior', 'uniformly dominates', 'uniformly outperforms', 'outperforms across all scenarios', "
         "'universally beats'); frame all comparisons as regime-conditional with explicit tie/non-win boundaries.\n"
         "3. Use clean reader-facing scenario and estimator names in running prose (e.g., 'the Outcome-ICS Stress Scenario' "
@@ -1693,7 +1696,8 @@ def draft_and_compile_candidate_manuscript(
         + "6. Obey every PROHIBITION in the Claim Cards, Section Contract, and Frozen Display Schemas (never claim uncomputed metrics like "
         "Spearman rank correlation, never state all Table 1 columns carry MCSEs, never claim an Oracle arm was "
         "excluded from Table 1 if Table 1 includes it, and never present unexecuted DGP factor levels or sensitivity grids as executed).\n"
-        "7. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
+        "7. Maintain consistent first-person-plural academic voice ('we', 'our') or third-person voice across all sections; NEVER use first-person singular ('I', 'my').\n"
+        "8. Return ONLY clean LaTeX body text for the requested section (no \\documentclass, no markdown fences)."
     )
     has_emp_displays = (
         (cdir / "tables" / "emp_tab2_illustration.tex").is_file()
