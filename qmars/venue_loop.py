@@ -142,6 +142,7 @@ def ensure_empirical_sensitivity_appendix(
     run_dir: str | Path,
     *,
     compile_pdf: bool = True,
+    overwrite_table: bool = False,
 ) -> bool:
     """Deterministically wire `tables/cau_tab_a1_sensitivity.tex` into `\\appendix` using verified `\\val{}` macros."""
     rdir = Path(run_dir)
@@ -152,7 +153,11 @@ def ensure_empirical_sensitivity_appendix(
         return False
 
     tex = tex_p.read_text(encoding="utf-8", errors="replace")
-    if "\\input{tables/cau_tab_a1_sensitivity" in tex:
+    if "\x0bal{" in tex:
+        tex = tex.replace("\x0bal{", "\\val{")
+        tex_p.write_text(tex, encoding="utf-8")
+    already_wired = "\\input{tables/cau_tab_a1_sensitivity" in tex
+    if already_wired and not overwrite_table:
         return False
 
     num_txt = num_p.read_text(encoding="utf-8", errors="replace")
@@ -227,6 +232,57 @@ def ensure_empirical_sensitivity_appendix(
         else ""
     )
 
+    has_ipw_attr = "results.v10_sensitivity_battery.ipw_outcome_attrition.estimate" in num_txt
+    ipw_attr_row = (
+        "Outcome-Attrition IPW Regression & "
+        "\\val{results.v10_sensitivity_battery.ipw_outcome_attrition.estimate} & "
+        "\\val{results.v10_sensitivity_battery.ipw_outcome_attrition.se} & "
+        "[\\val{results.v10_sensitivity_battery.ipw_outcome_attrition.ci_lower}, "
+        "\\val{results.v10_sensitivity_battery.ipw_outcome_attrition.ci_upper}] & "
+        "\\val{results.v10_sensitivity_battery.ipw_outcome_attrition.n_obs} \\\\\n"
+        if has_ipw_attr
+        else ""
+    )
+    has_direct_refit = "results.v10_sensitivity_battery.same_wave_attitudes_direct_refit.estimate" in num_txt
+    _spec_txt = (rdir / "research_spec.json").read_text(encoding="utf-8", errors="replace") if (rdir / "research_spec.json").is_file() else ""
+    direct_refit_lbl = (
+        "Concurrent Coursework Refit (+ Math Credits)"
+        if "X3TCREDMAT" in _spec_txt
+        else "Direct-Association Refit (+ Same-Wave Attitudes)"
+    )
+    direct_refit_row = (
+        f"{direct_refit_lbl} & "
+        "\\val{results.v10_sensitivity_battery.same_wave_attitudes_direct_refit.estimate} & "
+        "\\val{results.v10_sensitivity_battery.same_wave_attitudes_direct_refit.se} & "
+        "[\\val{results.v10_sensitivity_battery.same_wave_attitudes_direct_refit.ci_lower}, "
+        "\\val{results.v10_sensitivity_battery.same_wave_attitudes_direct_refit.ci_upper}] & "
+        "\\val{results.v10_sensitivity_battery.same_wave_attitudes_direct_refit.n_obs} \\\\\n"
+        if has_direct_refit
+        else ""
+    )
+    has_x2_refit = "results.v10_sensitivity_battery.grade11_x2_pretreatment_refit.estimate" in num_txt
+    x2_refit_row = (
+        "Grade-11 Pre-Treatment Refit (+ 11th-Grade Math \\& SES) & "
+        "\\val{results.v10_sensitivity_battery.grade11_x2_pretreatment_refit.estimate} & "
+        "\\val{results.v10_sensitivity_battery.grade11_x2_pretreatment_refit.se} & "
+        "[\\val{results.v10_sensitivity_battery.grade11_x2_pretreatment_refit.ci_lower}, "
+        "\\val{results.v10_sensitivity_battery.grade11_x2_pretreatment_refit.ci_upper}] & "
+        "\\val{results.v10_sensitivity_battery.grade11_x2_pretreatment_refit.n_obs} \\\\\n"
+        if has_x2_refit
+        else ""
+    )
+    has_cont_dr = "results.v10_sensitivity_battery.continuous_dose_response_1sd.estimate" in num_txt
+    cont_dr_row = (
+        "Continuous Exposure Dose-Response ($+1$ SD) & "
+        "\\val{results.v10_sensitivity_battery.continuous_dose_response_1sd.estimate} & "
+        "\\val{results.v10_sensitivity_battery.continuous_dose_response_1sd.se} & "
+        "[\\val{results.v10_sensitivity_battery.continuous_dose_response_1sd.ci_lower}, "
+        "\\val{results.v10_sensitivity_battery.continuous_dose_response_1sd.ci_upper}] & "
+        "\\val{results.v10_sensitivity_battery.continuous_dose_response_1sd.n_obs} \\\\\n"
+        if has_cont_dr
+        else ""
+    )
+
     tables_dir = rdir / "tables"
     tables_dir.mkdir(parents=True, exist_ok=True)
     tab_tex = (
@@ -236,7 +292,8 @@ def ensure_empirical_sensitivity_appendix(
         f"\\caption{{Sensitivity, Covariate Multiple Imputation ($M={m_imp_macro}$ Barnard--Rubin), and Overlap Robustness Summary}}\n"
         "\\label{tab:cau_tab_a1_sensitivity}\n"
         "\\small\n"
-        "\\begin{tabular}{lcccc}\n"
+        "\\setlength{\\tabcolsep}{4.0pt}\n"
+        "\\begin{tabular}{p{5.4cm}cccc}\n"
         "\\toprule\n"
         "Specification & Estimate & SE & 95\\% CI & Analytic $n$ \\\\\n"
         "\\midrule\n"
@@ -244,7 +301,11 @@ def ensure_empirical_sensitivity_appendix(
         + missing_ind_row
         + f"Covariate Multiple Imputation ($M={m_imp_macro}$, Barnard--Rubin) & \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.estimate}} & \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.se}} & [\\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_lower}}, \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.ci_upper}}] & \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.n_obs}} \\\\\n"
         f"Overlap-Trimmed Doubly Robust AIPW{trim_label_sfx} & \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.estimate}} & \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.se}} & [\\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_lower}}, \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.ci_upper}}] & \\val{{results.v10_sensitivity_battery.overlap_trimmed_aipw.n_retained}} \\\\\n"
-        "\\bottomrule\n"
+        + ipw_attr_row
+        + direct_refit_row
+        + x2_refit_row
+        + cont_dr_row
+        + "\\bottomrule\n"
         "\\end{tabular}\n"
         "\\begin{tablenotes}\\footnotesize\n"
         f"\\item \\textit{{Note.}} Covariate multiple imputation imputes $\\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.n_missing_cells_imputed}}$ missing baseline covariate cells across $M = {m_imp_macro}$ stochastic draws among students with observed treatment and outcome (fraction of missing information $\\mathrm{{FMI}} = \\val{{results.v10_sensitivity_battery.multiple_imputation_rubin.fraction_missing_information}}$)."
@@ -256,21 +317,30 @@ def ensure_empirical_sensitivity_appendix(
     )
     (tables_dir / "cau_tab_a1_sensitivity.tex").write_text(tab_tex, encoding="utf-8")
 
-    app_block = (
-        "\n\\appendix\n"
-        "\\section{Sensitivity, Multiple Imputation, and Overlap Robustness Appendix}\\label{app:sensitivity}\n"
-        f"Table~\\ref{{tab:cau_tab_a1_sensitivity}} reports the executed multiple-imputation ($M = {m_imp_macro}$ stochastic draws "
-        "pooled via Barnard--Rubin small-sample degrees of freedom), common-support overlap-trimmed doubly robust "
-        "AIPW, and omitted-variable sensitivity bounds corresponding to the primary design.\n\n"
-        "\\input{tables/cau_tab_a1_sensitivity}\n\n"
-    )
-    if "\\printbibliography" in tex:
-        updated_tex = re.sub(r"(\\printbibliography(?:\[[^\]]*\])?)", r"\1\n" + app_block.replace("\\", r"\\"), tex, count=1)
-    elif "\\end{document}" in tex:
-        updated_tex = tex.replace("\\end{document}", app_block + "\\end{document}")
+    if already_wired:
+        updated_tex = re.sub(
+            r"multiple-imputation\s*\(\$M\s*=\s*5\$\s+stochastic draws",
+            lambda _m: f"multiple-imputation ($M = {m_imp_macro}$ stochastic draws",
+            tex,
+        )
+        if updated_tex != tex:
+            tex_p.write_text(updated_tex, encoding="utf-8")
     else:
-        return False
-    tex_p.write_text(updated_tex, encoding="utf-8")
+        app_block = (
+            "\n\\appendix\n"
+            "\\section{Sensitivity, Multiple Imputation, and Overlap Robustness Appendix}\\label{app:sensitivity}\n"
+            f"Table~\\ref{{tab:cau_tab_a1_sensitivity}} reports the executed multiple-imputation ($M = {m_imp_macro}$ stochastic draws "
+            "pooled via Barnard--Rubin small-sample degrees of freedom), common-support overlap-trimmed doubly robust "
+            "AIPW, and omitted-variable sensitivity bounds corresponding to the primary design.\n\n"
+            "\\input{tables/cau_tab_a1_sensitivity}\n\n"
+        )
+        if "\\printbibliography" in tex:
+            updated_tex = re.sub(r"(\\printbibliography(?:\[[^\]]*\])?)", r"\1\n" + app_block.replace("\\", r"\\"), tex, count=1)
+        elif "\\end{document}" in tex:
+            updated_tex = tex.replace("\\end{document}", app_block + "\\end{document}")
+        else:
+            return False
+        tex_p.write_text(updated_tex, encoding="utf-8")
 
     if compile_pdf and shutil.which("pdflatex"):
         pdflatex_bin = shutil.which("pdflatex") or "pdflatex"
@@ -311,18 +381,20 @@ def ensure_empirical_table3_heterogeneity_placebo(
 
     num_txt = num_p.read_text(encoding="utf-8", errors="replace")
     use_csname = "\\csname num@" in num_txt and "\\defineval{" not in num_txt
+    kept_num_lines = [
+        ln for ln in num_txt.splitlines() if "results.v11_heterogeneity_placebo." not in ln
+    ]
 
     new_macro_lines: list[str] = []
 
     def _emit_macro(k: str, v: Any) -> None:
-        if k in num_txt:
-            return
         if isinstance(v, bool):
             fmt = "1" if v else "0"
         elif isinstance(v, int):
-            fmt = f"{v:,}"
+            fmt = f"{v:,}".replace(",", "{,}") if use_csname else f"{v:,}"
         elif isinstance(v, float):
-            fmt = f"{v:.3f}" if abs(v) >= 0.001 or v == 0.0 else f"{v:.4f}"
+            raw_f = f"{v:.3f}" if abs(v) >= 0.001 or v == 0.0 else f"{v:.4f}"
+            fmt = raw_f.replace("-", r"\ensuremath{-}", 1) if raw_f.startswith("-") else raw_f
         else:
             fmt = str(v)
         if use_csname:
@@ -362,7 +434,7 @@ def ensure_empirical_table3_heterogeneity_placebo(
                 _emit_macro(f"{pfx_p}.{fld}", pl[fld])
 
     if new_macro_lines:
-        num_p.write_text(num_txt.rstrip() + "\n" + "\n".join(new_macro_lines) + "\n", encoding="utf-8")
+        num_p.write_text("\n".join(kept_num_lines + new_macro_lines).strip() + "\n", encoding="utf-8")
 
     if not subgroups and not pl.get("executed"):
         return False
@@ -409,7 +481,8 @@ def ensure_empirical_table3_heterogeneity_placebo(
         "\\caption{Subgroup Moderation Heterogeneity (with Benjamini--Hochberg FDR $q$-Values) and Pre-Exposure Negative-Control Placebo Falsification}\n"
         "\\label{tab:cau_tab3_heterogeneity_placebo}\n"
         "\\scriptsize\n"
-        "\\begin{tabular}{lccccc}\n"
+        "\\setlength{\\tabcolsep}{3.0pt}\n"
+        "\\begin{tabular}{p{4.8cm}ccccc}\n"
         "\\toprule\n"
         "Subgroup / Falsification Check & $n$ & Estimate & SE & 95\\% CI & Heterogeneity / Placebo Test \\\\\n"
         "\\midrule\n"
@@ -433,7 +506,16 @@ def ensure_empirical_table3_heterogeneity_placebo(
             "alongside a pre-exposure negative-control placebo falsification test (Panel B).\n\n"
             "\\input{tables/cau_tab3_heterogeneity_placebo}\n\n"
         )
-        if "\\input{tables/cau_tab_a1_sensitivity}" in tex:
+        disc_m = re.search(
+            r"(?m)^[ \t]*\\section\*?\{[^}\n]*(?:Discussion|Conclusion|Implications|General Discussion)[^}\n]*\}",
+            tex,
+        )
+        app_m = re.search(r"(?m)^[ \t]*\\appendix\b", tex)
+        if disc_m:
+            tex = tex[: disc_m.start()] + block3 + tex[disc_m.start() :]
+        elif app_m:
+            tex = tex[: app_m.start()] + block3 + tex[app_m.start() :]
+        elif "\\input{tables/cau_tab_a1_sensitivity}" in tex:
             tex = tex.replace(
                 "\\input{tables/cau_tab_a1_sensitivity}",
                 "\\input{tables/cau_tab_a1_sensitivity}\n" + block3,
@@ -648,6 +730,24 @@ def execute_empirical_venue_repairs(
             p_copy = {**dict(p), "doi": p_doi}
             uncited_candidates.append(p_copy)
             if pid not in existing_bib_keys:
+                j_meta = p.get("journal") if isinstance(p.get("journal"), Mapping) else {}
+                raw_venue = str(
+                    p.get("venue")
+                    or (j_meta.get("name") if isinstance(j_meta, Mapping) else "")
+                    or p.get("publicationVenue")
+                    or p.get("publisher")
+                    or ""
+                ).strip()
+                if not raw_venue or raw_venue.lower() == "journal":
+                    if pid.lower().startswith("arxiv:"):
+                        raw_venue = f"arXiv preprint arXiv:{pid.split(':', 1)[1]}"
+                    elif any(tok in p_doi.lower() for tok in ("etd", "dissertation", "gradschool", "thesis")):
+                        raw_venue = "Doctoral Dissertation"
+                    elif "10.18260/" in p_doi.lower():
+                        raw_venue = "ASEE Annual Conference Proceedings"
+                    else:
+                        # Skip records with missing journal metadata so incomplete `journal = {Journal}` entries never enter BibTeX
+                        continue
                 new_bib_records.append(
                     {
                         "bib_key": pid,
@@ -655,7 +755,7 @@ def execute_empirical_venue_repairs(
                         "authors": p.get("authors") or ["Anonymous"],
                         "title": p.get("title") or "Untitled",
                         "year": p.get("year") or 2022,
-                        "venue": p.get("venue") or "Journal",
+                        "venue": raw_venue,
                         "volume": p.get("volume") or "",
                         "number": p.get("number") or "",
                         "pages": p.get("pages") or "",

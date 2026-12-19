@@ -1110,9 +1110,22 @@ def plan_from_spec(spec: dict, frame_meta: dict, frame_columns: list[str]) -> Ca
     frame = pd.DataFrame(columns=list(frame_columns))
     covariates = plan_covariates(frame, list(spec.get("adjustment_set") or []))
     population_name = "overlap_05_95" if overlap else "analytic"
-    primary = str(spec.get("primary_method") or "")
-    excluded = {str(m) for m in (spec.get("exclude_methods") or [])}
-    declared = [primary, *list(spec.get("secondary_methods") or []), str(spec.get("comparator_method") or "")]
+    def _extract_engine_method(raw_m: object) -> str:
+        import re as _re
+
+        s = str(raw_m or "").strip()
+        if s in ENGINE_METHODS:
+            return s
+        m_hit = _re.match(r"^(M\d+)\b", s)
+        return m_hit.group(1) if (m_hit and m_hit.group(1) in ENGINE_METHODS) else s
+
+    primary = _extract_engine_method(spec.get("primary_method") or "")
+    excluded = {_extract_engine_method(m) for m in (spec.get("exclude_methods") or [])}
+    declared = [
+        primary,
+        *[_extract_engine_method(m) for m in list(spec.get("secondary_methods") or [])],
+        _extract_engine_method(spec.get("comparator_method") or ""),
+    ]
     methods = [m for m in declared if m in ENGINE_METHODS and m not in excluded]
     if primary not in methods:
         raise EngineError(

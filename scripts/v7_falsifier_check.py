@@ -92,11 +92,15 @@ def _call_anthropic(
         full_prompt = (
             f"{payload['prompt']}\n\n=== RENDERED MANUSCRIPT PDF TEXT (BY PAGE) ===\n{pdf_text}"
         )
+        eff_cfg = dict(config or {})
+        eff_cli_cfg = dict(eff_cfg.get("claude_cli") or {})
+        eff_cli_cfg.setdefault("timeout_sec", 480)
+        eff_cfg["claude_cli"] = eff_cli_cfg
         cli_res = call_claude_detailed(
             prompt=full_prompt,
             model=model,
             backend="cli",
-            config=config,
+            config=eff_cfg,
             max_tokens=int(max_tokens),
             effort=p1j.OUTPUT_EFFORT,
             unsupported_param_policy="warn",

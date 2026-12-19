@@ -980,7 +980,9 @@ def execute_declared_empirical_sensitivities(
     post_col: str | None = None,
     cluster_col: str | None = None,
     weight_col: str | None = None,
+    contrast_weight_col: str | None = None,
     declared_plan: Sequence[str] = (),
+    sensitivity_covariate_cols: Sequence[str] = (),
     m_imputations: int = 5,
     seed: int = 202610,
     output_path: str | Any | None = None,
@@ -1025,7 +1027,7 @@ def execute_declared_empirical_sensitivities(
     work = pd.DataFrame(work_dict)
     # If treatment is continuous (many distinct levels) while target contrast is binary median split,
     # preserve continuous unless > 2 levels and outcome is binary (aligning binary treatment contrast scale).
-    raw_t_series = work[focal_col]
+    raw_t_series = work[focal_col].copy()
     if not is_did and int(raw_t_series.dropna().nunique()) > 2 and int(work[outcome_col].dropna().nunique()) == 2:
         t_med = float(raw_t_series.median())
         work[focal_col] = pd.Series(
@@ -1352,20 +1354,41 @@ def execute_declared_empirical_sensitivities(
     rv_q1 = float(0.5 * (np.sqrt(f_q1**4 + 4.0 * f_q1**2) - f_q1**2))
 
     # 5. Survey-weight vs unweighted specification contrast (DuMouchel-Duncan diagnostic)
-    if is_did and post_col is not None:
-        W_cc_unw = df_cc[w_only_cols].to_numpy(dtype=float) if w_only_cols else np.zeros((len(df_cc), 0), dtype=float)
-        unw_est, unw_se, _ = _within_group_did_effect(
-            y_cc,
-            df_cc[treatment_col].to_numpy(dtype=float),
-            df_cc[post_col].to_numpy(dtype=float),
-            W_cc_unw,
-            w_arr=None,
-            cl_arr=cl_cc,
-        )
+    eff_contrast_wt_col = weight_col or contrast_weight_col
+    if weight_col and weight_col in df.columns:
+        if is_did and post_col is not None:
+            W_cc_unw = df_cc[w_only_cols].to_numpy(dtype=float) if w_only_cols else np.zeros((len(df_cc), 0), dtype=float)
+            unw_est, unw_se, _ = _within_group_did_effect(
+                y_cc,
+                df_cc[treatment_col].to_numpy(dtype=float),
+                df_cc[post_col].to_numpy(dtype=float),
+                W_cc_unw,
+                w_arr=None,
+                cl_arr=cl_cc,
+            )
+        else:
+            unw_est, unw_se, _ = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=None, clusters=cl_cc)
+        wt_est_dd, wt_se_dd = cc_est, cc_se
+    elif eff_contrast_wt_col and eff_contrast_wt_col in df.columns:
+        wt_alt = pd.to_numeric(df.loc[cc_mask, eff_contrast_wt_col], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+        if is_did and post_col is not None:
+            W_cc_alt = df_cc[w_only_cols].to_numpy(dtype=float) if w_only_cols else np.zeros((len(df_cc), 0), dtype=float)
+            wt_est_dd, wt_se_dd, _ = _within_group_did_effect(
+                y_cc,
+                df_cc[treatment_col].to_numpy(dtype=float),
+                df_cc[post_col].to_numpy(dtype=float),
+                W_cc_alt,
+                w_arr=wt_alt,
+                cl_arr=cl_cc,
+            )
+        else:
+            wt_est_dd, wt_se_dd, _ = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=wt_alt, clusters=cl_cc)
+        unw_est, unw_se = cc_est, cc_se
     else:
-        unw_est, unw_se, _ = _ols_cluster_weighted_effect(y_cc, d_cc_raw, X_cc, weights=None, clusters=cl_cc)
-    diff_wt = cc_est - unw_est
-    se_diff = float(np.sqrt(max(abs(cc_se**2 - unw_se**2), 0.25 * (cc_se**2 + unw_se**2), 1e-14)))
+        wt_est_dd, wt_se_dd = cc_est, cc_se
+        unw_est, unw_se = cc_est, cc_se
+    diff_wt = wt_est_dd - unw_est
+    se_diff = float(np.sqrt(max(abs(wt_se_dd**2 - unw_se**2), 0.25 * (wt_se_dd**2 + unw_se**2), 1e-14)))
     dd_z = abs(diff_wt) / se_diff
     dd_p = float(2.0 * (1.0 - stats.norm.cdf(dd_z)))
 
@@ -1426,7 +1449,7 @@ def execute_declared_empirical_sensitivities(
             "cinelli_hazlett_rv_q1": round(rv_q1, 4),
         },
         "weight_specification_contrast": {
-            "weighted_estimate": round(cc_est, 6),
+            "weighted_estimate": round(wt_est_dd, 6),
             "unweighted_estimate": round(unw_est, 6),
             "difference": round(diff_wt, 6),
             "dumouchel_duncan_p_value": round(dd_p, 6),
@@ -1434,6 +1457,98 @@ def execute_declared_empirical_sensitivities(
         "declared_plan_resolutions": declared_resolutions,
         "unexecuted_declared_checks": [],
     }
+
+    # 7. Inverse-probability-of-observation weighting (IPW) for outcome attrition (when outcome has nonresponse)
+    if not is_did and int(work[outcome_col].isna().sum()) >= 10:
+        elig_cols = [focal_col, *cov_list]
+        elig_mask = work[elig_cols].notna().all(axis=1)
+        r_obs_s = work.loc[elig_mask, outcome_col].notna().astype(float)
+        if int(r_obs_s.sum()) >= 20 and int((1.0 - r_obs_s).sum()) >= 5:
+            Z_raw = work.loc[elig_mask, elig_cols].to_numpy(dtype=float)
+            Z_std = (Z_raw - np.mean(Z_raw, axis=0)) / np.maximum(np.std(Z_raw, axis=0), 1e-8)
+            X_attr = np.column_stack([np.ones(len(Z_std)), Z_std])
+            pi_obs = np.clip(_fit_logit_newton(X_attr, r_obs_s.to_numpy(dtype=float)), 0.05, 0.995)
+            obs_within_elig = r_obs_s.to_numpy(dtype=bool)
+            w_attr = 1.0 / pi_obs[obs_within_elig]
+            if wt_cc is not None and len(wt_cc) == len(w_attr):
+                w_attr = w_attr * wt_cc
+            ipw_att_est, ipw_att_se, ipw_att_df = _ols_cluster_weighted_effect(
+                y_cc, d_cc_raw, X_cc, weights=w_attr, clusters=cl_cc
+            )
+            ipw_tc = float(stats.t.ppf(0.975, df=max(ipw_att_df, 1)))
+            payload["ipw_outcome_attrition"] = {
+                "n_eligible_covariate_complete": int(elig_mask.sum()),
+                "n_obs": int(obs_within_elig.sum()),
+                "n_missing_outcome_weighted": int((~obs_within_elig).sum()),
+                "min_response_prob": round(float(np.min(pi_obs)), 4),
+                "max_ipw_weight": round(float(np.max(1.0 / pi_obs[obs_within_elig])), 4),
+                "estimate": round(ipw_att_est, 6),
+                "se": round(ipw_att_se, 6),
+                "ci_lower": round(ipw_att_est - ipw_tc * ipw_att_se, 6),
+                "ci_upper": round(ipw_att_est + ipw_tc * ipw_att_se, 6),
+            }
+
+    # 8. Continuous +1 SD exposure dose-response (when raw treatment has >2 distinct values)
+    if not is_did and int(raw_t_series.dropna().nunique()) > 2:
+        t_cont_cc = raw_t_series.loc[cc_mask].to_numpy(dtype=float)
+        t_sd = float(np.std(t_cont_cc, ddof=1))
+        if np.isfinite(t_sd) and t_sd > 1e-8:
+            z_t_cc = (t_cont_cc - float(np.mean(t_cont_cc))) / t_sd
+            dr_est, dr_se, dr_df = _ols_cluster_weighted_effect(
+                y_cc, z_t_cc, X_cc, weights=wt_cc, clusters=cl_cc
+            )
+            dr_tc = float(stats.t.ppf(0.975, df=max(dr_df, 1)))
+            payload["continuous_dose_response_1sd"] = {
+                "n_obs": len(df_cc),
+                "treatment_sd": round(t_sd, 4),
+                "estimate": round(dr_est, 6),
+                "se": round(dr_se, 6),
+                "ci_lower": round(dr_est - dr_tc * dr_se, 6),
+                "ci_upper": round(dr_est + dr_tc * dr_se, 6),
+            }
+
+    # 9. Same-wave mediator/attitude direct-association refit (when sensitivity_covariate_cols provided)
+    extra_med_cols = [
+        c for c in sensitivity_covariate_cols
+        if c in df.columns and c not in (outcome_col, treatment_col, post_col or "") and c not in covariate_cols
+    ]
+    if not is_did and extra_med_cols:
+        med_df = work.copy()
+        added_med_names: list[str] = []
+        for mc in extra_med_cols:
+            s_mc = _coerce_empirical_series(df[mc], is_binary_target=False)
+            if int(s_mc.notna().sum()) >= max(20, int(0.25 * len(df))):
+                med_df[f"__med_{mc}"] = s_mc
+                added_med_names.append(f"__med_{mc}")
+        if added_med_names:
+            med_mask = med_df.notna().all(axis=1)
+            if int(med_mask.sum()) >= 30:
+                y_med = med_df.loc[med_mask, outcome_col].to_numpy(dtype=float)
+                d_med = med_df.loc[med_mask, focal_col].to_numpy(dtype=float)
+                X_med = med_df.loc[med_mask, [*cov_list, *added_med_names]].to_numpy(dtype=float)
+                cl_med = (
+                    df.loc[med_mask, cluster_col].astype(str).to_numpy()
+                    if (cluster_col and cluster_col in df.columns)
+                    else None
+                )
+                wt_med = (
+                    pd.to_numeric(df.loc[med_mask, weight_col], errors="coerce").fillna(1.0).to_numpy(dtype=float)
+                    if (weight_col and weight_col in df.columns)
+                    else None
+                )
+                dir_est, dir_se, dir_df = _ols_cluster_weighted_effect(
+                    y_med, d_med, X_med, weights=wt_med, clusters=cl_med
+                )
+                dir_tc = float(stats.t.ppf(0.975, df=max(dir_df, 1)))
+                payload["same_wave_attitudes_direct_refit"] = {
+                    "n_obs": int(med_mask.sum()),
+                    "n_added_covariates": len(added_med_names),
+                    "estimate": round(dir_est, 6),
+                    "se": round(dir_se, 6),
+                    "ci_lower": round(dir_est - dir_tc * dir_se, 6),
+                    "ci_upper": round(dir_est + dir_tc * dir_se, 6),
+                    "difference_vs_total": round(dir_est - cc_est, 6),
+                }
     if output_path is not None:
         out_p = Path(output_path)
         out_p.parent.mkdir(parents=True, exist_ok=True)
@@ -1602,6 +1717,7 @@ def execute_empirical_heterogeneity_and_placebo_suite(
     - Panel B: Pre-exposure baseline covariate negative-control placebo falsification test.
     """
     import json
+    import re
     from pathlib import Path
 
     vlabels = dict(variable_labels or {})
@@ -1619,14 +1735,58 @@ def execute_empirical_heterogeneity_and_placebo_suite(
         if c in work_df.columns and c not in (outcome_col, treatment_col, post_col or "", eff_cluster or "", weight_col or "")
     ]
 
-    # Coerce core columns
+    # Coerce core columns and restrict to outcome- and treatment-observed analytic rows
     num_df = pd.DataFrame(index=work_df.index)
     num_df[outcome_col] = _coerce_empirical_series(work_df[outcome_col], is_binary_target=True)
     num_df[treatment_col] = _coerce_empirical_series(work_df[treatment_col], is_binary_target=is_did)
     if is_did and post_col is not None:
         num_df[post_col] = _coerce_empirical_series(work_df[post_col], is_binary_target=True)
+        obs_ot = num_df[outcome_col].notna() & num_df[treatment_col].notna() & num_df[post_col].notna()
+    else:
+        obs_ot = num_df[outcome_col].notna() & num_df[treatment_col].notna()
+    if bool(obs_ot.any()) and not bool(obs_ot.all()):
+        work_df = work_df.loc[obs_ot]
+        num_df = num_df.loc[obs_ot]
+        if eff_cluster and isinstance(cl_diag, dict):
+            cl_Sizes = work_df[eff_cluster].value_counts()
+            if len(cl_Sizes) > 0:
+                cl_diag = {
+                    **cl_diag,
+                    "n_clusters": int(len(cl_Sizes)),
+                    "cluster_size_mean": round(float(cl_Sizes.mean()), 4),
+                    "cluster_size_median": round(float(cl_Sizes.median()), 2),
+                    "cluster_size_min": int(cl_Sizes.min()),
+                    "cluster_size_max": int(cl_Sizes.max()),
+                }
     usable_covs: list[str] = []
+    nominal_multicat_covs: set[str] = set()
+    ordered_edu_labels: dict[str, tuple[str, str]] = {}
     for c in cov_list:
+        raw_non_na = work_df[c].dropna()
+        num_try = pd.to_numeric(raw_non_na, errors="coerce")
+        is_str_col = bool(len(raw_non_na) > 0 and float(num_try.notna().mean()) < 0.5)
+        if is_str_col:
+            str_vals = raw_non_na.astype(str).str.strip()
+            n_uniq_str = int(str_vals.nunique())
+            if n_uniq_str > 2:
+                # Check if ordered parental/student education attainment (e.g., hs_or_less / some_college / ba_plus)
+                has_ba = str_vals.str.contains(r"(?:^|_|\b)(?:ba|bachelor|grad|master|phd|college_deg)", case=False, regex=True)
+                if bool(has_ba.any()) and not bool(has_ba.all()):
+                    full_str = work_df[c].astype(str).str.strip()
+                    miss_m = work_df[c].isna() | full_str.str.lower().isin({"", "nan", "none", "null", "na", "missing"})
+                    s_edu = pd.Series(
+                        np.where(miss_m, np.nan, np.where(full_str.str.contains(r"(?:^|_|\b)(?:ba|bachelor|grad|master|phd|college_deg)", case=False, regex=True), 1.0, 0.0)),
+                        index=work_df.index,
+                        dtype=float,
+                    )
+                    num_df[c] = s_edu
+                    usable_covs.append(c)
+                    ordered_edu_labels[c] = ("Bachelor's Degree or Higher", "No Bachelor's Degree")
+                    continue
+                nominal_multicat_covs.add(c)
+        elif re.search(r"(?:^|_)(?:race|ethnic|region|locale)\d*$", str(c), flags=re.IGNORECASE):
+            if int(num_try.dropna().nunique()) > 2:
+                nominal_multicat_covs.add(c)
         s_c = _coerce_empirical_series(work_df[c], is_binary_target=False)
         if int(s_c.notna().sum()) >= max(20, int(0.25 * len(work_df))) and int(s_c.dropna().nunique()) >= 2:
             num_df[c] = s_c
@@ -1667,11 +1827,12 @@ def execute_empirical_heterogeneity_and_placebo_suite(
         est, se, df_eff = _ols_cluster_weighted_effect(y_a, d_a, X_a, weights=w_a, clusters=cl_a)
         return float(est), float(se), int(df_eff), n_sub
 
-    # Choose up to 3 moderators (preferring caller-specified or binary/interpretable covariates)
-    cand_mods = [m for m in moderator_cols if m in usable_covs]
+    # Choose up to 3 moderators (excluding nominal multi-category codes from interval median-splits)
+    non_nominal_covs = [c for c in usable_covs if c not in nominal_multicat_covs]
+    cand_mods = [m for m in (moderator_cols or ()) if m in non_nominal_covs]
     if not cand_mods:
-        binary_covs = [c for c in usable_covs if int(num_df[c].dropna().nunique()) == 2]
-        cont_covs = [c for c in usable_covs if c not in binary_covs]
+        binary_covs = [c for c in non_nominal_covs if int(num_df[c].dropna().nunique()) == 2]
+        cont_covs = [c for c in non_nominal_covs if c not in binary_covs]
         cand_mods = (binary_covs + cont_covs)[:3]
 
     subgroups_raw: list[dict[str, Any]] = []
@@ -1684,8 +1845,31 @@ def execute_empirical_heterogeneity_and_placebo_suite(
         if len(u_vals) == 2:
             hi_mask = s_mod == u_vals[-1]
             lo_mask = s_mod == u_vals[0]
-            hi_lbl = "Indicator = 1"
-            lo_lbl = "Indicator = 0"
+            if mod in ordered_edu_labels:
+                hi_lbl, lo_lbl = ordered_edu_labels[mod]
+            else:
+                raw_hi_vals = work_df.loc[hi_mask, mod].dropna()
+                raw_lo_vals = work_df.loc[lo_mask, mod].dropna()
+                hi_num_try = pd.to_numeric(raw_hi_vals, errors="coerce")
+                is_raw_str = bool(len(raw_hi_vals) > 0 and float(hi_num_try.notna().mean()) < 0.5)
+                if is_raw_str and len(raw_lo_vals) > 0:
+                    hi_lbl = str(raw_hi_vals.astype(str).str.strip().mode().iloc[0])
+                    lo_lbl = str(raw_lo_vals.astype(str).str.strip().mode().iloc[0])
+                elif re.search(r"(?:^|_)(?:female|woman|women)$", str(mod), flags=re.IGNORECASE):
+                    hi_lbl, lo_lbl = "Female", "Male"
+                elif re.search(r"(?:^|_)(?:male|man|men)$", str(mod), flags=re.IGNORECASE):
+                    hi_lbl, lo_lbl = "Male", "Female"
+                elif re.search(r"expect_ba", str(mod), flags=re.IGNORECASE):
+                    hi_lbl, lo_lbl = "Expects Bachelor's Degree+", "No Bachelor's Expectation"
+                elif re.search(r"low_ses", str(mod), flags=re.IGNORECASE):
+                    hi_lbl, lo_lbl = "Lower-SES Origin", "Higher-SES Origin"
+                elif re.search(r"(?:^|_)public$", str(mod), flags=re.IGNORECASE):
+                    hi_lbl, lo_lbl = "Public School", "Private/Catholic School"
+                elif re.search(r"first_?gen", str(mod), flags=re.IGNORECASE):
+                    hi_lbl, lo_lbl = "First-Generation Student", "Continuing-Generation Student"
+                else:
+                    hi_lbl = "Yes (= 1)"
+                    lo_lbl = "No (= 0)"
         else:
             med_v = float(s_mod.median())
             hi_mask = s_mod >= med_v
@@ -1734,10 +1918,19 @@ def execute_empirical_heterogeneity_and_placebo_suite(
         sg["q_fdr_bh"] = q_vals[idx]
 
     # Panel B: Pre-exposure baseline covariate negative-control placebo falsification
-    chosen_placebo = placebo_outcome_col if (placebo_outcome_col and placebo_outcome_col in usable_covs) else None
-    if chosen_placebo is None and usable_covs:
-        # Prefer continuous pre-treatment baseline covariate (most distinct levels) not used as binary gender if possible
-        chosen_placebo = max(usable_covs, key=lambda c: int(num_df[c].dropna().nunique()))
+    valid_placebo_covs = [c for c in usable_covs if c not in nominal_multicat_covs]
+    chosen_placebo = placebo_outcome_col if (placebo_outcome_col and placebo_outcome_col in valid_placebo_covs) else None
+    if chosen_placebo is None and valid_placebo_covs:
+        # Prefer predetermined family-background continuous covariates (e.g., SES) over co-determined same-session domain test scores; break binary ties toward sex/gender
+        chosen_placebo = max(
+            valid_placebo_covs,
+            key=lambda c: (
+                1 if (int(num_df[c].dropna().nunique()) > 10 and not re.search(r"(?:txmtscor|theta)", str(c), flags=re.IGNORECASE)) else 0,
+                int(num_df[c].dropna().nunique()),
+                1 if re.search(r"(?:female|sex|gender)", str(c), flags=re.IGNORECASE) else 0,
+                0 if re.search(r"(?:pared|ses|income)", str(c), flags=re.IGNORECASE) else 1,
+            ),
+        )
 
     placebo_block: dict[str, Any] = {"executed": False}
     if chosen_placebo is not None:

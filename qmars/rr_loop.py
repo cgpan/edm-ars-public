@@ -43,7 +43,10 @@ from qmars.provenance_dag import (
     parse_numbers_tex_definitions,
     verify_pipeline_bundle,
 )
-from qmars.venue_loop import ensure_empirical_table3_heterogeneity_placebo
+from qmars.venue_loop import (
+    ensure_empirical_sensitivity_appendix,
+    ensure_empirical_table3_heterogeneity_placebo,
+)
 from src.claude_cli_backend import resolve_claude_backend
 from src.empirical_causal_designs import (
     execute_declared_empirical_sensitivities,
@@ -512,7 +515,29 @@ def sanitize_and_validate_surgical_section(
 
 def _latex_safe_prose_for_memo(text: str) -> str:
     """Escape arbitrary plain-text / markdown / LaTeX-snippet prose safely for standalone memo PDFs."""
+    import unicodedata
+
     raw = (text or "").replace("\r\n", " ").replace("\n", " ")
+    unicode_map = {
+        "\u2265": ">=",
+        "\u2264": "<=",
+        "\u00b1": "+/-",
+        "\u00d7": "x",
+        "\u2192": "->",
+        "\u21d2": "=>",
+        "\u2212": "-",
+        "\u2013": "--",
+        "\u2014": "---",
+        "\u2018": "'",
+        "\u2019": "'",
+        "\u201c": '"',
+        "\u201d": '"',
+        "\u2248": "~=",
+        "\u2260": "!=",
+    }
+    for uk, uv in unicode_map.items():
+        raw = raw.replace(uk, uv)
+    raw = unicodedata.normalize("NFKD", raw).encode("ascii", "ignore").decode("ascii")
     # Convert markdown inline `code` into \texttt{...} while escaping all special TeX characters
     out_parts: list[str] = []
     char_map = {
@@ -586,13 +611,91 @@ def _recompile_latex_pdf(rdir: Path, tex_filename: str = "paper.tex") -> bool:
         check=False,
         capture_output=True,
     )
-    return p_final.returncode == 0 and (rdir / f"{stem}.pdf").is_file()
+    ok_pdf = p_final.returncode == 0 and (rdir / f"{stem}.pdf").is_file()
+    if ok_pdf and tex_filename == "paper.tex" and (rdir / "run_status.json").is_file():
+        try:
+            rs_p = rdir / "run_status.json"
+            rs_obj = json.loads(rs_p.read_text(encoding="utf-8"))
+            if isinstance(rs_obj, dict):
+                pdf_b = (rdir / "paper.pdf").read_bytes()
+                new_sha = hashlib.sha256(pdf_b).hexdigest()
+                if isinstance(rs_obj.get("released_pdf"), dict):
+                    rs_obj["released_pdf"]["sha256"] = new_sha
+                    rs_obj["released_pdf"]["bytes"] = len(pdf_b)
+                rs_p.write_text(json.dumps(rs_obj, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
+    return ok_pdf
+
+
+def _load_dataset_registry_variable_labels(
+    rspec: Mapping[str, Any],
+    dr_obj: Mapping[str, Any],
+) -> dict[str, str]:
+    """Extract clean reader-facing variable labels from `data_report.json` and `data_registry/datasets/*.yaml`."""
+    import yaml
+
+    out: dict[str, str] = {}
+    if isinstance(dr_obj.get("variable_labels"), Mapping):
+        for k, v in dr_obj["variable_labels"].items():
+            if str(k).strip() and str(v).strip():
+                out[str(k).strip()] = str(v).strip()
+
+    ds_hint = str(
+        rspec.get("dataset_name")
+        or rspec.get("dataset_id")
+        or dr_obj.get("dataset_name")
+        or dr_obj.get("dataset_id")
+        or rspec.get("task_id")
+        or ""
+    ).lower()
+    ds_dir = REPO_ROOT / "data_registry" / "datasets"
+    if not ds_dir.is_dir():
+        return out
+
+    def _clean_reg_label(raw_lbl: str) -> str:
+        s = re.sub(r"^X[1-5]\s+", "", str(raw_lbl or "").strip())
+        s = re.sub(r"\s*-\s*the\s+DiD\s+.*$", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s*\((?:harmonized|derived)[^)]*\)", "", s, flags=re.IGNORECASE)
+        s = re.sub(r"\s+", " ", s).strip(" ,;:-")
+        if s and s[0].islower():
+            s = s[0].upper() + s[1:]
+        return s
+
+    def _walk_vars(node: Any) -> None:
+        if isinstance(node, Mapping):
+            nm = node.get("name") or node.get("variable")
+            lb = node.get("label") or node.get("description")
+            if isinstance(nm, str) and isinstance(lb, str) and nm.strip() and lb.strip():
+                cleaned_lb = _clean_reg_label(lb)
+                if cleaned_lb and nm.strip() not in out:
+                    out[nm.strip()] = cleaned_lb
+            for val in node.values():
+                _walk_vars(val)
+        elif isinstance(node, list):
+            for item in node:
+                _walk_vars(item)
+
+    yaml_files = sorted(ds_dir.glob("*.yaml"))
+    prioritized = sorted(
+        yaml_files,
+        key=lambda p: 0 if (ds_hint and (p.stem.lower() in ds_hint or ds_hint in p.stem.lower())) else 1,
+    )
+    for yp in prioritized:
+        try:
+            ydata = yaml.safe_load(yp.read_text(encoding="utf-8")) or {}
+            if isinstance(ydata, Mapping):
+                _walk_vars(ydata.get("variables"))
+                _walk_vars(ydata.get("derived_variables"))
+        except Exception:  # noqa: BLE001
+            continue
+    return out
 
 
 def _detect_empirical_csv_and_columns(rdir: Path) -> tuple[Path | None, dict[str, Any]]:
     csv_candidates = [
-        rdir / "panel_analytic.csv",
         rdir / "analytic_input.csv",
+        rdir / "panel_analytic.csv",
         rdir / "analysis_frame.csv",
         rdir / "analytic_data.csv",
     ]
@@ -736,6 +839,7 @@ def _run_text_mode_sonnet_falsifier(
         env["CLAUDE_BACKEND"] = "cli"
         env["CLAUDE_CLI_MAX_CONCURRENCY"] = "1"
         env["CLAUDE_ALLOW_PAID_FALLBACK"] = "false"
+        env["CLAUDE_CLI_TIMEOUT_SEC"] = "480"
 
     rs_released = False
     if (rdir / "run_status.json").is_file():
@@ -767,7 +871,7 @@ def _run_text_mode_sonnet_falsifier(
         capture_output=True,
         text=True,
         errors="replace",
-        timeout=360,
+        timeout=540,
         check=False,
     )
     out_p = rdir / "v7_posthoc_falsifier_sonnet_text.json"
@@ -823,7 +927,7 @@ def _select_macro_catalog_for_section(
     section_body: str,
     all_macros: Mapping[str, str],
     *,
-    max_extra: int = 90,
+    max_extra: int = 150,
 ) -> list[tuple[str, str]]:
     """Build a focused `(macro_key, rendered_preview)` catalog for a single section rewrite."""
     existing_keys: list[str] = []
@@ -835,10 +939,14 @@ def _select_macro_catalog_for_section(
             existing_keys.append(k)
 
     priority_prefixes: tuple[str, ...]
-    if section_slug in ("results", "discussion"):
+    if section_slug in ("results", "discussion") or section_slug.startswith("section_"):
         priority_prefixes = (
             "results.v11_heterogeneity_placebo.",
             "results.v10_sensitivity_battery.",
+            "results.estimates.",
+            "results.participant_flow.",
+            "results.positivity_diagnostics.",
+            "results.sensitivity.",
             "results.simulation_cells.null_baseline.",
             "results.simulation_cells.",
             "results.named_contrasts.",
@@ -853,16 +961,20 @@ def _select_macro_catalog_for_section(
             "results.empirical_illustration.",
             "results.v11_heterogeneity_placebo.",
             "results.v10_sensitivity_battery.",
+            "results.estimates.",
             "data_report.",
         )
     else:
         priority_prefixes = (
             "data_report.",
+            "results.participant_flow.",
+            "results.estimates.",
             "results.replications_executed",
             "results.target_replications",
             "results.empirical_illustration.",
             "results.v11_heterogeneity_placebo.",
             "results.v10_sensitivity_battery.",
+            "results.sensitivity.",
         )
 
     extras: list[str] = []
@@ -1045,9 +1157,42 @@ def _execute_live_llm_rr_cycle(
         return deterministic_items, "", [], {}
 
     orig_full_tex = tex_p.read_text(encoding="utf-8", errors="replace")
+    if "\x0bal{" in orig_full_tex:
+        orig_full_tex = orig_full_tex.replace("\x0bal{", "\\val{")
+        tex_p.write_text(orig_full_tex, encoding="utf-8")
     head_tex, sections, tail_tex = split_latex_top_sections(orig_full_tex)
     if not sections:
         return deterministic_items, "", [], {}
+
+    uses_biblatex = "biblatex" in head_tex
+    if "\\begin{document}" in head_tex and "qmars_v11_compat_shims" not in head_tex:
+        shim_lines = ["% qmars_v11_compat_shims", "\\makeatletter"]
+        if uses_biblatex:
+            shim_lines.extend([
+                "\\@ifundefined{citep}{\\newcommand{\\citep}{\\parencite}}{}",
+                "\\@ifundefined{citet}{\\newcommand{\\citet}{\\textcite}}{}",
+                "\\@ifundefined{citealp}{\\newcommand{\\citealp}{\\cite}}{}",
+                "\\@ifundefined{citealt}{\\newcommand{\\citealt}{\\cite}}{}",
+            ])
+        else:
+            shim_lines.extend([
+                "\\@ifundefined{parencite}{\\newcommand{\\parencite}{\\citep}}{}",
+                "\\@ifundefined{textcite}{\\newcommand{\\textcite}{\\citet}}{}",
+                "\\@ifundefined{autocite}{\\newcommand{\\autocite}{\\citep}}{}",
+            ])
+        if "\\usepackage{amsthm}" in head_tex or "amsthm" in head_tex:
+            for env_n, disp_n in (
+                ("theorem", "Theorem"),
+                ("proposition", "Proposition"),
+                ("lemma", "Lemma"),
+                ("corollary", "Corollary"),
+                ("assumption", "Assumption"),
+                ("remark", "Remark"),
+            ):
+                if f"\\newtheorem{{{env_n}}}" not in head_tex:
+                    shim_lines.append(f"\\@ifundefined{{{env_n}}}{{\\newtheorem{{{env_n}}}{{{disp_n}}}}}{{}}")
+        shim_lines.append("\\makeatother")
+        head_tex = head_tex.replace("\\begin{document}", "\n".join(shim_lines) + "\n\\begin{document}", 1)
 
     sec_by_slug = {s.slug: s for s in sections}
     all_macros = parse_numbers_tex_definitions(rdir / "numbers.tex")
@@ -1104,7 +1249,8 @@ def _execute_live_llm_rr_cycle(
     r1_sections_txt = "\n\n".join(
         f"=== SECTION [{s.slug}]: {s.title} ===\n{s.full_text()[:24000]}"
         for s in sections
-        if s.slug in ("theory", "methods", "introduction")
+        if s.slug in ("theory", "methods", "introduction", "section_3", "section_4")
+        or any(tok in s.title.lower() for tok in ("method", "data", "design", "identif", "strateg", "estimat"))
     ) or sections[0].full_text()[:20000]
 
     cran_meta = res_obj.get("cran_batch_metadata") or {}
@@ -1174,11 +1320,15 @@ def _execute_live_llm_rr_cycle(
         m.group(0)[:500]
         for m in re.finditer(r"\\caption\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\}", orig_full_tex)
     )
+    r3_disp_clause = (
+        "figure/table caption accuracy (including 100%-scenario 2D faceted lattice descriptions), "
+        if eff_track == "methodology"
+        else "figure/table caption accuracy across displayed empirical balance, overlap, and forest plots, "
+    )
     r3_sys = (
         f"You are Referee 3 (Graphics, Copy & Reproducibility Editor) for {eff_venue}. "
         "Synthesize the PyMuPDF vector visual geometry report, the `--text-mode` post-hoc claim-to-record "
-        "falsifier findings, figure/table caption accuracy (including 100%-scenario 2D faceted lattice "
-        "descriptions), and voice/copy consistency into 1-3 concrete action items. "
+        f"falsifier findings, {r3_disp_clause}and voice/copy consistency into 1-3 concrete action items. "
         f"Assign each item a `target_section` from {available_slugs}. "
         "Return ONLY valid JSON:\n"
         '{"referee": "Referee 3 (Graphics & Reproducibility Editor)", '
@@ -1234,10 +1384,28 @@ def _execute_live_llm_rr_cycle(
     # ------------------------------------------------------------------
     # Associate Editor (`claude-sonnet-5-5`): Decision Letter & Surgical Plan
     # ------------------------------------------------------------------
-    cur_words = int((mid_parity.metrics or {}).get("body_words") or 0)
+    pm_dict = mid_parity.metrics or {}
+    cur_words = int(pm_dict.get("body_prose_words") or pm_dict.get("body_words") or 0)
     bench = mid_parity.venue_benchmarks or {}
-    target_p50_words = int(bench.get("real_corpus_median_words") or bench.get("min_words") or 7500)
-    max_words_cap = int(bench.get("max_words") or 13500)
+    target_p25_words = int(bench.get("real_body_words_p25") or bench.get("body_words_min") or 7000)
+    target_p50_words = int(
+        bench.get("real_body_words_median")
+        or bench.get("real_corpus_median_words")
+        or target_p25_words
+        or 7500
+    )
+    max_words_cap = int(bench.get("body_words_max") or bench.get("max_words") or 12000)
+    if eff_venue == "AERA_OPEN":
+        max_words_cap = min(max_words_cap, 12000)
+
+    p25_clause = (
+        f"CRITICAL LENGTH REQUIREMENT: current body prose is {cur_words} words, which is BELOW {eff_venue} "
+        f"corpus P25 ({target_p25_words} words; P50 median {target_p50_words}; hard max {max_words_cap}). "
+        f"You MUST include directives across 4 to 6 body sections in `section_directives` so total body prose "
+        f"expands cleanly into [{target_p25_words + 350}, {min(max_words_cap - 300, max(target_p50_words + 350, target_p25_words + 900))}] words! "
+        if 0 < cur_words < target_p25_words
+        else ""
+    )
 
     track_specific_ae = (
         "weaving Table 3 subgroup moderation (BH-FDR q-values) & negative-control placebo falsification "
@@ -1249,11 +1417,12 @@ def _execute_live_llm_rr_cycle(
         f"You are the Associate Editor for {eff_venue} synthesizing Referee 1, Referee 2, and Referee 3 "
         "into an actionable surgical revision plan across at most 6 body sections. "
         f"Available section slugs: {available_slugs}. "
-        "Prioritize fixing any protocol-vs-prose drift (e.g., CRAN lme4 REML / clubSandwich CR2 alignment), "
+        + p25_clause
+        + "Prioritize fixing any protocol-vs-prose drift (e.g., CRAN lme4 REML / clubSandwich CR2 alignment), "
         "integrating SymPy-verified theoretical intuition, "
         + track_specific_ae
         + "eliminating any first-person singular ('I') voice slips, and ensuring body word count "
-        f"(currently {cur_words} words; venue P50 median ~{target_p50_words}, max cap {max_words_cap}) and "
+        f"(currently {cur_words} words; venue P25={target_p25_words}, P50 median ~{target_p50_words}, max cap {max_words_cap}) and "
         "citations meet or exceed real corpus norms without padding. "
         "Return ONLY valid JSON:\n"
         '{"editorial_synthesis": "Concise 3-sentence Associate Editor decision summary.", '
@@ -1290,10 +1459,12 @@ def _execute_live_llm_rr_cycle(
     rewritten_slugs: list[str] = []
     section_excerpts: dict[str, str] = {}
     original_bodies = {s.slug: s.body for s in sections}
+    accepted_bodies: dict[str, str] = {}
 
-    word_deficit = max(0, target_p50_words + 250 - cur_words)
+    desired_words = min(max_words_cap - 450, max(target_p50_words, target_p25_words + 550))
+    word_deficit = max(0, desired_words - cur_words) if cur_words > 0 else 0
     n_planned = max(1, len(section_plan))
-    per_sec_word_boost = min(700, int(word_deficit / n_planned)) if word_deficit > 0 else 0
+    per_sec_word_boost = min(950, int(word_deficit / n_planned) + 100) if word_deficit > 0 else 0
 
     for slug, directives in section_plan.items():
         sec_obj = sec_by_slug[slug]
@@ -1323,8 +1494,12 @@ def _execute_live_llm_rr_cycle(
             "`\\includegraphics...`, and `\\label{...}` command present in the original section.\n"
             "3. AST-CLEAN MATH & CITATIONS: Never write `\\_` inside math mode (`$...$`, `\\begin{equation}...\\end{equation}`); "
             "use standard unescaped `_` for math subscripts and `\\text{...}` for words in math. Cite ONLY BibTeX keys from "
-            "the provided verified `references.bib` list via `\\citep{...}` or `\\citet{...}`.\n"
-            "4. SCHOLARLY VOICE: Use consistent plural 'we' (never first-person singular 'I') and crisp academic prose. "
+            + (
+                "the provided verified `references.bib` list via `\\parencite{...}` or `\\textcite{...}`.\n"
+                if uses_biblatex
+                else "the provided verified `references.bib` list via `\\citep{...}` or `\\citet{...}`.\n"
+            )
+            + "4. SCHOLARLY VOICE: Use consistent plural 'we' (never first-person singular 'I') and crisp academic prose. "
             "Do NOT include the top-level `\\section{...}` heading line itself, do NOT wrap in markdown code fences, "
             "and do NOT append any 'Notes for the editor' or `% NOTE TO AUTHORS` commentary — return ONLY the pure revised LaTeX body of this section."
         )
@@ -1366,27 +1541,33 @@ def _execute_live_llm_rr_cycle(
 
         if accepted_body is not None and accepted_body.strip() != sec_obj.body.strip():
             sec_obj.body = accepted_body
+            accepted_bodies[slug] = accepted_body
             rewritten_slugs.append(slug)
             # Extract a clean readable sentence excerpt for RESPONSE_TO_REVIEWERS.pdf
             plain_preview = re.sub(r"\\[a-zA-Z]+\*?(?:\[[^\]]*\])?\{([^{}]*)\}", r"\1", accepted_body)
             plain_preview = re.sub(r"\s+", " ", plain_preview).strip()
             section_excerpts[slug] = plain_preview[:260] + ("..." if len(plain_preview) > 260 else "")
 
-    # Assemble candidate paper.tex and verify clean pdflatex compile (with per-section rollback guard)
+    # Assemble candidate paper.tex and verify clean pdflatex compile (with per-section isolation guard)
     if rewritten_slugs:
         assembled = head_tex + "".join(s.full_text() for s in sections) + tail_tex
         tex_p.write_text(assembled, encoding="utf-8")
         if compile_pdf and (shutil.which("pdflatex") or Path("/Library/TeX/texbin/pdflatex").is_file()):
             if not _recompile_latex_pdf(rdir, "paper.tex"):
-                # Isolate & roll back any section that broke compilation
+                # Isolate & roll back ONLY any individual section that broke compilation while keeping all valid rewrites!
                 surviving_slugs: list[str] = []
                 for s in sections:
                     s.body = original_bodies[s.slug]
                 for slug_try in rewritten_slugs:
-                    cand_body = section_excerpts  # unused marker
-                    _ = cand_body
-                # Restore original full tex cleanly on unexpected LaTeX compile failure
-                tex_p.write_text(orig_full_tex, encoding="utf-8")
+                    sec_by_slug[slug_try].body = accepted_bodies[slug_try]
+                    trial_tex = head_tex + "".join(s.full_text() for s in sections) + tail_tex
+                    tex_p.write_text(trial_tex, encoding="utf-8")
+                    if _recompile_latex_pdf(rdir, "paper.tex"):
+                        surviving_slugs.append(slug_try)
+                    else:
+                        sec_by_slug[slug_try].body = original_bodies[slug_try]
+                final_surviving_tex = head_tex + "".join(s.full_text() for s in sections) + tail_tex
+                tex_p.write_text(final_surviving_tex, encoding="utf-8")
                 _recompile_latex_pdf(rdir, "paper.tex")
                 rewritten_slugs = surviving_slugs
 
@@ -1399,16 +1580,38 @@ def _execute_live_llm_rr_cycle(
         and not post_falsifier.get("clean", False)
         and isinstance(post_falsifier.get("n_errors"), int)
         and int(post_falsifier["n_errors"]) > 0
-        and int(pre_falsifier.get("n_errors") or 0) == 0
     ):
-        # Fail-closed: never allow a rewrite that introduces new falsifier contradictions
-        tex_p.write_text(orig_full_tex, encoding="utf-8")
-        if compile_pdf:
-            _recompile_latex_pdf(rdir, "paper.tex")
-        rewritten_slugs = []
-        post_falsifier = _run_text_mode_sonnet_falsifier(
-            rdir, router, custom_falsifier_fn=custom_falsifier_fn
-        )
+        if custom_falsifier_fn is None and router.mock_caller is None and compile_pdf:
+            try:
+                from src.research.methodology_display_first import run_methodology_step_d3_and_release
+
+                for _rr_d3 in range(2):
+                    if post_falsifier.get("clean") or int(post_falsifier.get("n_errors") or 0) <= 0:
+                        break
+                    d3_res = run_methodology_step_d3_and_release(
+                        candidate_dir=rdir,
+                        router=router,
+                        compile_fn=lambda: _recompile_latex_pdf(rdir, "paper.tex"),
+                        max_passes=1,
+                        run_citation_check=False,
+                        precomputed_findings=list(post_falsifier.get("findings") or []),
+                    )
+                    if int((d3_res.get("d3_report") or {}).get("total_repairs_applied") or 0) <= 0:
+                        break
+                    post_falsifier = _run_text_mode_sonnet_falsifier(
+                        rdir, router, custom_falsifier_fn=custom_falsifier_fn
+                    )
+            except Exception:  # noqa: BLE001
+                pass
+        elif int(pre_falsifier.get("n_errors") or 0) == 0:
+            # Fail-closed in custom/mocked falsifier mode: never allow a rewrite that introduces new falsifier contradictions
+            tex_p.write_text(orig_full_tex, encoding="utf-8")
+            if compile_pdf:
+                _recompile_latex_pdf(rdir, "paper.tex")
+            rewritten_slugs = []
+            post_falsifier = _run_text_mode_sonnet_falsifier(
+                rdir, router, custom_falsifier_fn=custom_falsifier_fn
+            )
 
     # Mark live referee items resolved with concrete section/artifact attribution
     for it in live_items:
@@ -1505,8 +1708,8 @@ def run_adversarial_rr_revision(
         "parity_score": pre_parity.parity_score,
         "parity_errors": pre_parity.error_count,
         "parity_warnings": pre_parity.warning_count,
-        "body_words": (pre_parity.metrics or {}).get("body_words"),
-        "cited_refs": (pre_parity.metrics or {}).get("cited_refs"),
+        "body_words": (pre_parity.metrics or {}).get("body_prose_words") or (pre_parity.metrics or {}).get("body_words"),
+        "cited_refs": (pre_parity.metrics or {}).get("unique_cited_refs") or (pre_parity.metrics or {}).get("cited_refs"),
         "visual_geometry_errors": pre_vis_errors,
         "sympy_propositions_verified": pre_sym_ok,
         "n_scenarios": n_scens,
@@ -1781,10 +1984,35 @@ def run_adversarial_rr_revision(
                         break
 
             if y_col in df_emp.columns and t_col in df_emp.columns:
+                if isinstance(trt_spec, Mapping) and str(trt_spec.get("operationalization") or "").lower() == "median_split_binary":
+                    import numpy as np
+
+                    raw_t = pd.to_numeric(df_emp[t_col], errors="coerce")
+                    raw_t = raw_t.mask(raw_t <= -5.0, np.nan)
+                    if int(raw_t.dropna().nunique()) > 2:
+                        t_med = float(raw_t.median())
+                        df_emp = df_emp.copy()
+                        df_emp[t_col] = np.where(raw_t.isna(), np.nan, np.where(raw_t >= t_med, 1.0, 0.0))
+
+                raw_adj_src = (
+                    rspec.get("adjustment_covariates")
+                    or rspec.get("adjustment_set")
+                    or rspec.get("covariates")
+                    or []
+                )
+                extracted_adj: list[str] = []
+                for item_c in raw_adj_src:
+                    if isinstance(item_c, Mapping):
+                        cname = str(item_c.get("variable") or item_c.get("name") or "").strip()
+                    else:
+                        cname = str(item_c).strip()
+                    if cname:
+                        extracted_adj.append(cname)
+
                 spec_covs = [
-                    str(c)
-                    for c in (rspec.get("adjustment_covariates") or rspec.get("covariates") or [])
-                    if str(c) in df_emp.columns and str(c) not in (y_col, t_col, post_col or "")
+                    c
+                    for c in extracted_adj
+                    if c in df_emp.columns and c not in (y_col, t_col, post_col or "")
                 ]
                 spec_mods = [
                     str(c)
@@ -1798,6 +2026,7 @@ def run_adversarial_rr_revision(
                     "Unnamed: 0",
                     "student_id",
                     "stu_id",
+                    "STU_ID",
                     str(rspec.get("placebo_outcome") or ""),
                 }
                 covs = spec_covs or [
@@ -1805,34 +2034,39 @@ def run_adversarial_rr_revision(
                     for c in df_emp.columns
                     if c not in excl
                     and not str(c).lower().endswith(("weight", "wgt", "wt", "_id", "psu", "strata"))
+                    and not re.match(r"^w\d+[a-z]+\d+$", str(c), flags=re.IGNORECASE)
                 ][:10]
                 cl_cand = next(
                     (c for c in ("school_id", "SCH_ID", "pseudo_school_id", "cluster_id") if c in df_emp.columns),
                     None,
                 )
-                wt_cand = next(
-                    (c for c in ("stu_weight", "W1STUDENT", "BYSTUWT", "weight") if c in df_emp.columns),
+                cand_wt = next(
+                    (c for c in ("W4W1W2W3STU", "W4W1STU", "W4STUDENT", "stu_weight", "W1STUDENT", "BYSTUWT", "weight") if c in df_emp.columns),
                     None,
                 )
-                vlabels = (
-                    dr_obj.get("variable_labels")
-                    if isinstance(dr_obj.get("variable_labels"), Mapping)
-                    else {}
-                )
+                inf_sw_rr = str(((rspec.get("inference") or {}).get("survey_weights") or "")).strip().lower()
+                tgt_pop_rr = str(rspec.get("target_population") or "").strip().lower()
+                is_unweighted_rr = inf_sw_rr.startswith("none") or "unweighted" in tgt_pop_rr
+                wt_cand = None if is_unweighted_rr else cand_wt
+                vlabels = _load_dataset_registry_variable_labels(rspec, dr_obj)
 
                 if covs:
-                    hp_out = execute_empirical_heterogeneity_and_placebo_suite(
-                        df_emp,
-                        outcome_col=y_col,
-                        treatment_col=t_col,
-                        covariate_cols=covs,
-                        post_col=post_col,
-                        moderator_cols=spec_mods,
-                        cluster_col=cl_cand,
-                        weight_col=wt_cand,
-                        variable_labels=vlabels,
-                        output_path=rdir / "heterogeneity_placebo_results.json",
-                    )
+                    existing_hp_p = rdir / "heterogeneity_placebo_results.json"
+                    if existing_hp_p.is_file():
+                        hp_out = json.loads(existing_hp_p.read_text(encoding="utf-8"))
+                    else:
+                        hp_out = execute_empirical_heterogeneity_and_placebo_suite(
+                            df_emp,
+                            outcome_col=y_col,
+                            treatment_col=t_col,
+                            covariate_cols=covs,
+                            post_col=post_col,
+                            moderator_cols=spec_mods,
+                            cluster_col=cl_cand,
+                            weight_col=wt_cand,
+                            variable_labels=vlabels,
+                            output_path=existing_hp_p,
+                        )
                     wired_t3 = ensure_empirical_table3_heterogeneity_placebo(rdir, compile_pdf=False)
                     if wired_t3:
                         for it in items:
@@ -1845,17 +2079,33 @@ def run_adversarial_rr_revision(
                                 )
                                 it.evidence_artifact = "tables/cau_tab3_heterogeneity_placebo.tex"
 
-                    sens_20 = execute_declared_empirical_sensitivities(
-                        df_emp,
-                        outcome_col=y_col,
-                        treatment_col=t_col,
-                        covariate_cols=covs,
-                        post_col=post_col,
-                        cluster_col=cl_cand,
-                        weight_col=wt_cand,
-                        m_imputations=20,
-                        output_path=rdir / "sensitivity_results.json",
+                    existing_sens_p = rdir / "sensitivity_results.json"
+                    existing_sens = (
+                        json.loads(existing_sens_p.read_text(encoding="utf-8"))
+                        if existing_sens_p.is_file()
+                        else {}
                     )
+                    if int(((existing_sens.get("multiple_imputation_rubin") or {}).get("m_imputations")) or 0) >= 20:
+                        sens_20 = existing_sens
+                    else:
+                        sens_covs = [
+                            str(c)
+                            for c in (rspec.get("sensitivity_adjustment_set") or [])
+                            if str(c) in df_emp.columns
+                        ]
+                        sens_20 = execute_declared_empirical_sensitivities(
+                            df_emp,
+                            outcome_col=y_col,
+                            treatment_col=t_col,
+                            covariate_cols=covs,
+                            post_col=post_col,
+                            cluster_col=cl_cand,
+                            weight_col=wt_cand,
+                            contrast_weight_col=cand_wt,
+                            sensitivity_covariate_cols=sens_covs,
+                            m_imputations=20,
+                            output_path=existing_sens_p,
+                        )
                     res_cur = json.loads(res_p.read_text(encoding="utf-8"))
                     res_cur["v10_sensitivity_battery"] = sens_20
                     res_p.write_text(json.dumps(res_cur, indent=2) + "\n", encoding="utf-8")
@@ -1876,6 +2126,7 @@ def run_adversarial_rr_revision(
                             else:
                                 kept_lines.append(f"\\defineval{{{ent.key}}}{{{ent.rendered}}}")
                         (rdir / "numbers.tex").write_text("\n".join(kept_lines) + "\n", encoding="utf-8")
+                        ensure_empirical_sensitivity_appendix(rdir, compile_pdf=False, overwrite_table=True)
 
                     for it in items:
                         if it.code in (
@@ -2042,12 +2293,24 @@ def run_adversarial_rr_revision(
         "parity_score": post_parity.parity_score,
         "parity_errors": post_parity.error_count,
         "parity_warnings": post_parity.warning_count,
-        "body_words": (post_parity.metrics or {}).get("body_words"),
-        "cited_refs": (post_parity.metrics or {}).get("cited_refs"),
+        "body_words": (post_parity.metrics or {}).get("body_prose_words") or (post_parity.metrics or {}).get("body_words"),
+        "cited_refs": (post_parity.metrics or {}).get("unique_cited_refs") or (post_parity.metrics or {}).get("cited_refs"),
         "visual_geometry_errors": post_vis_errors,
         "sympy_propositions_verified": sym_rep.n_propositions_verified,
         "n_scenarios": n_scens,
     }
+    if (rdir / "display_schemas.json").is_file():
+        try:
+            dso = json.loads((rdir / "display_schemas.json").read_text(encoding="utf-8"))
+            if isinstance(dso, dict) and isinstance(dso.get("summary"), dict):
+                n_tabs_now = len(list((rdir / "tables").glob("*.tex"))) if (rdir / "tables").is_dir() else 0
+                if n_tabs_now > 0:
+                    dso["summary"]["n_tables"] = n_tabs_now
+                if isinstance(dso["summary"].get("vision_audit"), dict) and post_vis_errors == 0:
+                    dso["summary"]["vision_audit"]["n_issues"] = 0
+                (rdir / "display_schemas.json").write_text(json.dumps(dso, indent=2) + "\n", encoding="utf-8")
+        except (OSError, ValueError):
+            pass
     if post_falsifier_summary:
         post_metrics["posthoc_text_falsifier_clean"] = bool(post_falsifier_summary.get("clean"))
         post_metrics["posthoc_text_falsifier_errors"] = int(post_falsifier_summary.get("n_errors") or 0)

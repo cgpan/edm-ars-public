@@ -538,3 +538,63 @@ def test_l2_cran_batch_satterthwaite_coverage_and_empirical_v7_hook_table3_m20_c
     assert (emp_dir / "heterogeneity_placebo_results.json").is_file()
     assert "v11_heterogeneity_placebo" in fake_ctx.results_object
     assert fake_ctx.results_object["v11_heterogeneity_placebo"]["n_moderators_tested"] >= 1
+
+
+def test_v11_wave2_plan_from_spec_descriptive_method_tokens() -> None:
+    from src.analysis_engine import plan_from_spec
+
+    spec = {
+        "task_type": "causal_soo",
+        "estimand": "ATT",
+        "adjustment_set": ["X1SES", "X1TXMTSCOR"],
+        "primary_method": "M2",
+        "comparator_method": "M4 doubly robust AIPW estimator in its ATT-targeted form",
+        "secondary_methods": [
+            "M3 IPW with ATT weights (treated weight 1, control weight pi/(1-pi))",
+            "M1 regression adjustment with marginal standardization over the treated arm",
+            "Subgroup moderation analyses for sex and school control",
+        ],
+    }
+    meta = {"treatment_col": "T", "outcome_col": "Y"}
+    plan = plan_from_spec(spec, meta, ["T", "Y", "X1SES", "X1TXMTSCOR", "_school_id"])
+    assert plan.primary == "M2"
+    assert plan.methods == ("M2", "M3", "M1", "M4")
+
+
+def test_v11_wave2_unweighted_contrast_weight_and_memo_unicode() -> None:
+    from qmars.rr_loop import _latex_safe_prose_for_memo
+    from src.empirical_causal_designs import execute_declared_empirical_sensitivities
+
+    rng = np.random.default_rng(20261219)
+    n = 160
+    x = rng.normal(0.0, 1.0, size=n)
+    t = (x + rng.normal(0.0, 1.0, size=n) > 0.0).astype(float)
+    y = (0.15 * t + 0.30 * x + rng.normal(0.0, 1.0, size=n) > 0.0).astype(float)
+    # Construct weights correlated with treatment heterogeneity so weighted != unweighted
+    wt = np.where(x > 0.0, 4.5, 0.4)
+    df = pd.DataFrame(
+        {
+            "Y": y,
+            "T": t,
+            "X": np.where(rng.uniform(size=n) < 0.1, np.nan, x),
+            "W": wt,
+            "cl": [f"S_{i % 20:02d}" for i in range(n)],
+        }
+    )
+    out = execute_declared_empirical_sensitivities(
+        df,
+        outcome_col="Y",
+        treatment_col="T",
+        covariate_cols=["X"],
+        cluster_col="cl",
+        weight_col=None,
+        contrast_weight_col="W",
+        m_imputations=3,
+    )
+    assert out["complete_case_primary"]["estimate"] == out["weight_specification_contrast"]["unweighted_estimate"]
+    assert out["weight_specification_contrast"]["weighted_estimate"] != out["weight_specification_contrast"]["unweighted_estimate"]
+
+    memo_safe = _latex_safe_prose_for_memo("Score \u2265 7.4 \u00b1 0.1 \u2192 PASS (`R = 1,900`, \u22120.01)")
+    assert memo_safe.isascii()
+    assert ">=" in memo_safe and "+/-" in memo_safe and "->" in memo_safe
+

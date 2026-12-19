@@ -344,10 +344,14 @@ def run_stage5_prewrite_compilers_hook(
                     (c for c in ("school_id", "pseudo_school_id", "cluster_id", "SCH_ID", str(data_report.get("cluster") or "")) if c and c in df_sens.columns),
                     None,
                 )
-                wt_col = next(
-                    (c for c in ("W1STUDENT", "W4W1STU", "sample_weight", "weight") if c in df_sens.columns),
+                cand_wt_col = next(
+                    (c for c in ("W4W1W2W3STU", "W4W1STU", "W4STUDENT", "W1STUDENT", "sample_weight", "weight") if c in df_sens.columns),
                     None,
                 )
+                inf_sw = str(((spec.get("inference") or {}).get("survey_weights") or "")).strip().lower()
+                tgt_pop_sw = str(spec.get("target_population") or "").strip().lower()
+                is_declared_unweighted = inf_sw.startswith("none") or "unweighted" in tgt_pop_sw
+                wt_col = None if is_declared_unweighted else cand_wt_col
                 declared_plan: list[str] = []
                 if (out_p / "frozen_empirical_design.json").is_file():
                     frozen_d = json.loads((out_p / "frozen_empirical_design.json").read_text(encoding="utf-8"))
@@ -364,6 +368,7 @@ def run_stage5_prewrite_compilers_hook(
                         post_col=post_col_did,
                         cluster_col=cl_col,
                         weight_col=wt_col,
+                        contrast_weight_col=cand_wt_col,
                         declared_plan=declared_plan,
                         m_imputations=20,
                         output_path=out_p / "sensitivity_results.json",
@@ -382,11 +387,16 @@ def run_stage5_prewrite_compilers_hook(
                     # V11 L2: Execute Table 3 Subgroup Heterogeneity (with BH-FDR q-values) + Negative-Control Placebo
                     # pre-write so `results.v11_heterogeneity_placebo.*` macros are locked in `numbers.tex` for Cycle 1 Writer!
                     if cov_candidates:
-                        spec_mods = [
-                            str(m_c)
-                            for m_c in (spec.get("heterogeneity_subgroups") or [])
-                            if str(m_c) in df_sens.columns
-                        ]
+                        raw_spec_mods = list(spec.get("heterogeneity_subgroups") or []) + list(
+                            ((spec.get("fairness_and_protected_attributes") or {}).get("moderators") or [])
+                        )
+                        spec_mods: list[str] = []
+                        for m_c in raw_spec_mods:
+                            mc_str = str(m_c).strip()
+                            if mc_str == "first_gen_derived" and mc_str not in df_sens.columns and "X1PAREDU" in df_sens.columns:
+                                mc_str = "X1PAREDU"
+                            if mc_str in df_sens.columns and mc_str not in spec_mods:
+                                spec_mods.append(mc_str)
                         vlabels = data_report.get("variable_labels") if isinstance(data_report.get("variable_labels"), Mapping) else {}
                         hp_payload = execute_empirical_heterogeneity_and_placebo_suite(
                             df_sens,
@@ -394,7 +404,7 @@ def run_stage5_prewrite_compilers_hook(
                             treatment_col=t_col,
                             covariate_cols=cov_candidates[:12],
                             post_col=post_col_did,
-                            moderator_cols=spec_mods or None,
+                            moderator_cols=spec_mods or (),
                             cluster_col=cl_col,
                             weight_col=wt_col,
                             variable_labels=vlabels,
@@ -592,7 +602,7 @@ def run_stage5_prewrite_compilers_hook(
                         "title": cw["title"],
                         "authors": list(cw.get("authors") or ["Anonymous"]),
                         "year": int(cw.get("year") or 2020),
-                        "venue": str(cw.get("venue") or cw.get("publisher") or "Journal"),
+                        "venue": str(cw.get("venue") or cw.get("publisher") or "Academic Monograph"),
                         "source": "seed",
                         "seed_reference": True,
                         "seeded": True,

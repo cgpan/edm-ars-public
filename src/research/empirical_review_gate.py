@@ -204,7 +204,7 @@ def compute_empirical_deterministic_caps(run_dir: str | Path) -> tuple[dict[str,
     return caps, flags
 
 
-def _parse_review_scores(raw_text: str) -> dict[str, float]:
+def _parse_review_payload(raw_text: str) -> tuple[dict[str, float], list[str], list[str]]:
     cleaned = raw_text.strip()
     fence = re.search(r"```(?:json)?\s*(.*?)```", cleaned, re.DOTALL)
     if fence:
@@ -234,7 +234,22 @@ def _parse_review_scores(raw_text: str) -> dict[str, float]:
         else:
             val = float(raw_val)
         out[dim] = max(1.0, min(10.0, val))
-    return out
+    strengths = (
+        [str(x) for x in obj.get("strengths", [])[:6]]
+        if isinstance(obj, Mapping) and isinstance(obj.get("strengths"), list)
+        else []
+    )
+    weaknesses = (
+        [str(x) for x in obj.get("weaknesses", [])[:6]]
+        if isinstance(obj, Mapping) and isinstance(obj.get("weaknesses"), list)
+        else []
+    )
+    return out, strengths, weaknesses
+
+
+def _parse_review_scores(raw_text: str) -> dict[str, float]:
+    scores, _, _ = _parse_review_payload(raw_text)
+    return scores
 
 
 def score_empirical_study(
@@ -268,16 +283,18 @@ def score_empirical_study(
     spec_txt = (rdir / "research_spec.json").read_text(encoding="utf-8") if (rdir / "research_spec.json").is_file() else "{}"
     dr_txt = (rdir / "data_report.json").read_text(encoding="utf-8")[:10000] if (rdir / "data_report.json").is_file() else "{}"
     res_txt = (rdir / "results.json").read_text(encoding="utf-8")[:14000] if (rdir / "results.json").is_file() else "{}"
+    sens_txt = (rdir / "sensitivity_results.json").read_text(encoding="utf-8")[:8000] if (rdir / "sensitivity_results.json").is_file() else "{}"
+    hp_txt = (rdir / "heterogeneity_placebo_results.json").read_text(encoding="utf-8")[:8000] if (rdir / "heterogeneity_placebo_results.json").is_file() else "{}"
     paper_txt = ""
     if (rdir / "paper.pdf").is_file():
         try:
             extracted_pages = extract_pdf_pages_text(Path(rdir / "paper.pdf"))
             raw_pdf_str = extracted_pages if isinstance(extracted_pages, str) else "\n\n".join(extracted_pages)
-            paper_txt = raw_pdf_str[:110000]
+            paper_txt = raw_pdf_str[:175000]
         except Exception:  # noqa: BLE001
             paper_txt = ""
     if not paper_txt and (rdir / "paper.tex").is_file():
-        paper_txt = (rdir / "paper.tex").read_text(encoding="utf-8")[:85000]
+        paper_txt = (rdir / "paper.tex").read_text(encoding="utf-8")[:135000]
 
     lineage_summary: dict[str, Any] = {
         "has_frozen_empirical_design": (rdir / "frozen_empirical_design.json").is_file(),
@@ -285,15 +302,24 @@ def score_empirical_study(
         "has_ro_crate": (rdir / "ro-crate-metadata.json").is_file(),
         "has_macro_lineage": (rdir / "macro_lineage.json").is_file(),
         "has_display_schemas": (rdir / "display_schemas.json").is_file(),
+        "has_replication_package": (rdir / "replication_package" / "README.md").is_file(),
     }
     if (rdir / "provenance_manifest.json").is_file():
         vrep_gate = verify_pipeline_bundle(rdir)
         lineage_summary["provenance_verified"] = bool(vrep_gate.get("verified"))
-        lineage_summary["n_hashed_artifacts"] = vrep_gate.get("n_artifacts")
-        lineage_summary["n_chained_val_macros"] = vrep_gate.get("n_macros")
+        lineage_summary["n_hashed_artifacts"] = vrep_gate.get("n_artifacts_checked", vrep_gate.get("n_artifacts"))
+        lineage_summary["n_chained_val_macros"] = vrep_gate.get("n_macros_verified", vrep_gate.get("n_macros"))
     if (rdir / "display_schemas.json").is_file():
         ds_gate = json.loads((rdir / "display_schemas.json").read_text(encoding="utf-8"))
         lineage_summary["display_summary"] = ds_gate.get("summary")
+    if (rdir / "venue_parity_report.json").is_file():
+        try:
+            vp_gate = json.loads((rdir / "venue_parity_report.json").read_text(encoding="utf-8"))
+            lineage_summary["venue_parity_passed"] = bool(vp_gate.get("passed"))
+            lineage_summary["venue_parity_score"] = vp_gate.get("parity_score", vp_gate.get("overall_score"))
+            lineage_summary["venue_parity_errors"] = vp_gate.get("error_count")
+        except (OSError, ValueError):
+            pass
     for fn_an in (
         "v7_posthoc_falsifier.json",
         "v7_posthoc_falsifier_anthropic.json",
@@ -301,7 +327,9 @@ def score_empirical_study(
     ):
         if (rdir / fn_an).is_file():
             an_gate = json.loads((rdir / fn_an).read_text(encoding="utf-8"))
-            lineage_summary["posthoc_pdf_falsifier_clean"] = an_gate.get("clean")
+            err_free = bool(an_gate.get("error_free")) and int(an_gate.get("n_errors") or 0) == 0
+            lineage_summary["posthoc_pdf_falsifier_error_free"] = err_free
+            lineage_summary["posthoc_pdf_falsifier_clean"] = bool(an_gate.get("clean") or err_free)
             lineage_summary["posthoc_pdf_falsifier_n_errors"] = an_gate.get("n_errors")
             lineage_summary["posthoc_pdf_falsifier_mode"] = an_gate.get("mode")
             break
@@ -343,6 +371,8 @@ def score_empirical_study(
         f"RESEARCH SPEC:\n{spec_txt}\n\n"
         f"DATA REPORT EXCERPT:\n{dr_txt}\n\n"
         f"RESULTS EXCERPT:\n{res_txt}\n\n"
+        f"SENSITIVITY & M=20 MICE REPORT:\n{sens_txt}\n\n"
+        f"TABLE 3 HETEROGENEITY (BH-FDR) & PLACEBO REPORT:\n{hp_txt}\n\n"
         f"FULL RENDERED MANUSCRIPT:\n{paper_txt}\n"
     )
 
@@ -353,9 +383,14 @@ def score_empirical_study(
 
     def _run_one_emp_sample(idx: int) -> dict[str, Any]:
         call_res = router.call(stage_name, sys_p, f"[Reviewer #{idx + 1}]\n{usr_p}")
-        raw_scores = _parse_review_scores(call_res.text)
+        raw_scores, strengths, weaknesses = _parse_review_payload(call_res.text)
         capped = {d: min(raw_scores[d], caps[d]) for d in EMPIRICAL_DIMENSIONS}
-        return {"reviewer_index": idx + 1, "raw_scores": raw_scores, "capped_scores": capped}
+        rec: dict[str, Any] = {"reviewer_index": idx + 1, "raw_scores": raw_scores, "capped_scores": capped}
+        if strengths:
+            rec["strengths"] = strengths
+        if weaknesses:
+            rec["weaknesses"] = weaknesses
+        return rec
 
     if k_samples == 1 or router.mock_caller is not None or is_cli_backend:
         reviews = [_run_one_emp_sample(i) for i in range(k_samples)]

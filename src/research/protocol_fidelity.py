@@ -348,8 +348,19 @@ def _extract_declared_protocol_fields(frozen_raw: Mapping[str, Any]) -> tuple[Si
         proto_obj = None
 
     extra = proto_dict.get("extra") if isinstance(proto_dict.get("extra"), Mapping) else {}
-    dgp_cells = extra.get("dgp_cells") if isinstance(extra.get("dgp_cells"), Sequence) and not isinstance(extra.get("dgp_cells"), str) else []
-    declared_n_cells = len(dgp_cells)
+    raw_dgp_cells = (
+        [str(c) for c in extra.get("dgp_cells")]
+        if isinstance(extra.get("dgp_cells"), Sequence) and not isinstance(extra.get("dgp_cells"), str)
+        else []
+    )
+    atomic_cells = [c for c in raw_dgp_cells if "variants_of_all_" not in c.lower() and len(c) <= 64]
+    shorthand_extra = 0
+    for c in raw_dgp_cells:
+        if c not in atomic_cells:
+            m_fur = re.search(r"_(\d+)_further_cells", c.lower())
+            if m_fur:
+                shorthand_extra += int(m_fur.group(1))
+    declared_n_cells = (len(atomic_cells) + shorthand_extra) if shorthand_extra > 0 else len(atomic_cells)
     if declared_n_cells == 0 and isinstance(extra.get("factorial_factors"), Mapping):
         facs = [v for v in extra["factorial_factors"].values() if isinstance(v, Sequence) and not isinstance(v, str) and len(v) > 0]
         if facs:
