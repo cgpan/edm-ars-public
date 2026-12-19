@@ -49,7 +49,6 @@ from src.claude_cli_backend import (
     ClaudeAuthenticationError,
     ClaudeBackendConfig,
     ClaudeBackendConfigError,
-    ClaudeCLIBackend,
     ClaudeCLINotFoundError,
     ClaudeConflictingCredentialsError,
     ClaudeEmptyResponseError,
@@ -58,7 +57,6 @@ from src.claude_cli_backend import (
     ClaudePolicyError,
     ClaudeSubscriptionQuotaError,
     ClaudeTimeoutError,
-    ClaudeTransientError,
     ClaudeWorkflowCheckpoint,
     UnsupportedClaudeParameterError,
     build_sanitized_cli_env,
@@ -71,7 +69,7 @@ from src.claude_cli_backend import (
     verify_claude_cli_ready,
 )
 from src.cost import cost_usd, load_pricing, load_usage, root_config, summarize
-from src.research.llm_router import Phase2LLMRouter, StageRoute
+from src.research.llm_router import Phase2LLMRouter
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 

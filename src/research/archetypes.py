@@ -422,11 +422,17 @@ def build_archetype_claim_card(
 # ---------------------------------------------------------------------------
 # Adaptive Multi-Display & Appendix Full-Grid Table Generator
 # ---------------------------------------------------------------------------
-def _humanize_plot_text(raw: str, label_map: Mapping[str, Any] | None = None, *, mode: str = "short") -> str:
+def _humanize_plot_text(
+    raw: str,
+    label_map: Mapping[str, Any] | None = None,
+    *,
+    mode: str = "short",
+    max_short_len: int = 28,
+) -> str:
     from src.research.protocol import resolve_display_label
 
     if isinstance(label_map, Mapping):
-        resolved = resolve_display_label(str(raw), dict(label_map), mode=mode, max_short_len=24)
+        resolved = resolve_display_label(str(raw), dict(label_map), mode=mode, max_short_len=max_short_len)
         if resolved:
             return resolved
     acronyms = {
@@ -531,7 +537,8 @@ def build_adaptive_methodology_displays(
         for s_idx, (scen_id, arm_map) in enumerate(scen_items):
             if not isinstance(arm_map, Mapping):
                 continue
-            scen_lbl = _clean_label(str(dgp_labels.get(scen_id) or scen_id), dgp_disp_map)
+            scen_key_for_lbl = str(scen_id) if str(scen_id) in dgp_disp_map else str(dgp_labels.get(scen_id) or scen_id)
+            scen_lbl = _clean_label(scen_key_for_lbl, dgp_disp_map)
             for a_idx, (arm_id, arm_vals) in enumerate(arm_map.items()):
                 s_col = scen_lbl if a_idx == 0 else ""
                 a_col = _clean_label(str(arm_id), arm_disp_map)

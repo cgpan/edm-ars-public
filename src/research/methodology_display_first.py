@@ -221,7 +221,7 @@ def _call_multimodal_vision_audit(
     is_claude_cli = resolve_claude_backend(router.config) == "cli"
     # Never use paid ANTHROPIC_API_KEY when subscription CLAUDE_BACKEND=cli is active
     an_api_key = "" if is_claude_cli else os.environ.get("ANTHROPIC_API_KEY", "").strip()
-    if route.provider == "anthropic" and is_claude_cli and not ds_api_key:
+    if route.provider == "anthropic" and is_claude_cli:
         return {
             "ran": False,
             "why": "claude_cli_text_only_no_vision",

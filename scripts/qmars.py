@@ -5,9 +5,9 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+SCRIPT_DIR = str(Path(__file__).resolve().parent)
+ROOT = str(Path(__file__).resolve().parents[1])
+sys.path = [ROOT] + [p for p in sys.path if str(Path(p or ".").resolve()) not in {SCRIPT_DIR, ROOT}]
 
 from qmars.cli import main
 

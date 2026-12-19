@@ -9,12 +9,10 @@ from typing import Any
 
 import numpy as np
 import pandas as pd
-import pytest
 
 from src.numbers import inventory
 from src.research.empirical_illustration import (
     inspect_dataset_profile,
-    run_empirical_illustration,
     validate_generated_empirical_ast,
 )
 from src.research.gap_discovery import GapMemo, NearestNeighbour
@@ -319,16 +317,21 @@ def run_study(frozen_protocol_path: str, output_dir: str, replications: int | No
     scale = float(os.environ.get("QMARS_SAMPLE_SIZE_SCALE", "1.0"))
     n = int(round(120 * scale))
     rng = np.random.default_rng(42)
-    est_a = rng.normal(0.5, 0.15 / np.sqrt(scale), size=R)
-    est_b = rng.normal(0.5, 0.11 / np.sqrt(scale), size=R)
-    # PLANTED BUG: model_se is 20x too large on arm_a_unadj!
-    c1 = compute_cell_metrics_with_mcse(est_a, np.full(R, 3.0), 0.5, dgp_id="null_baseline", dgp_label="Null", method="arm_a_unadj")
-    c2 = compute_cell_metrics_with_mcse(est_b, np.full(R, 0.11 / np.sqrt(scale)), 0.5, dgp_id="null_baseline", dgp_label="Null", method="arm_b_ols")
+    dgp_cells = list(protocol.extra.get("dgp_cells") or ["null_baseline"])
+    arms = list(protocol.extra.get("arms") or ["arm_a_unadj", "arm_b_ols"])
+    cells = []
+    for cid in dgp_cells:
+        for arm in arms:
+            sd = (0.15 if arm == "arm_a_unadj" else 0.11) / np.sqrt(scale)
+            est = rng.normal(0.5, sd, size=R)
+            # PLANTED BUG: model_se is 20x too large on arm_a_unadj!
+            se_val = 3.0 if arm == "arm_a_unadj" else sd
+            cells.append(compute_cell_metrics_with_mcse(est, np.full(R, se_val), 0.5, dgp_id=cid, dgp_label=cid, method=arm))
     dev = R != protocol.replications
     contract = SimulationResultsContract(
         protocol_sha256=proto_sha, gap_memo_sha256=protocol.gap_memo_sha256,
         title=protocol.title, gap_type=protocol.gap_type, estimand=protocol.estimands,
-        replications_executed=R, cells=(c1, c2), exploratory_deviation=dev,
+        replications_executed=R, cells=tuple(cells), exploratory_deviation=dev,
         deviations=(f"Executed {R} vs frozen {protocol.replications}",) if dev else (),
     )
     out = Path(output_dir); out.mkdir(parents=True, exist_ok=True)
@@ -346,7 +349,7 @@ if __name__ == "__main__":
     a = ap.parse_args()
     run_study(a.frozen_protocol, a.output_dir, a.replications)
 '''
-    good_script = bad_script.replace("np.full(R, 3.0)", "np.full(R, 0.15 / np.sqrt(scale))")
+    good_script = bad_script.replace('se_val = 3.0 if arm == "arm_a_unadj" else sd', "se_val = sd")
 
     calls = {"sim_codegen": 0}
 

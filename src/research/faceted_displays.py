@@ -365,7 +365,12 @@ def render_faceted_simulation_grid(
         fig, (ax_cov, ax_rmse) = plt.subplots(1, 2, figsize=(11.2, fig_h), sharey=True)
         ys_pos = np.arange(n_sc, dtype=float)
         y_lbls = [
-            _humanize_plot_text(str(dgp_labels.get(sk) or sk), dgp_disp_map, mode="short")
+            _humanize_plot_text(
+                str(sk) if str(sk) in dgp_disp_map else str(dgp_labels.get(sk) or sk),
+                dgp_disp_map,
+                mode="short",
+                max_short_len=54,
+            )
             for sk in scen_keys
         ]
         ax_cov.axvspan(

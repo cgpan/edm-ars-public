@@ -190,6 +190,7 @@ _EMP_COMPOUND_MAP: tuple[tuple[str, str], ...] = (
 
 def _humanize_arm_label(raw: str) -> str:
     txt = str(raw or "").strip()
+    txt = re.sub(r"\s*\[[^\]]*\]\s*", " ", txt).strip()
     for s_tok, d_tok in _EMP_COMPOUND_MAP:
         txt = re.sub(re.escape(s_tok), d_tok, txt, flags=re.IGNORECASE)
     parts = [p for p in re.split(r"[_\s]+", txt) if p]
@@ -1362,31 +1363,41 @@ def run_empirical_illustration(
         emp_last_err = ""
         for emp_attempt in range(1, 3):
             try:
-                usr_emp = (
-                    usr_emp_base
-                    if emp_attempt == 1
-                    else f"{usr_emp_base}\n\nPREVIOUS ATTEMPT FAILED:\n{emp_last_err}\nFix completely and return ONLY valid Python."
-                )
-                res = router.call("empirical_codegen", sys_emp, usr_emp)
-                txt = res.text.strip()
-                if "```" in txt:
-                    fenced = re.findall(r"```(?:[A-Za-z0-9_+-]+)?\s*\n(.*?)```", txt, flags=re.DOTALL)
-                    if fenced:
-                        txt = max(fenced, key=len)
-                    else:
-                        txt = re.sub(r"^.*?```(?:[A-Za-z0-9_+-]+)?\s*\n", "", txt, count=1, flags=re.DOTALL)
-                        txt = re.sub(r"\s*```.*$", "", txt, flags=re.DOTALL)
-                code_txt = txt.strip() + "\n"
-                ast_errs = validate_generated_empirical_ast(code_txt)
-                ast_errs.extend(validate_empirical_code_against_dataset_contract(code_txt, dataset_id, root))
-                if ast_errs:
-                    emp_last_err = "AST validation failed:\n- " + "\n- ".join(ast_errs)
-                    print(f"[empirical_codegen] attempt {emp_attempt}: {emp_last_err}", flush=True)
-                    continue
+                reuse_emp = False
+                if emp_attempt == 1 and emp_script.is_file() and not emp_last_err:
+                    existing_emp = emp_script.read_text(encoding="utf-8")
+                    pre_emp_errs = validate_generated_empirical_ast(existing_emp)
+                    pre_emp_errs.extend(validate_empirical_code_against_dataset_contract(existing_emp, dataset_id, root))
+                    if not pre_emp_errs:
+                        code_txt = existing_emp
+                        reuse_emp = True
+                if not reuse_emp:
+                    usr_emp = (
+                        usr_emp_base
+                        if emp_attempt == 1
+                        else f"{usr_emp_base}\n\nPREVIOUS ATTEMPT FAILED:\n{emp_last_err}\nFix completely and return ONLY valid Python."
+                    )
+                    res = router.call("empirical_codegen", sys_emp, usr_emp)
+                    txt = res.text.strip()
+                    if "```" in txt:
+                        fenced = re.findall(r"```(?:[A-Za-z0-9_+-]+)?\s*\n(.*?)```", txt, flags=re.DOTALL)
+                        if fenced:
+                            txt = max(fenced, key=len)
+                        else:
+                            txt = re.sub(r"^.*?```(?:[A-Za-z0-9_+-]+)?\s*\n", "", txt, count=1, flags=re.DOTALL)
+                            txt = re.sub(r"\s*```.*$", "", txt, flags=re.DOTALL)
+                    code_txt = txt.strip() + "\n"
+                    ast_errs = validate_generated_empirical_ast(code_txt)
+                    ast_errs.extend(validate_empirical_code_against_dataset_contract(code_txt, dataset_id, root))
+                    if ast_errs:
+                        emp_last_err = "AST validation failed:\n- " + "\n- ".join(ast_errs)
+                        print(f"[empirical_codegen] attempt {emp_attempt}: {emp_last_err}", flush=True)
+                        continue
                 if frozen_path.is_file():
                     from qmars.kernel.sandbox_runner import UnifiedSandboxRunner
 
-                    emp_script.write_text(code_txt, encoding="utf-8")
+                    if not reuse_emp:
+                        emp_script.write_text(code_txt, encoding="utf-8")
                     sb_cfg = router.config.get("sandbox") if (router and isinstance(router.config, Mapping)) else None
                     sb_runner = UnifiedSandboxRunner(root, sandbox_config=sb_cfg)
                     proc = sb_runner.run_python_script(

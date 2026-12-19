@@ -25,8 +25,12 @@ import numpy as np
 
 SCHEMA_VERSION = "v8-sanity-oracle/1"
 
+_PRIMARY_BASELINE_RE = re.compile(
+    r"(?:^|_)(?:null_baseline|null|baseline|well_spec)(?:_|$)",
+    re.IGNORECASE,
+)
 _BASELINE_DGP_HINT_RE = re.compile(
-    r"(null|baseline|well_spec|mcar|iid|icc0|icc_0|homosked|equal_weight|linear_good|dgp1|s0)",
+    r"(null|baseline|well_spec|mcar|iid|icc0(?!\d)|icc_0(?!\d)|homosked|equal_weight|linear_good|dgp1|s0(?!\d))",
     re.IGNORECASE,
 )
 _ORACLE_ARM_RE = re.compile(r"(?:^|_)(?:oracle)(?:_|$)|^arm_o_", re.IGNORECASE)
@@ -148,6 +152,11 @@ def select_baseline_dgp_id(
         raise ValueError("simulation_cells is empty")
     if explicit_baseline_id and explicit_baseline_id in simulation_cells:
         return explicit_baseline_id
+    if "null_baseline" in simulation_cells:
+        return "null_baseline"
+    for dgp_id in simulation_cells:
+        if _PRIMARY_BASELINE_RE.search(str(dgp_id)):
+            return str(dgp_id)
     for dgp_id, arm_map in simulation_cells.items():
         sample_lbl = ""
         for m_rec in (arm_map or {}).values():
@@ -300,7 +309,7 @@ def evaluate_sanity_on_results(
     # wrong target estimand / broken posterior draws (large systematic bias in null_baseline), and severe undercoverage (<0.78).
     if strict_baseline_validity:
         naive_arm_re = re.compile(
-            r"(?:naive|iid|unweighted|uncentered|uncorrected|unadj|pooled|fsr|sum_score|raw_score|personmeancentered|person_mean|within_ols|fe_ar)",
+            r"(?:naive|iid|unweighted|uncentered|uncorrected|unadj|pooled|fsr|sum_score|raw_score|personmeancentered|person_mean|within_ols|fe_ar|preavg|pre_avg|single_pv|singlepv)",
             re.IGNORECASE,
         )
         any_valid_non_oracle = False

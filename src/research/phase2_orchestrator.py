@@ -19,8 +19,9 @@ Enforces the strict two-phase human-in-the-loop contract:
 from __future__ import annotations
 
 import ast
-import html
+import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -67,6 +68,7 @@ from src.research.methodology_display_first import (
 )
 from src.research.methods_review_gate import MethodsReviewResult, score_methodological_study
 from src.research.reference_packages import format_reference_packages_prompt_block
+from src.research.sim_primitives import cluster_robust_ols_se
 from src.research.sanity_oracle import (
     evaluate_sanity_on_results,
     run_sanity_oracle_subprocess,
@@ -74,7 +76,7 @@ from src.research.sanity_oracle import (
 )
 from src.venues import VenueProfile, load_venue, structure_block
 from src.research.gap_discovery import GapMemo
-from src.research.llm_router import Phase2LLMRouter, StageRoute
+from src.research.llm_router import Phase2LLMRouter
 from src.research.protocol import (
     PerformanceTarget,
     SimulationProtocol,
@@ -396,7 +398,9 @@ def _humanize_display_label(raw: str) -> str:
                 "miss": "Miss",
                 "ics": "ICS",
             }
-            if fk in ("icc", "rel", "rho", "ar", "phi", "miss", "ics") and len(fv) == 2 and fv != "00":
+            if fk in ("icc", "rel", "rho", "ar", "phi", "miss", "ics") and len(fv) == 3 and fv.startswith("0") and fv != "000":
+                fv_fmt = f"0.{fv[1:]}"
+            elif fk in ("icc", "rel", "rho", "ar", "phi", "miss", "ics") and len(fv) == 2 and fv != "00":
                 fv_fmt = f"0.{fv}"
             elif fk == "cv" and len(fv) == 2 and fv.startswith("0"):
                 fv_fmt = f"0.{fv[1]}"
@@ -1131,7 +1135,7 @@ def execute_frozen_candidate(
     max_codegen_retries: int = 5,
     dry_run_reps: int | None = None,
     smoke_reps: int = 20,
-    sanity_reps: int = 25,
+    sanity_reps: int = 60,
     run_empirical: bool = True,
     empirical_data_path: str | Path | None = None,
     enforce_sanity: bool = True,
@@ -1523,7 +1527,7 @@ def execute_frozen_candidate(
     (cdir / "data_report.json").write_text(json.dumps(dr_obj, indent=2) + "\n", encoding="utf-8")
     (cdir / "results.json").write_text(json.dumps(results_obj, indent=2) + "\n", encoding="utf-8")
 
-    entries = inventory(results_obj, dr_obj, max_macros=7000)
+    entries = inventory(results_obj, dr_obj, max_macros=25000)
     numbers_tex_str, rendered_map = _format_numbers_tex(entries)
     (cdir / "numbers.tex").write_text(numbers_tex_str, encoding="utf-8")
 
@@ -1999,7 +2003,7 @@ def draft_and_compile_candidate_manuscript(
     if "named_contrasts" not in results_obj:
         _populate_named_contrasts_and_reconcile(results_obj)
         (cdir / "results.json").write_text(json.dumps(results_obj, indent=2) + "\n", encoding="utf-8")
-        entries_init = inventory(results_obj, dr_obj, max_macros=7000)
+        entries_init = inventory(results_obj, dr_obj, max_macros=25000)
         ntex_init, _ = _format_numbers_tex(entries_init)
         (cdir / "numbers.tex").write_text(ntex_init, encoding="utf-8")
 
@@ -2022,7 +2026,7 @@ def draft_and_compile_candidate_manuscript(
     bib_catalog_block = format_bibliography_prompt_block(collect_two_tier_bibliography_records(cdir))
     ledger = json.loads((cdir / "claim_ledger.json").read_text(encoding="utf-8"))
 
-    entries = inventory(results_obj, dr_obj, max_macros=7000)
+    entries = inventory(results_obj, dr_obj, max_macros=25000)
     _, rendered_map = _format_numbers_tex(entries)
     valid_keys = set(rendered_map.keys())
     # Hide opaque positional numeric-index macros (e.g. pairwise_comparisons.102.*) from writer prompt
@@ -2450,8 +2454,33 @@ def draft_and_compile_candidate_manuscript(
             sec_map[s_id] = sec_map[s_id][sec_map[s_id].find("\\section") :].strip()
         sec_map[s_id] = re.sub(r"\*\*([^*]+)\*\*", r"\\textbf{\1}", sec_map[s_id])
         sec_map[s_id], _ = escape_specials(sec_map[s_id])
+        if s_id != "abstract":
+            sec_map[s_id] = re.sub(
+                r"^[ \t]*\\input\{tables/(?:sim_tab1_performance|emp_tab2_illustration|sim_tab_a1_full_grid)\.tex\}[ \t]*\n?",
+                "",
+                sec_map[s_id],
+                flags=re.MULTILINE,
+            )
+            sec_map[s_id] = re.sub(
+                r"\\begin\{table\*?\}(?:\[[^\]]*\])?(?:(?!\\end\{table\*?\})[\s\S])*?"
+                r"(?:\\label\{tab:(?:sim_tab1_performance|emp_tab2_illustration|sim_tab_a1_full_grid)\}|See the generated table file)"
+                r"(?:(?!\\end\{table\*?\})[\s\S])*?\\end\{table\*?\}\s*",
+                "",
+                sec_map[s_id],
+            )
+            sec_map[s_id] = re.sub(
+                r"\\begin\{figure\*?\}(?:\[[^\]]*\])?(?:(?!\\end\{figure\*?\})[\s\S])*?"
+                r"\\label\{fig:(?:sim_fig1_performance|emp_fig2_illustration|sim_fig3_archetype)\}"
+                r"(?:(?!\\end\{figure\*?\})[\s\S])*?\\end\{figure\*?\}\s*",
+                "",
+                sec_map[s_id],
+            )
+            sec_map[s_id] = re.sub(
+                r"\\begin\{figure\*?\}(?:\[[^\]]*\])?(?:(?!\\includegraphics|\\end\{figure\*?\})[\s\S])*?\\end\{figure\*?\}\s*",
+                "",
+                sec_map[s_id],
+            )
         if s_id in ("results", "empirical"):
-            sec_map[s_id] = re.sub(r"^[ \t]*\\input\{tables/(?:sim_tab1_performance|emp_tab2_illustration)\.tex\}[ \t]*\n?", "", sec_map[s_id], flags=re.MULTILINE)
             sec_map[s_id] = re.sub(r"\\begin\{figure\}\[[^\]]*\].*?\\end\{figure\}\s*", "", sec_map[s_id], flags=re.DOTALL)
 
     for s_id, c_lbl in canonical_sec_labels.items():
@@ -2815,6 +2844,20 @@ def draft_and_compile_candidate_manuscript(
     unresolved_val_keys = sorted(
         {m.group(1) for m in re.finditer(r"\\val\{([^{}]+)\}", final_tex) if m.group(1) not in valid_keys}
     )
+    vp_existing = cdir / "venue_parity_report.json"
+    if vp_existing.is_file():
+        try:
+            from src.research.venue_parity import VenueParityComparator
+
+            prev_vp = json.loads(vp_existing.read_text(encoding="utf-8"))
+            vp_venue = str(prev_vp.get("venue") or "").strip()
+            vp_track = str(prev_vp.get("track") or "methodology").strip()
+            if vp_venue:
+                vp_rep = VenueParityComparator().evaluate(cdir, venue=vp_venue, track=vp_track)
+                vp_existing.write_text(json.dumps(vp_rep.to_dict(), indent=2) + "\n", encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
+
     prov_bundle = emit_provenance_bundle(cdir, track="methodology")
 
     return {
@@ -3131,6 +3174,8 @@ def audit_candidate_pdf(
             an_json_p = cdir / "v7_posthoc_falsifier_anthropic.json"
             if an_raw_p.is_file():
                 shutil.copyfile(an_raw_p, an_json_p)
+                if is_cli_backend:
+                    shutil.copyfile(an_raw_p, cdir / "v7_posthoc_falsifier_sonnet_text.json")
             target_an_p = an_json_p if an_json_p.is_file() else an_raw_p
             if target_an_p.is_file():
                 rep_an = json.loads(target_an_p.read_text(encoding="utf-8"))
@@ -3196,6 +3241,8 @@ def audit_candidate_pdf(
                     break
             else:
                 break
+        if is_cli_backend and isinstance(sonnet_report, dict):
+            ds_report = dict(sonnet_report)
 
     gate_res: MethodsReviewResult | None = None
     if run_methods_gate:
@@ -3234,6 +3281,20 @@ def audit_candidate_pdf(
         + "\n",
         encoding="utf-8",
     )
+
+    vp_existing = cdir / "venue_parity_report.json"
+    if vp_existing.is_file():
+        try:
+            from src.research.venue_parity import VenueParityComparator
+
+            prev_vp = json.loads(vp_existing.read_text(encoding="utf-8"))
+            vp_venue = str(prev_vp.get("venue") or "").strip()
+            vp_track = str(prev_vp.get("track") or "methodology").strip()
+            if vp_venue:
+                vp_rep = VenueParityComparator().evaluate(cdir, venue=vp_venue, track=vp_track)
+                vp_existing.write_text(json.dumps(vp_rep.to_dict(), indent=2) + "\n", encoding="utf-8")
+        except Exception:  # noqa: BLE001
+            pass
 
     prov_bundle = emit_provenance_bundle(cdir, track="methodology")
     return {
@@ -3447,6 +3508,20 @@ def run_downstream_for_confirmed(
             resume=resume,
             on_node_event=trace_ledger.append_node_event,
         )
+        vp_existing = cdir / "venue_parity_report.json"
+        if vp_existing.is_file():
+            try:
+                from src.research.venue_parity import VenueParityComparator
+
+                prev_vp = json.loads(vp_existing.read_text(encoding="utf-8"))
+                vp_venue = str(prev_vp.get("venue") or "").strip()
+                vp_track = str(prev_vp.get("track") or "methodology").strip()
+                if vp_venue:
+                    vp_rep = VenueParityComparator().evaluate(cdir, venue=vp_venue, track=vp_track)
+                    vp_existing.write_text(json.dumps(vp_rep.to_dict(), indent=2) + "\n", encoding="utf-8")
+            except Exception:  # noqa: BLE001
+                pass
+
         prov_bundle = emit_provenance_bundle(cdir, track="methodology")
         for st_k, rec in dag_rep.records.items():
             if st_k not in c_out and rec.summary:

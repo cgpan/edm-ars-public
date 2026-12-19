@@ -98,6 +98,7 @@ def _call_anthropic(
             backend="cli",
             config=config,
             max_tokens=int(max_tokens),
+            effort=p1j.OUTPUT_EFFORT,
             unsupported_param_policy="warn",
         )
         meta = cli_res.metadata

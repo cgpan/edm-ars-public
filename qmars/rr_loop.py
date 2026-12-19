@@ -30,7 +30,7 @@ import re
 import shutil
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -397,10 +397,23 @@ def sanitize_and_validate_surgical_section(
     if not cleaned:
         return False, orig_body, ["EMPTY_REWRITE"]
 
-    # Strip optional markdown code fences
-    fence_m = re.match(r"^```(?:latex|tex)?\s*\n([\s\S]*?)\n```\s*$", cleaned)
-    if fence_m:
-        cleaned = fence_m.group(1).strip()
+    # Strip optional markdown code fences (even when trailing editor notes follow the closing fence)
+    fenced_blocks = re.findall(r"```(?:latex|tex)?\s*\n([\s\S]*?)\n```", cleaned)
+    if fenced_blocks:
+        cleaned = max(fenced_blocks, key=len).strip()
+    else:
+        cleaned = re.sub(r"^```(?:latex|tex)?\s*\n?", "", cleaned).strip()
+        cleaned = re.sub(r"\n?```\s*$", "", cleaned).strip()
+
+    # Strip any trailing meta-commentary ("Notes for the editor:", "Summary of changes:", etc.) or author-check comments
+    cleaned = re.sub(
+        r"(?im)\n+[ \t]*(?:#+\s*|\*\*|---\s*\n\s*)?(?:notes?\s+for\s+(?:the\s+)?(?:editor|reviewer|author)s?|summary\s+of\s+(?:surgical\s+)?(?:changes|revisions))[\s\S]*$",
+        "",
+        cleaned,
+    ).strip()
+    cleaned = re.sub(r"(?im)^[ \t]*%\s*(?:NOTE TO AUTHORS|AUTHOR CHECK):.*$\n?", "", cleaned).strip()
+    if "```" in cleaned:
+        return False, orig_body, ["STRAY_MARKDOWN_CODE_FENCE_IN_LATEX"]
 
     # Strip echoed top-level \section{...} header if the model repeated it
     lead_sec = _TOP_SECTION_RE.match(cleaned)
@@ -427,6 +440,20 @@ def sanitize_and_validate_surgical_section(
             return full
 
         cleaned = _CITE_CMD_RE.sub(_clean_cite_match, cleaned)
+
+    # Strip any placeholder table/figure stubs lacking actual content/graphics
+    cleaned = re.sub(
+        r"\\begin\{table\*?\}(?:\[[^\]]*\])?(?:(?!\\end\{table\*?\})[\s\S])*?"
+        r"See the generated table file"
+        r"(?:(?!\\end\{table\*?\})[\s\S])*?\\end\{table\*?\}\s*",
+        "",
+        cleaned,
+    )
+    cleaned = re.sub(
+        r"\\begin\{figure\*?\}(?:\[[^\]]*\])?(?:(?!\\includegraphics|\\end\{figure\*?\})[\s\S])*?\\end\{figure\*?\}\s*",
+        "",
+        cleaned,
+    )
 
     # AST-protected math escaping: repair accidental \_ inside math, then escape prose specials safely
     cleaned = _unescape_math_underscores(cleaned)
@@ -1212,13 +1239,20 @@ def _execute_live_llm_rr_cycle(
     target_p50_words = int(bench.get("real_corpus_median_words") or bench.get("min_words") or 7500)
     max_words_cap = int(bench.get("max_words") or 13500)
 
+    track_specific_ae = (
+        "weaving Table 3 subgroup moderation (BH-FDR q-values) & negative-control placebo falsification "
+        "and M=20 Barnard-Rubin MICE sensitivity results where executed, "
+        if eff_track == "empirical"
+        else "aligning regime-conditional Monte Carlo and empirical-illustration interpretation strictly with recorded `\\val{}` metrics (NEVER invent unexecuted analyses such as MICE imputation if not in `results.json`, and NEVER declare post-results exploratory deviations when `results.json` has `exploratory_deviation: false`), "
+    )
     ae_sys = (
         f"You are the Associate Editor for {eff_venue} synthesizing Referee 1, Referee 2, and Referee 3 "
-        "into an actionable surgical revision plan across at most 4 body sections. "
+        "into an actionable surgical revision plan across at most 6 body sections. "
         f"Available section slugs: {available_slugs}. "
         "Prioritize fixing any protocol-vs-prose drift (e.g., CRAN lme4 REML / clubSandwich CR2 alignment), "
-        "integrating SymPy-verified theoretical intuition, weaving Table 3 / M=20 MICE / regime-conditional "
-        "interpretation, eliminating any first-person singular ('I') voice slips, and ensuring body word count "
+        "integrating SymPy-verified theoretical intuition, "
+        + track_specific_ae
+        + "eliminating any first-person singular ('I') voice slips, and ensuring body word count "
         f"(currently {cur_words} words; venue P50 median ~{target_p50_words}, max cap {max_words_cap}) and "
         "citations meet or exceed real corpus norms without padding. "
         "Return ONLY valid JSON:\n"
@@ -1245,7 +1279,7 @@ def _execute_live_llm_rr_cycle(
     # Ensure every unresolved live item's target_section is represented (cap at 4 sections)
     for it in live_items:
         if not it.resolved and it.target_section in sec_by_slug:
-            if it.target_section not in section_plan and len(section_plan) < 4:
+            if it.target_section not in section_plan and len(section_plan) < 6:
                 section_plan[it.target_section] = []
             if it.target_section in section_plan:
                 section_plan[it.target_section].append(f"[{it.item_id}] {it.required_action}")
@@ -1291,7 +1325,8 @@ def _execute_live_llm_rr_cycle(
             "use standard unescaped `_` for math subscripts and `\\text{...}` for words in math. Cite ONLY BibTeX keys from "
             "the provided verified `references.bib` list via `\\citep{...}` or `\\citet{...}`.\n"
             "4. SCHOLARLY VOICE: Use consistent plural 'we' (never first-person singular 'I') and crisp academic prose. "
-            "Do NOT include the top-level `\\section{...}` heading line itself — return ONLY the revised LaTeX body of this section."
+            "Do NOT include the top-level `\\section{...}` heading line itself, do NOT wrap in markdown code fences, "
+            "and do NOT append any 'Notes for the editor' or `% NOTE TO AUTHORS` commentary — return ONLY the pure revised LaTeX body of this section."
         )
         rw_usr_base = (
             f"SECTION TITLE: {sec_obj.title} (slug: `{slug}`)\n"

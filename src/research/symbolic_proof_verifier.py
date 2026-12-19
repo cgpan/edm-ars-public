@@ -316,7 +316,7 @@ PROPOSITION_REGISTRY: dict[str, Callable[[], SymbolicPropositionResult]] = {
 
 def select_propositions_for_study(run_dir: str | Path) -> list[str]:
     """Auto-select relevant `SymPy` propositions from study metadata & manuscript text (`$0`)."""
-    rdir = Path(run_dir)
+    rdir = Path(run_dir).resolve()
     blobs: list[str] = []
     for fname in ("frozen_protocol.json", "research_spec.json", "frozen_empirical_design.json", "venue_parity_report.json"):
         p = rdir / fname
@@ -404,7 +404,7 @@ def verify_study_symbolic_theory(
     write_report: bool = True,
 ) -> SymbolicTheoryReport:
     """Run `SymPy` symbolic verification + optional `verify_theory.py` for `run_dir` (`$0.00`)."""
-    rdir = Path(run_dir)
+    rdir = Path(run_dir).resolve()
     chosen = list(proposition_ids) if proposition_ids else select_propositions_for_study(rdir)
     results: list[SymbolicPropositionResult] = []
     for pid in chosen:
