@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -304,6 +305,63 @@ def prove_hierarchical_conformal_exchangeability() -> SymbolicPropositionResult:
     )
 
 
+def prove_fair_cate_l2_dual_projection() -> SymbolicPropositionResult:
+    """Prove L2(P_W) variational KKT dual fairness projection, nonexpansiveness, and heteroskedastic policy-parity breakdown."""
+    # 1. Exact equality-constrained L2 KKT projection: f*_0 = tau - u^T M^{-1} m => E[u f*_0] = m - M(M^{-1} m) = 0
+    a, b, d_sym = sp.symbols("a b d", positive=True)
+    m1, m2 = sp.symbols("m_1 m_2", real=True)
+    M2 = sp.Matrix([[a, b], [b, d_sym]])
+    m_vec = sp.Matrix([m1, m2])
+    M2_inv = M2.adjugate() / M2.det()
+    lam_star = M2_inv * m_vec
+    moment_resid = (m_vec - M2 * lam_star).applyfunc(sp.simplify)
+    id_orth = moment_resid == sp.zeros(2, 1)
+
+    # 2. Hilbert-space nonexpansiveness: ||d - u^T M^{-1} c||^2 = ||d||^2 - c^T M^{-1} c <= ||d||^2 for PD M2 (a>0, a*d - b^2 > 0)
+    c1, c2, norm_d2 = sp.symbols("c_1 c_2 norm_d2", real=True)
+    c_vec = sp.Matrix([c1, c2])
+    lam_err = M2_inv * c_vec
+    proj_err2 = norm_d2 - 2 * (lam_err.T * c_vec)[0] + (lam_err.T * M2 * lam_err)[0]
+    quad_reduction = (c_vec.T * M2_inv * c_vec)[0]
+    id_nonexp = sp.simplify(proj_err2 - (norm_d2 - quad_reduction)) == 0
+    # Complete the square: a * det(M2) * (c^T M2^{-1} c) == (a*c2 - b*c1)^2 + (a*d - b^2)*c1^2 >= 0
+    sq_decomp = sp.simplify(
+        a * M2.det() * quad_reduction - ((a * c2 - b * c1) ** 2 + (a * d_sym - b**2) * c1**2)
+    )
+    id_pd_nonneg = sq_decomp == 0
+
+    # 3. Failure of location-family mean-to-policy parity under group heteroskedasticity:
+    # For Gaussian scale-location f | S=s ~ N(mu, sigma_s^2) with exact mean parity (mu_1 = mu_0 = mu != 0),
+    # P(f > 0 | S=s) = 1/2 * (1 + erf(mu / (sqrt(2) * sigma_s))), whose derivative w.r.t. sigma_s is strictly non-zero when mu != 0.
+    mu_c = sp.symbols("mu", positive=True)
+    sig = sp.symbols("sigma", positive=True)
+    treat_prob = sp.Rational(1, 2) * (sp.Integer(1) + sp.erf(mu_c / (sp.sqrt(2) * sig)))
+    d_prob_dsig = sp.simplify(sp.diff(treat_prob, sig))
+    expected_deriv = -mu_c * sp.exp(-mu_c**2 / (2 * sig**2)) / (sp.sqrt(2 * sp.pi) * sig**2)
+    id_policy_breakdown = sp.simplify(d_prob_dsig - expected_deriv) == 0
+
+    ok = bool(id_orth and id_nonexp and id_pd_nonneg and id_policy_breakdown)
+    return SymbolicPropositionResult(
+        proposition_id="fair_cate_l2_dual_projection",
+        title="Variational L2(P_W) Dual Fairness Projection, Nonexpansiveness, and Heteroskedastic Policy-Parity Breakdown",
+        domain_tags=("fairness", "cate", "multilevel", "policy", "projection", "jebs"),
+        verified=ok,
+        symbolic_identities_checked=(
+            "E[u (tau - u^T M^{-1} m)] == 0",
+            "||d - u^T M^{-1} c||_L2^2 == ||d||_L2^2 - c^T M^{-1} c",
+            "a * det(M) * (c^T M^{-1} c) == (a*c_2 - b*c_1)^2 + (a*d - b^2)*c_1^2 >= 0",
+            "d/d(sigma) P(N(mu, sigma^2) > 0) == -mu * exp(-mu^2 / (2*sigma^2)) / (sqrt(2*pi) * sigma^2) != 0",
+        ),
+        latex_statement=(
+            r"f^*_\delta(w) = \tau(w) - \sum_{k=1}^K \lambda_k^* u_k(w), \quad "
+            r"\|\hat{f} - f^*_0\|_{L_2}^2 = \|\hat{\tau} - \tau\|_{L_2}^2 - c^\top M^{-1}c \le \|\hat{\tau} - \tau\|_{L_2}^2, \quad "
+            r"\frac{\partial}{\partial \sigma}\Pr\{\mathcal{N}(\mu,\sigma^2)>0\} = -\frac{\mu}{\sqrt{2\pi}\sigma^2}e^{-\mu^2/(2\sigma^2)}"
+        ),
+        canonical_expr_sha256=_expr_sha((proj_err2, quad_reduction, d_prob_dsig)),
+        notes="Proves exact KKT L2 dual fairness projection, projection nonexpansiveness, and failure of mean-CATE parity to imply policy parity under heteroskedasticity.",
+    )
+
+
 PROPOSITION_REGISTRY: dict[str, Callable[[], SymbolicPropositionResult]] = {
     "ics_iate_cate_divergence": prove_ics_iate_cate_divergence,
     "croon_attenuation_correction": prove_croon_attenuation_correction,
@@ -311,6 +369,7 @@ PROPOSITION_REGISTRY: dict[str, Callable[[], SymbolicPropositionResult]] = {
     "informative_weight_variance_crossover": prove_informative_weight_variance_crossover,
     "omitted_variable_cinelli_hazlett_bound": prove_omitted_variable_cinelli_hazlett_bound,
     "hierarchical_conformal_exchangeability": prove_hierarchical_conformal_exchangeability,
+    "fair_cate_l2_dual_projection": prove_fair_cate_l2_dual_projection,
 }
 
 
@@ -327,17 +386,19 @@ def select_propositions_for_study(run_dir: str | Path) -> list[str]:
     corpus = "\n".join(blobs).lower()
 
     selected: list[str] = []
-    if any(k in corpus for k in ("conformal", "prediction interval")):
+    if re.search(r"\bfair(?:ness)?[- ](?:constrained|cate|policy)\b|\bfair[-_ ]cate\b|\blocation[- ]family\b", corpus):
+        selected.append("fair_cate_l2_dual_projection")
+    if re.search(r"\bconformal\b|\bprediction intervals?\b", corpus):
         selected.append("hierarchical_conformal_exchangeability")
-    if any(k in corpus for k in ("plausible value", "croon", "factor score", "psychometrika", "irt")):
+    if re.search(r"\bplausible[- ]values?\b|\bcroon\b|\bfactor[- ]scores?\b|\birt\b", corpus):
         selected.append("croon_attenuation_correction")
-    if any(k in corpus for k in ("nickell", "autoregressive", "ar(1)", "ema", "dynamic panel", "multivariate behavioral")):
+    if re.search(r"\bnickell\b|\bautoregressive\b|\bar\s*\(\s*1\s*\)|\bema\b|\becological momentary\b|\bdynamic[- ]panel\b|\bdsem\b", corpus):
         selected.append("nickell_ar1_within_bias")
-    if any(k in corpus for k in ("informative", "survey weight", "psu", "dumouchel", "kish", "statistics in medicine")):
+    if re.search(r"\binformative[- ]sampling\b|\bsurvey[- ]weights?\b|\bdumouchel\b|\bkish\b", corpus):
         selected.append("informative_weight_variance_crossover")
-    if any(k in corpus for k in ("informative cluster size", "iate", "cate", "mundlak", "cluster-average")):
+    if re.search(r"\binformative cluster size\b|\biate\b|\bcate\b(?=.*\biate\b)|\bcluster[- ]average\b|\bequal[- ]cluster\b", corpus):
         selected.append("ics_iate_cate_divergence")
-    if any(k in corpus for k in ("cinelli", "e-value", "unmeasured confounding", "difference-in-differences", "aera_open", "smr")):
+    if re.search(r"\bcinelli\b|\be[- ]values?\b|\bunmeasured confounding\b|\bdifference[- ]in[- ]differences\b", corpus):
         selected.append("omitted_variable_cinelli_hazlett_bound")
 
     if not selected:

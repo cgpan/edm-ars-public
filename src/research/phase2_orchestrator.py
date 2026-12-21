@@ -2186,6 +2186,30 @@ def draft_and_compile_candidate_manuscript(
         except (OSError, ValueError):
             loop_feedback_block = ""
 
+    exec_impl_diag_summary: dict[str, Any] = {}
+    if results_obj.get("implementation_notes") is not None:
+        exec_impl_diag_summary["implementation_notes"] = results_obj.get("implementation_notes")
+    if results_obj.get("deviations"):
+        exec_impl_diag_summary["deviations"] = results_obj.get("deviations")
+    raw_cdiag = results_obj.get("cell_diagnostics")
+    if isinstance(raw_cdiag, Mapping) and raw_cdiag:
+        exec_impl_diag_summary["cell_diagnostics_flags"] = {
+            str(ck): {
+                dk: dv
+                for dk, dv in (cv.items() if isinstance(cv, Mapping) else ())
+                if dk in ("tuning_evals_per_arm", "V_withheld", "J_used", "boot_reps", "truth_nonbinding")
+            }
+            for ck, cv in list(raw_cdiag.items())[:30]
+            if isinstance(cv, Mapping)
+        }
+    exec_impl_block = (
+        "## EXECUTED IMPLEMENTATION NOTES & DIAGNOSTICS FROM results.json (AUTHORITATIVE OVER PROTOCOL WORDING — "
+        "describe the exact executed learners, tuning evaluations per arm, and withheld-confounder flags shown here!)\n"
+        f"{json.dumps(exec_impl_diag_summary, indent=2)}\n\n"
+        if exec_impl_diag_summary
+        else ""
+    )
+
     shared_ctx = (
         f"TITLE: {protocol_dict['title']}\n"
         f"TARGET JOURNAL VENUE: {venue_label}\n"
@@ -2197,6 +2221,7 @@ def draft_and_compile_candidate_manuscript(
         f"{section_contract_block}\n\n"
         f"{format_archetype_prompt_block(str(protocol_dict.get('gap_type') or 'neutral_comparison'), preregister=eff_prereg)}\n\n"
         f"{spec_hdr}\n{ademp_ctx_json}\n\n"
+        f"{exec_impl_block}"
         f"## EXECUTED ARMS & PER-CELL TRUE ESTIMANDS IN results.json\n{json.dumps(sim_cells_truth_summary, indent=2)}\n\n"
         + (f"{venue_block}\n\n" if venue_block else "")
         + f"{display_overview}\n\n"
@@ -3111,15 +3136,17 @@ def audit_candidate_pdf(
         ds_report = json.loads(existing_ds_p.read_text(encoding="utf-8"))
     else:
         ds_report = _run_ds_falsifier()
-    # Up to 2 bounded post-hoc surgical repair passes targeting exact quotes flagged by primary falsifier
-    for _post_d3_iter in range(2):
+    cfg_qmars = (getattr(router, "config", None) or {}).get("qmars") or {}
+    max_pfr_passes = max(2, min(int(cfg_qmars.get("max_pdf_falsifier_passes", 3) or 3), 4))
+    # Bounded post-hoc surgical repair passes targeting exact quotes flagged by primary falsifier
+    for _post_d3_iter in range(max_pfr_passes):
         if (
             not ds_report.get("clean")
             and isinstance(ds_report.get("n_errors"), int)
             and int(ds_report["n_errors"]) > 0
             and (cdir / "paper.tex").is_file()
         ):
-            run_methodology_step_d3_and_release(
+            d3_ds = run_methodology_step_d3_and_release(
                 candidate_dir=cdir,
                 router=router,
                 compile_fn=lambda: compile_candidate_latex_pdf(cdir),
@@ -3127,6 +3154,8 @@ def audit_candidate_pdf(
                 run_citation_check=False,
                 precomputed_findings=list(ds_report.get("findings") or []),
             )
+            if int((d3_ds.get("d3_report") or {}).get("total_repairs_applied") or 0) <= 0:
+                break
             ds_report = _run_ds_falsifier()
         else:
             break
@@ -3202,12 +3231,12 @@ def audit_candidate_pdf(
             sonnet_report = json.loads(existing_an_p.read_text(encoding="utf-8"))
         else:
             sonnet_report = _run_an_falsifier()
-        # Bounded up-to-2-pass surgical repair + re-verification if Sonnet flagged 1..6 prose errors
-        for _post_an_iter in range(2):
+        # Bounded surgical repair + re-verification if Sonnet flagged prose errors
+        for _post_an_iter in range(max_pfr_passes):
             if (
                 not sonnet_report.get("clean")
                 and isinstance(sonnet_report.get("n_errors"), int)
-                and 0 < int(sonnet_report["n_errors"]) <= 6
+                and 0 < int(sonnet_report["n_errors"]) <= 25
                 and (cdir / "paper.tex").is_file()
             ):
                 d3_post = run_methodology_step_d3_and_release(

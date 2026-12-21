@@ -44,11 +44,15 @@ from src.research.live_scan import (
     EnrichedRecord,
     LocalDatasetEntry,
     MultiSourceScanResult,
+    anchor_match_score,
     build_multi_source_plan,
     collect_multi_source,
     discover_local_datasets,
+    extract_anchor_topic_terms,
+    extract_author_year_anchors,
     filter_datasets_for_venue,
     make_live_http_transport,
+    record_matches_anchor,
     select_default_dataset_for_venue,
     validate_venue_dataset_compatibility,
 )
@@ -169,6 +173,7 @@ def _deterministic_fallback_queries(prompt: str) -> dict[str, list[str]]:
         "semantic_scholar": [top5, top3, pair2],
         "arxiv": [top3, pair2],
         "crossref": [top5, top3],
+        "openalex": [top5, top3],
     }
 
 
@@ -187,6 +192,8 @@ def plan_queries_from_prompt(
         "You are a quantitative methodology research librarian planning a multi-source "
         "academic literature scan (Semantic Scholar, arXiv stat.ME/stat.ML/stat.AP/econ.EM, "
         f"and Crossref methodological journals) focused on {domain_desc}.\n"
+        "If the researcher prompt explicitly references an author-year study (e.g., 'Author et al. (2026)'), "
+        "include at least one author+topic query in semantic_scholar and crossref alongside broader methodological queries.\n"
         "Return ONLY valid JSON with keys:\n"
         '{"topic_summary": "...", '
         '"semantic_scholar": ["3-4 concise academic queries (4-7 words each)"], '
@@ -201,6 +208,7 @@ def plan_queries_from_prompt(
         s2 = [str(x).strip() for x in (parsed.get("semantic_scholar") or []) if str(x).strip()][:4]
         ax = [str(x).strip() for x in (parsed.get("arxiv") or []) if str(x).strip()][:3]
         cr = [str(x).strip() for x in (parsed.get("crossref") or []) if str(x).strip()][:3]
+        oa = [str(x).strip() for x in (parsed.get("openalex") or []) if str(x).strip()][:3] or (s2 or cr)[:2]
         if not (s2 or ax or cr):
             raise ValueError("Empty query lists returned")
         return {
@@ -208,6 +216,7 @@ def plan_queries_from_prompt(
             "semantic_scholar": s2,
             "arxiv": ax,
             "crossref": cr,
+            "openalex": oa,
             "desired_dataset_capabilities": [
                 str(x) for x in (parsed.get("desired_dataset_capabilities") or [])
             ],
@@ -223,6 +232,7 @@ def plan_queries_from_prompt(
             "semantic_scholar": fb["semantic_scholar"],
             "arxiv": fb["arxiv"],
             "crossref": fb["crossref"],
+            "openalex": fb["openalex"],
             "desired_dataset_capabilities": [],
             "preferred_gap_types": ["neutral_comparison"],
         }
@@ -232,19 +242,27 @@ def _rank_records_for_synthesis(
     prompt: str, records: Sequence[EnrichedRecord], max_records: int = 35
 ) -> list[EnrichedRecord]:
     """Select the most relevant, well-documented papers for LLM gap synthesis."""
+    anchors = extract_author_year_anchors(prompt)
     p_terms = {
         t for t in re.findall(r"[a-z0-9]+", prompt.lower())
         if len(t) > 2 and t not in _STOP_WORDS
     }
 
     def _score(r: EnrichedRecord) -> tuple[float, int, int]:
-        blob = f"{r.title} {r.abstract} {r.venue}".lower()
+        authors_str = " ".join(r.authors)
+        yr_str = str(r.year or "")
+        blob = f"{r.title} {r.abstract} {r.venue} {authors_str} {yr_str}".lower()
         r_terms = {t for t in re.findall(r"[a-z0-9]+", blob) if len(t) > 2}
         overlap = len(p_terms & r_terms) / max(len(p_terms), 1)
         has_abs = 1 if len(r.abstract) >= 40 else 0
         recency = 1 if (r.year or 0) >= 2020 else 0
         cites = min(r.citation_count or 0, 500) / 500.0
-        return (overlap * 3.0 + has_abs * 0.6 + recency * 0.4 + cites * 0.5, r.year or 0, len(r.abstract))
+        anchor_boost = max((anchor_match_score(r, anc) for anc in anchors), default=0.0)
+        return (
+            anchor_boost + overlap * 3.0 + has_abs * 0.6 + recency * 0.4 + cites * 0.5,
+            r.year or 0,
+            len(r.abstract),
+        )
 
     ranked = sorted(records, key=_score, reverse=True)
     return ranked[:max_records]
@@ -261,6 +279,7 @@ def _ground_candidate_from_llm(
     target_venue: str | None = None,
     repo_root: str | Path | None = None,
     available_datasets: Sequence[LocalDatasetEntry] = (),
+    anchor_paper_ids: Sequence[str] = (),
 ) -> GapCandidate:
     """Validate and ground a synthesized gap candidate strictly against retrieved papers."""
     gap_type = str(raw.get("gap_type") or "neutral_comparison").strip()
@@ -308,6 +327,31 @@ def _ground_candidate_from_llm(
         meta = rec.to_dict()
         meta["paper_id"] = pid
         verified_meta.append(meta)
+
+    # Deterministically ensure any retrieved paper matching an explicit author-year anchor in the prompt is grounded
+    for anc_pid in reversed(list(anchor_paper_ids)):
+        norm_pid = str(anc_pid).strip().upper()
+        if not norm_pid or norm_pid in used_ids:
+            continue
+        anc_rec = paper_index.get(norm_pid)
+        if anc_rec is None:
+            continue
+        used_ids.add(norm_pid)
+        grounded_nns.insert(
+            0,
+            NearestNeighbour(
+                citation=f"{anc_rec.short_citation()} — {anc_rec.title}",
+                contribution=anc_rec.abstract[:220] if anc_rec.abstract else anc_rec.title,
+                leaves_open=(
+                    "Primary anchor study referenced by researcher prompt; candidate directly extends or "
+                    "stress-tests its open methodological boundary."
+                ),
+                resolves=anc_rec.canonical_resolves() or None,
+            ),
+        )
+        anc_meta = anc_rec.to_dict()
+        anc_meta["paper_id"] = norm_pid
+        verified_meta.insert(0, anc_meta)
 
     # Guarantee at least 2 real retrieved neighbours if LLM cited fewer valid IDs
     for fallback_idx, rec in enumerate(default_papers):
@@ -706,14 +750,20 @@ def discover_methodological_gaps(
     out = Path(work_dir)
     out.mkdir(parents=True, exist_ok=True)
 
-    # 1. Plan structured multi-source queries
+    # 1. Plan structured multi-source queries (+ explicit author-year anchor lookups)
+    anchors = extract_author_year_anchors(prompt)
+    anchor_topic_terms = extract_anchor_topic_terms(prompt, anchors)
     qplan_summary = plan_queries_from_prompt(prompt, router, domain=norm_domain)
+    if anchors:
+        qplan_summary["anchor_citations"] = [a.to_dict() for a in anchors]
     queries = build_multi_source_plan(
         qplan_summary,
         years=years,
         per_query=per_query,
         include_openalex=include_openalex,
         domain=norm_domain,
+        anchor_citations=anchors,
+        anchor_topic_terms=anchor_topic_terms,
     )
 
     # 2. Collect live/injected literature records + local datasets
@@ -727,6 +777,11 @@ def discover_methodological_gaps(
     paper_index: dict[str, EnrichedRecord] = {
         f"P{i + 1}": rec for i, rec in enumerate(top_papers)
     }
+    matched_anchor_pids: list[str] = [
+        pid
+        for pid, rec in paper_index.items()
+        if any(record_matches_anchor(rec, anc) for anc in anchors)
+    ]
     lit_digest = [
         {
             "paper_id": pid,
@@ -788,10 +843,21 @@ def discover_methodological_gaps(
         '"success_criteria": ["..."], "kill_criteria": ["..."], '
         '"when_the_new_method_should_not_win": ["..."]}]}'
     )
+    anchor_prompt_block = ""
+    if matched_anchor_pids:
+        anchor_lines = [
+            f"- {pid}: {paper_index[pid].short_citation()} — {paper_index[pid].title} ({paper_index[pid].canonical_resolves()})"
+            for pid in matched_anchor_pids
+        ]
+        anchor_prompt_block = (
+            "MATCHED PROMPT ANCHOR PAPERS (explicitly cited in RESEARCHER PROMPT; include in nearest_neighbours):\n"
+            + "\n".join(anchor_lines)
+        )
     usr_synth = (
         f"DOMAIN: {norm_domain}\n"
         + (f"TARGET VENUE: {venue_profile.full_name} ({venue_profile.name})\n" if venue_profile else "")
         + f"RESEARCHER PROMPT:\n{prompt}\n\n"
+        + (f"{anchor_prompt_block}\n\n" if anchor_prompt_block else "")
         + (f"{kg_prompt_block}\n\n" if kg_prompt_block else "")
         + f"RETRIEVED VERIFIED PAPERS ({len(lit_digest)} papers):\n{json.dumps(lit_digest, indent=2)}\n\n"
         f"AVAILABLE LOCAL DATASETS ({len(ds_digest)} datasets):\n{json.dumps(ds_digest, indent=2)}\n"
@@ -813,6 +879,7 @@ def discover_methodological_gaps(
             target_venue=venue_key,
             repo_root=repo_root,
             available_datasets=local_datasets,
+            anchor_paper_ids=matched_anchor_pids,
         )
         for idx, rc in enumerate(raw_cands[:n_candidates], 1)
     ]

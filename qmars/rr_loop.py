@@ -1503,12 +1503,26 @@ def _execute_live_llm_rr_cycle(
             "Do NOT include the top-level `\\section{...}` heading line itself, do NOT wrap in markdown code fences, "
             "and do NOT append any 'Notes for the editor' or `% NOTE TO AUTHORS` commentary — return ONLY the pure revised LaTeX body of this section."
         )
+        impl_notes_obj = {
+            "implementation_notes": res_obj.get("implementation_notes"),
+            "deviations": res_obj.get("deviations"),
+            "cell_diagnostics_summary": {
+                str(ck): {
+                    dk: dv
+                    for dk, dv in (cv.items() if isinstance(cv, Mapping) else ())
+                    if dk in ("tuning_evals_per_arm", "V_withheld", "J_used", "boot_reps")
+                }
+                for ck, cv in list((res_obj.get("cell_diagnostics") or {}).items())[:30]
+                if isinstance(cv, Mapping)
+            },
+        }
         rw_usr_base = (
             f"SECTION TITLE: {sec_obj.title} (slug: `{slug}`)\n"
             f"LENGTH GUIDANCE: {length_instruction}\n"
             f"ASSOCIATE EDITOR & REFEREE DIRECTIVES FOR THIS SECTION:\n"
             + "\n".join(f"- {d}" for d in directives)
-            + f"\n\nREQUIRED DISPLAY/LABEL ANCHORS TO PRESERVE: inputs={orig_inputs}, figures={orig_figs}, labels={orig_labels}\n"
+            + f"\n\nEXECUTED IMPLEMENTATION NOTES & DIAGNOSTICS FROM `results.json` (AUTHORITATIVE OVER FROZEN PROTOCOL — never claim learners or tuning counts contradicted here):\n{json.dumps(impl_notes_obj, indent=2)}\n"
+            + f"\nREQUIRED DISPLAY/LABEL ANCHORS TO PRESERVE: inputs={orig_inputs}, figures={orig_figs}, labels={orig_labels}\n"
             f"VERIFIED BIBTEX KEYS (uncited keys available to weave in where relevant: {uncited_bib_keys[:20]}):\n"
             f"{all_bib_keys}\n\n"
             f"LOCKED `numbers.tex` `\\val{{}}` MACRO CATALOG (read-only rendered values shown after %):\n"
@@ -1908,7 +1922,8 @@ def run_adversarial_rr_revision(
             out_filename="sim_fig1_performance.pdf",
         )
         f3_info_str = ""
-        if (rdir / "figures" / "sim_fig3_archetype.pdf").is_file():
+        f3_path = rdir / "figures" / "sim_fig3_archetype.pdf"
+        if f3_path.is_file() and audit_pdf_visual_geometry(f3_path).error_count > 0:
             f3_meta = render_faceted_simulation_grid(
                 res_obj,
                 rdir,
@@ -2252,6 +2267,15 @@ def run_adversarial_rr_revision(
             eff_router.budget.save(rdir / "budget_ledger.json")
 
     post_parity = comp.evaluate(rdir, venue=eff_venue, track=eff_track, write_report=False)
+    if any(f.code == "MISSING_SEMINAL_METHOD_CITATIONS" for f in post_parity.findings):
+        from src.research.canonical_bibliography import (
+            write_two_tier_bibliography_bundle,
+        )
+
+        write_two_tier_bibliography_bundle(rdir)
+        if compile_pdf and (shutil.which("pdflatex") or Path("/Library/TeX/texbin/pdflatex").is_file()):
+            _recompile_latex_pdf(rdir, "paper.tex")
+        post_parity = comp.evaluate(rdir, venue=eff_venue, track=eff_track, write_report=False)
     vp_dict = post_parity.to_dict()
     vp_dict["run_dir"] = _rel_path_str(rdir)
     (rdir / "venue_parity_report.json").write_text(json.dumps(vp_dict, indent=2) + "\n", encoding="utf-8")

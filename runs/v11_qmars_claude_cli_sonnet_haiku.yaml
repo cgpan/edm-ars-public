@@ -8,7 +8,7 @@ claude_backend: cli
 
 claude_cli:
   max_concurrency: 1
-  timeout_sec: 300
+  timeout_sec: 600
   max_retries: 2
   cache_enabled: false
   cache_dir: .cache/claude_cli_responses

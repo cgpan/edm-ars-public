@@ -17,7 +17,7 @@ from src.research.symbolic_proof_verifier import (
 
 
 def test_m3_all_six_builtin_sympy_propositions_prove_algebraically() -> None:
-    assert len(PROPOSITION_REGISTRY) == 6
+    assert len(PROPOSITION_REGISTRY) == 7
     for pid, fn in PROPOSITION_REGISTRY.items():
         res = fn()
         assert res.proposition_id == pid
@@ -80,3 +80,20 @@ def test_m3_custom_verify_theory_script_and_w3c_prov_chaining(
     vb_failed = verify_pipeline_bundle(rdir)
     assert not vb_failed["verified"]
     assert any("symbolic_proof_report.json" in e for e in vb_failed["errors"])
+
+
+def test_m3_fair_cate_study_does_not_leak_nickell_from_mbr_or_mathematics(tmp_path: Path) -> None:
+    rdir = tmp_path / "fair_cate_jebs"
+    rdir.mkdir()
+    (rdir / "frozen_protocol.json").write_text(
+        json.dumps(
+            {
+                "title": "Multilevel Fair-CATE Projection on Mathematics Achievement",
+                "references_note": "Extends Suk et al. (2026, Multivariate Behavioral Research) fairness-constrained CATE.",
+            }
+        ),
+        encoding="utf-8",
+    )
+    auto_props = select_propositions_for_study(rdir)
+    assert "fair_cate_l2_dual_projection" in auto_props
+    assert "nickell_ar1_within_bias" not in auto_props

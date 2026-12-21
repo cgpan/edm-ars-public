@@ -209,6 +209,264 @@ class MultiSourceScanResult:
         }
 
 
+# Tokens that appear capitalized before (YYYY) in prose/datasets but are never author surnames
+_NON_AUTHOR_TOKENS: frozenset[str] = frozenset(
+    {
+        "a", "an", "the", "and", "or", "of", "for", "in", "on", "at", "by", "to", "from",
+        "with", "via", "as", "if", "is", "it", "we", "no", "so", "up", "into", "over",
+        "under", "after", "before", "since", "until", "during", "between", "within",
+        "without", "across", "among", "about", "beyond", "following", "extending", "extend",
+        "using", "compare", "comparing", "evaluate", "evaluating", "how", "what", "when",
+        "where", "which", "who", "why", "can", "may", "should", "would", "could",
+        "january", "february", "march", "april", "june", "july", "august",
+        "september", "october", "november", "december", "spring", "summer", "fall",
+        "autumn", "winter", "table", "figure", "section", "appendix", "chapter",
+        "supplement", "study", "studies", "paper", "article", "report", "note",
+        "model", "models", "method", "methods", "estimator", "estimation", "wave",
+        "round", "cohort", "survey", "panel", "cycle", "grade", "phase", "stage",
+        "step", "part", "level", "group", "arm", "cell", "trial", "project", "program",
+        "act", "data", "dataset", "version", "release", "edition", "year",
+        "leiden", "tennessee", "european", "national", "international", "american",
+        "early", "high", " longitudinal", "longitudinal", "education", "educational",
+        "psychology", "psychological", "behavioral", "multivariate", "biometrical",
+        "statistics", "statistical", "sociological", "econometrics", "epidemiology",
+        "assessment", "journal", "review", "proceedings", "conference",
+    }
+)
+
+_ANCHOR_TOPIC_STOP_WORDS: frozenset[str] = frozenset(
+    {
+        "a", "an", "the", "and", "or", "of", "for", "in", "on", "at", "by", "to", "from",
+        "with", "via", "under", "over", "into", "onto", "about", "beyond", "across",
+        "how", "can", "could", "would", "should", "we", "our", "you", "they", "what",
+        "when", "where", "which", "whether", "does", "do", "is", "are", "be", "been",
+        "extend", "extending", "extension", "generalize", "generalizing", "adapt",
+        "adapting", "apply", "applying", "compare", "comparing", "evaluate", "evaluating",
+        "investigate", "test", "testing", "study", "paper", "research", "method",
+        "methods", "methodology", "methodological", "approach", "approaches", "framework",
+        "setting", "settings", "regime", "regimes", "case", "cases", "using", "based",
+        "et", "al",
+    }
+)
+
+_SURNAME_CORE_PAT = r"(?:(?:van|von|de|del|della|di|du|la|le|ten|ter)(?:\s+(?:der|den|het))?\s+)?[A-Z][A-Za-z'\u2019-]{1,28}"
+
+_ET_AL_ANCHOR_RE = re.compile(
+    rf"\b(?P<lead>{_SURNAME_CORE_PAT})\s+et\s+al\.?(?:'s|\u2019s)?[\s,]*"
+    r"(?:\(\s*(?P<yr1>(?:19|20)\d{2})[a-z]?\s*\)|(?P<yr2>(?:19|20)\d{2})[a-z]?\b)"
+)
+
+_MULTI_AUTHOR_ANCHOR_RE = re.compile(
+    rf"\b(?P<authors>{_SURNAME_CORE_PAT}(?:\s*,\s*{_SURNAME_CORE_PAT}){{0,5}}\s*,?\s*(?:&|and)\s+{_SURNAME_CORE_PAT})"
+    r"(?:'s|\u2019s|'|\u2019)?"
+    r"(?:\s*\(\s*(?P<yr1>(?:19|20)\d{2})[a-z]?\s*\)|\s*,\s*(?P<yr2>(?:19|20)\d{2})[a-z]?\s*\))"
+)
+
+_SINGLE_PAREN_ANCHOR_RE = re.compile(
+    rf"(?:\(\s*(?P<lead_in>{_SURNAME_CORE_PAT})\s*,\s*(?P<yr_in>(?:19|20)\d{{2}})[a-z]?\s*\)"
+    rf"|\b(?P<lead_out>{_SURNAME_CORE_PAT})(?:'s|\u2019s|'|\u2019)?\s*\(\s*(?P<yr_out>(?:19|20)\d{{2}})[a-z]?\s*\))"
+)
+
+
+@dataclass(frozen=True)
+class AuthorYearAnchor:
+    """Explicit author-year anchor citation parsed from a researcher's prompt."""
+
+    surnames: tuple[str, ...]
+    year: int
+    is_et_al: bool = False
+    raw_match: str = ""
+
+    def short_label(self) -> str:
+        if not self.surnames:
+            return f"Unknown ({self.year})"
+        if self.is_et_al:
+            return f"{self.surnames[0]} et al. ({self.year})"
+        if len(self.surnames) == 1:
+            return f"{self.surnames[0]} ({self.year})"
+        if len(self.surnames) == 2:
+            return f"{self.surnames[0]} & {self.surnames[1]} ({self.year})"
+        return f"{', '.join(self.surnames[:-1])}, & {self.surnames[-1]} ({self.year})"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "surnames": list(self.surnames),
+            "year": self.year,
+            "is_et_al": self.is_et_al,
+            "label": self.short_label(),
+            "raw_match": self.raw_match,
+        }
+
+
+def _clean_surname_candidate(raw: str) -> str:
+    """Normalize a candidate surname token and reject acronyms or stop-tokens."""
+    s = re.sub(r"\s+", " ", (raw or "").strip())
+    s = re.sub(r"(?:'s|\u2019s|'|\u2019)$", "", s).strip(" ,;:-")
+    if len(s) < 2:
+        return ""
+    last_tok = s.split()[-1]
+    # Reject all-caps dataset/method acronyms (e.g., TIMSS, PISA, ELS, HSLS, CATE, JEBS)
+    if not any(ch.islower() for ch in last_tok):
+        return ""
+    if s.lower() in _NON_AUTHOR_TOKENS or last_tok.lower() in _NON_AUTHOR_TOKENS:
+        return ""
+    return s
+
+
+def extract_author_year_anchors(text: str) -> list[AuthorYearAnchor]:
+    """Extract explicit author-year citations (e.g. ``Suk et al. (2026)``) from free text."""
+    src = (text or "").strip()
+    if not src:
+        return []
+
+    spans_and_anchors: list[tuple[int, int, AuthorYearAnchor]] = []
+
+    def _overlaps(start: int, end: int) -> bool:
+        return any(not (end <= s or start >= e) for s, e, _ in spans_and_anchors)
+
+    for m in _ET_AL_ANCHOR_RE.finditer(src):
+        lead = _clean_surname_candidate(m.group("lead"))
+        yr = int(m.group("yr1") or m.group("yr2"))
+        if not lead or not (1900 <= yr <= 2035):
+            continue
+        spans_and_anchors.append(
+            (
+                m.start(),
+                m.end(),
+                AuthorYearAnchor(
+                    surnames=(lead,),
+                    year=yr,
+                    is_et_al=True,
+                    raw_match=m.group(0).strip(),
+                ),
+            )
+        )
+
+    for m in _MULTI_AUTHOR_ANCHOR_RE.finditer(src):
+        if _overlaps(m.start(), m.end()):
+            continue
+        yr = int(m.group("yr1") or m.group("yr2"))
+        if not (1900 <= yr <= 2035):
+            continue
+        raw_parts = re.split(r"\s*,\s*(?:&|and)\s+|\s+(?:&|and)\s+|\s*,\s*", m.group("authors"))
+        cleaned = [_clean_surname_candidate(p) for p in raw_parts]
+        # Trim any leading sentence-initial non-author token (e.g., "In Psychology, Kim & Zubizarreta (2023)")
+        while cleaned and not cleaned[0]:
+            cleaned.pop(0)
+        if len(cleaned) < 2 or any(not c for c in cleaned):
+            continue
+        spans_and_anchors.append(
+            (
+                m.start(),
+                m.end(),
+                AuthorYearAnchor(
+                    surnames=tuple(cleaned),
+                    year=yr,
+                    is_et_al=False,
+                    raw_match=m.group(0).strip(),
+                ),
+            )
+        )
+
+    for m in _SINGLE_PAREN_ANCHOR_RE.finditer(src):
+        if _overlaps(m.start(), m.end()):
+            continue
+        raw_lead = m.group("lead_in") or m.group("lead_out") or ""
+        yr = int(m.group("yr_in") or m.group("yr_out"))
+        lead = _clean_surname_candidate(raw_lead)
+        if not lead or not (1900 <= yr <= 2035):
+            continue
+        spans_and_anchors.append(
+            (
+                m.start(),
+                m.end(),
+                AuthorYearAnchor(
+                    surnames=(lead,),
+                    year=yr,
+                    is_et_al=False,
+                    raw_match=m.group(0).strip(),
+                ),
+            )
+        )
+
+    spans_and_anchors.sort(key=lambda item: item[0])
+    out: list[AuthorYearAnchor] = []
+    seen_keys: set[tuple[tuple[str, ...], int, bool]] = set()
+    for _, _, anc in spans_and_anchors:
+        key = (tuple(s.lower() for s in anc.surnames), anc.year, anc.is_et_al)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            out.append(anc)
+    return out
+
+
+def extract_anchor_topic_terms(
+    text: str,
+    anchors: Sequence[AuthorYearAnchor] = (),
+    *,
+    max_terms: int = 5,
+) -> str:
+    """Extract concise non-author methodological keywords surrounding anchor citations."""
+    cleaned = text or ""
+    anchor_words: set[str] = set()
+    for anc in anchors:
+        if anc.raw_match:
+            cleaned = cleaned.replace(anc.raw_match, " ")
+        anchor_words.add(str(anc.year))
+        for s in anc.surnames:
+            for part in re.findall(r"[A-Za-z0-9]+", s.lower()):
+                anchor_words.add(part)
+
+    terms: list[str] = []
+    for tok in re.findall(r"[A-Za-z0-9]+", cleaned.lower()):
+        if len(tok) <= 2 or tok.isdigit():
+            continue
+        if tok in _ANCHOR_TOPIC_STOP_WORDS or tok in anchor_words:
+            continue
+        if tok not in terms:
+            terms.append(tok)
+        if len(terms) >= max_terms:
+            break
+    return " ".join(terms)
+
+
+def _author_matches_surname(author_full: str, target_surname: str) -> bool:
+    norm_author = re.sub(r"\s+", " ", author_full.lower().replace("\u2019", "'")).strip()
+    norm_target = re.sub(r"\s+", " ", target_surname.lower().replace("\u2019", "'")).strip()
+    if not norm_author or not norm_target:
+        return False
+    if "," in norm_author:
+        fam = norm_author.split(",", 1)[0].strip()
+        return fam == norm_target or fam.endswith((" " + norm_target, "-" + norm_target))
+    return norm_author == norm_target or norm_author.endswith((" " + norm_target, "-" + norm_target))
+
+
+def anchor_match_score(rec: EnrichedRecord, anchor: AuthorYearAnchor) -> float:
+    """Score bibliographic alignment between a retrieved record and a prompt anchor citation."""
+    if not rec.authors or not anchor.surnames or rec.year is None:
+        return 0.0
+    yr_diff = abs(int(rec.year) - int(anchor.year))
+    if yr_diff > 1:
+        return 0.0
+    # First surname in citation must match the record's lead (first) author
+    if not _author_matches_surname(rec.authors[0], anchor.surnames[0]):
+        return 0.0
+    for req_surname in anchor.surnames[1:]:
+        if not any(_author_matches_surname(a, req_surname) for a in rec.authors):
+            return 0.0
+
+    if anchor.is_et_al and len(rec.authors) < 2:
+        return 4.5 if yr_diff == 0 else 3.0
+    if not anchor.is_et_al and len(anchor.surnames) == 1 and len(rec.authors) > 1:
+        return 7.0 if yr_diff == 0 else 4.5
+    return 12.0 if yr_diff == 0 else 7.5
+
+
+def record_matches_anchor(rec: EnrichedRecord, anchor: AuthorYearAnchor) -> bool:
+    """Return True when ``rec`` is a high-confidence match for ``anchor``."""
+    return anchor_match_score(rec, anchor) >= 6.0
+
+
 def _dedupe_enriched_key(rec: EnrichedRecord) -> str:
     if rec.doi:
         return "doi:" + rec.doi.lower().removeprefix("https://doi.org/").strip("/")
@@ -227,6 +485,8 @@ def build_multi_source_plan(
     domain: str = "general",
     filter_crossref_issns: bool = True,
     foundational_start_year: int = 1975,
+    anchor_citations: Sequence[AuthorYearAnchor] = (),
+    anchor_topic_terms: str = "",
 ) -> list[Query]:
     """Construct deterministic multi-source API queries from structured search phrases.
 
@@ -327,6 +587,64 @@ def build_multi_source_plan(
                     },
                 )
             )
+
+    if anchor_citations:
+        topic_words = [
+            w for w in re.findall(r"[A-Za-z0-9]+", anchor_topic_terms or "")
+            if len(w) > 2
+        ]
+        for anchor in anchor_citations:
+            if not anchor.surnames:
+                continue
+            yr_lo = max(1900, int(anchor.year) - 1)
+            yr_hi = min(2035, int(anchor.year) + 1)
+            author_q = " ".join(anchor.surnames)
+            bib_q = " ".join([*anchor.surnames, str(anchor.year), *topic_words[:5]]).strip()
+            s2_q = " ".join([*anchor.surnames, *topic_words[:2]]).strip()
+            label = anchor.short_label()
+
+            # Crossref anchor lookup: author + bibliographic + narrow date window, NO ISSN lock
+            plan.append(
+                Query(
+                    source="crossref",
+                    purpose=f"Crossref anchor citation lookup: {label}",
+                    url="https://api.crossref.org/works",
+                    params={
+                        "query.author": author_q,
+                        "query.bibliographic": bib_q,
+                        "filter": f"from-pub-date:{yr_lo}-01-01,until-pub-date:{yr_hi}-12-31",
+                        "rows": min(max(per_query, 10), 15),
+                        "sort": "relevance",
+                    },
+                )
+            )
+            plan.append(
+                Query(
+                    source="semantic_scholar",
+                    purpose=f"Semantic Scholar anchor citation lookup: {label}",
+                    url="https://api.semanticscholar.org/graph/v1/paper/search",
+                    params={
+                        "query": s2_q,
+                        "limit": min(max(per_query, 10), 20),
+                        "year": f"{yr_lo}-{yr_hi}",
+                        "fields": "title,year,authors,venue,journal,abstract,citationCount,externalIds",
+                    },
+                )
+            )
+            if include_openalex:
+                oa_q = " ".join([*anchor.surnames, *topic_words[:3]]).strip()
+                plan.append(
+                    Query(
+                        source="openalex",
+                        purpose=f"OpenAlex anchor citation lookup: {label}",
+                        url="https://api.openalex.org/works",
+                        params={
+                            "search": oa_q,
+                            "filter": f"from_publication_date:{yr_lo}-01-01,to_publication_date:{yr_hi}-12-31",
+                            "per-page": min(max(per_query, 10), 15),
+                        },
+                    )
+                )
 
     return plan
 
@@ -492,12 +810,24 @@ def parse_openalex_enriched(body: str) -> list[EnrichedRecord]:
         )
         venue = str(((work.get("primary_location") or {}).get("source") or {}).get("display_name") or "")
         cc = work.get("cited_by_count")
+        inv_abs = work.get("abstract_inverted_index")
+        abstract = ""
+        if isinstance(inv_abs, Mapping) and inv_abs:
+            pos_to_word: dict[int, str] = {}
+            for word, positions in inv_abs.items():
+                if isinstance(positions, list):
+                    for pos in positions:
+                        if isinstance(pos, int) and 0 <= pos < 5000:
+                            pos_to_word[pos] = str(word)
+            if pos_to_word:
+                abstract = " ".join(pos_to_word[p] for p in sorted(pos_to_word)).strip()
         out.append(
             EnrichedRecord(
                 source="openalex",
                 title=title,
                 identifier=ident,
                 year=year,
+                abstract=abstract,
                 authors=authors,
                 venue=venue,
                 doi=doi,
@@ -541,13 +871,38 @@ def make_live_http_transport(
     return _transport
 
 
+def _is_preprint_like(rec: EnrichedRecord) -> bool:
+    venue_l = (rec.venue or "").strip().lower()
+    doi_l = (rec.doi or "").strip().lower().removeprefix("https://doi.org/")
+    if not venue_l or "preprint" in venue_l or venue_l in {"arxiv", "psyarxiv", "osf preprints", "biorxiv", "medrxiv", "ssrn"}:
+        return True
+    return doi_l.startswith(("10.31234/", "10.48550/", "10.1101/", "10.2139/"))
+
+
+def _merge_enriched_pair(primary: EnrichedRecord, secondary: EnrichedRecord) -> EnrichedRecord:
+    """Keep primary (published journal) metadata while backfilling missing abstract/arXiv/citations."""
+    cc_vals = [c for c in (primary.citation_count, secondary.citation_count) if isinstance(c, int)]
+    return EnrichedRecord(
+        source=primary.source,
+        title=primary.title,
+        identifier=primary.identifier or secondary.identifier,
+        year=primary.year or secondary.year,
+        abstract=primary.abstract if len(primary.abstract) >= len(secondary.abstract) else secondary.abstract,
+        authors=primary.authors if len(primary.authors) >= len(secondary.authors) else secondary.authors,
+        venue=primary.venue or secondary.venue,
+        doi=primary.doi or secondary.doi,
+        arxiv_id=primary.arxiv_id or secondary.arxiv_id,
+        citation_count=max(cc_vals) if cc_vals else None,
+    )
+
+
 def collect_multi_source(
     plan: Iterable[Query],
     transport: Transport,
     *,
     require_any: bool = True,
 ) -> MultiSourceScanResult:
-    """Execute multi-source scan, merge/deduplicate preferring richer metadata (abstract+DOI)."""
+    """Execute multi-source scan, merge/deduplicate preferring richer published journal metadata."""
     res = MultiSourceScanResult()
     raw_records: list[EnrichedRecord] = []
 
@@ -573,21 +928,88 @@ def collect_multi_source(
         if key in seen:
             res.n_duplicates += 1
             old = seen[key]
-            # Keep whichever copy has more bibliographic detail (abstract + DOI + authors)
-            old_score = int(bool(old.abstract)) * 3 + int(bool(old.doi)) * 2 + int(bool(old.authors))
-            new_score = int(bool(rec.abstract)) * 3 + int(bool(rec.doi)) * 2 + int(bool(rec.authors))
-            if new_score > old_score:
-                seen[key] = rec
+            # Keep whichever copy has more bibliographic detail (published venue + abstract + DOI + authors)
+            old_score = (
+                int(not _is_preprint_like(old)) * 4
+                + int(bool(old.abstract)) * 3
+                + int(bool(old.doi)) * 2
+                + int(bool(old.authors))
+            )
+            new_score = (
+                int(not _is_preprint_like(rec)) * 4
+                + int(bool(rec.abstract)) * 3
+                + int(bool(rec.doi)) * 2
+                + int(bool(rec.authors))
+            )
+            seen[key] = _merge_enriched_pair(rec, old) if new_score > old_score else _merge_enriched_pair(old, rec)
             continue
         seen[key] = rec
 
-    res.records = list(seen.values())
+    # Second pass: unify preprint (OSF/arXiv) and published journal versions sharing identical title + lead author
+    by_title_author: dict[tuple[str, str], str] = {}
+    merged_records: dict[str, EnrichedRecord] = {}
+    for key, rec in seen.items():
+        norm_title = re.sub(r"[^a-z0-9]+", "", rec.title.lower())
+        lead_fam = rec.authors[0].split()[-1].lower() if rec.authors else ""
+        if len(norm_title) >= 28 and lead_fam:
+            ta_key = (norm_title, lead_fam)
+            if ta_key in by_title_author:
+                res.n_duplicates += 1
+                prev_k = by_title_author[ta_key]
+                prev = merged_records[prev_k]
+                if _is_preprint_like(prev) and not _is_preprint_like(rec):
+                    merged_records[prev_k] = _merge_enriched_pair(rec, prev)
+                else:
+                    merged_records[prev_k] = _merge_enriched_pair(prev, rec)
+                continue
+            by_title_author[ta_key] = key
+        merged_records[key] = rec
+
+    res.records = list(merged_records.values())
     if require_any and not res.records:
         raise RuntimeError(
             f"Multi-source literature scan returned 0 records across {len(res.queries)} queries "
             f"({'; '.join(res.failures[:4])})."
         )
     return res
+
+
+def run_live_literature_scan(
+    researcher_prompt: str,
+    *,
+    domain: str = "general",
+    transport: Transport | None = None,
+    max_per_source: int = 10,
+    years: tuple[int, int] = (2020, 2026),
+    include_openalex: bool = False,
+) -> dict[str, Any]:
+    """Convenience prompt-driven multi-source scan with automatic author-year anchor lookup."""
+    prompt = (researcher_prompt or "").strip()
+    anchors = extract_author_year_anchors(prompt)
+    topic_str = extract_anchor_topic_terms(prompt, anchors, max_terms=6)
+    words = topic_str.split()
+    top3 = " ".join(words[:3]) or "quantitative methods"
+    top5 = " ".join(words[:5]) or top3
+    queries_by_source: dict[str, list[str]] = {
+        "semantic_scholar": [top5, top3] if top5 != top3 else [top3],
+        "arxiv": [top3],
+        "crossref": [top5, top3] if top5 != top3 else [top3],
+        "openalex": [top5],
+    }
+    plan = build_multi_source_plan(
+        queries_by_source,
+        years=years,
+        per_query=max_per_source,
+        include_openalex=include_openalex,
+        domain=domain,
+        anchor_citations=anchors,
+        anchor_topic_terms=topic_str,
+    )
+    tx = transport or make_live_http_transport()
+    res = collect_multi_source(plan, tx, require_any=False)
+    payload = res.to_dict()
+    payload["anchor_citations"] = [a.to_dict() for a in anchors]
+    return payload
 
 
 # ---------------------------------------------------------------------------
