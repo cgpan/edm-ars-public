@@ -586,8 +586,8 @@ def _build_offline_fallback_meta_manuscript(
             r"\usepackage{hyperref}",
             f"\\title{{{protocol.study_title}}}",
             f"\\shorttitle{{{protocol.study_title[:48]}}}",
-            r"\authorsnames{Quantitative Research Synthesis Working Group}",
-            r"\authorsaffiliations{Department of Quantitative Research Synthesis}",
+            r"\authorsnames{Quantitative Methods Automated Research System}",
+            r"\authorsaffiliations{edmars.ai}",
             r"\abstract{This quantitative research synthesis evaluates "
             + protocol.research_question.replace("_", " ")
             + r" following PRISMA 2020 and APA MARS guidelines across $K = \val{results.corpus_summary.k_studies_count}$ primary studies.}",
@@ -914,8 +914,8 @@ def synthesize_meta_manuscript(
                             r"\usepackage{hyperref}",
                             f"\\title{{{protocol.study_title.replace('_', ' ')}}}",
                             f"\\shorttitle{{{protocol.study_title.replace('_', ' ')[:48]}}}",
-                            r"\authorsnames{Quantitative Research Synthesis Working Group}",
-                            r"\authorsaffiliations{Department of Quantitative Research Synthesis}",
+                            r"\authorsnames{Quantitative Methods Automated Research System}",
+                            r"\authorsaffiliations{edmars.ai}",
                             f"\\abstract{{{abs_clean}}}",
                             r"\keywords{meta-analysis, research synthesis, robust variance estimation, prediction intervals, publication bias, PRISMA 2020}",
                             r"\input{numbers.tex}",

@@ -276,6 +276,10 @@ skills:
 writer:
   outline_first: true
   venue: AERA_OPEN
+paper:
+  authors:
+    - Quantitative Methods Automated Research System
+  affiliation: edmars.ai
 paths:
   data_registry: data_registry/
   raw_data: data/raw/
