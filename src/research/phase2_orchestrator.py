@@ -950,6 +950,14 @@ def freeze_confirmed_candidate(
             for ak, av in pj["arm_display_labels"].items():
                 arm_lbls[re.sub(r"[^a-z0-9_]+", "_", str(ak).lower()).strip("_")] = av
 
+        raw_target_journal = str(memo.extra.get("target_venue") or memo.extra.get("target_journal") or "").strip()
+        resolved_target_venue = ""
+        if raw_target_journal:
+            try:
+                resolved_target_venue = load_venue(raw_target_journal, REPO_ROOT / "data_registry" / "venues").name
+            except Exception:  # noqa: BLE001
+                resolved_target_venue = ""
+
         extra = {
             "arms": _norm_snake(list(pj.get("arms") or memo.extra.get("proposed_arms") or [])),
             "dgp_cells": raw_dgp_cells,
@@ -960,6 +968,7 @@ def freeze_confirmed_candidate(
             "empirical_plan": str(pj.get("empirical_plan") or memo.what_real_data_would_show),
             "recommended_dataset": str(memo.extra.get("recommended_dataset") or ""),
             "target_journal": str(memo.extra.get("target_journal") or ""),
+            "target_venue": resolved_target_venue,
             "nominal_coverage": nominal_coverage,
             "preregister": eff_prereg,
             "ademp_framing": eff_ademp,
@@ -1992,7 +2001,12 @@ def draft_and_compile_candidate_manuscript(
     proto_extra = protocol_dict.get("extra") if isinstance(protocol_dict.get("extra"), Mapping) else {}
     eff_prereg = bool(proto_extra.get("preregister", False) if preregister is None else preregister)
     eff_ademp = bool(proto_extra.get("ademp_framing", eff_prereg) if ademp_framing is None else (ademp_framing or eff_prereg))
-    venue_key = venue or proto_extra.get("target_venue") or "PSYCHOLOGICAL_METHODS"
+    venue_key = (
+        venue
+        or proto_extra.get("target_venue")
+        or proto_extra.get("target_journal")
+        or "PSYCHOLOGICAL_METHODS"
+    )
     try:
         venue_profile = load_venue(venue_key, REPO_ROOT / "data_registry" / "venues")
     except Exception:  # noqa: BLE001
@@ -3388,6 +3402,20 @@ def run_downstream_for_confirmed(
         )
 
     results_by_cid: dict[str, Any] = {}
+    if not eff_venue and len(targets) == 1:
+        only_cdir = Path(state["candidate_dirs"][str(targets[0])])
+        memo_p = only_cdir / "gap_memo.json"
+        if memo_p.is_file():
+            try:
+                m_extra = (json.loads(memo_p.read_text(encoding="utf-8")).get("extra") or {})
+                cand_j = str(m_extra.get("target_venue") or m_extra.get("target_journal") or "").strip()
+                if cand_j:
+                    vp_auto = load_venue(cand_j, REPO_ROOT / "data_registry" / "venues")
+                    eff_venue = vp_auto.name
+                    state["target_venue"] = eff_venue
+                    save_session_state(out, state)
+            except Exception:  # noqa: BLE001
+                pass
     for cid in targets:
         cdir = Path(state["candidate_dirs"][str(cid)])
         c_stages = state["candidate_stages"].setdefault(str(cid), {})

@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Mapping
-from typing import Callable
+from typing import Any, Callable, Optional
 
 import matplotlib
 matplotlib.use("Agg")  # headless backend; must be set before importing pyplot
@@ -2401,7 +2401,6 @@ def did_gap_in_gaps(df, outcome_col, group_col, post_col, n_boot=1000,
             return yy[m & (gg == 1)].mean() - yy[m & (gg == 0)].mean()
         return gap(1.0) - gap(0.0)
 
-    import numpy as np
     all_idx = np.arange(len(df))
     point = float(_did(all_idx))
     rng = np.random.default_rng(random_state)

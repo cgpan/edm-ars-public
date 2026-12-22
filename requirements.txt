@@ -26,7 +26,9 @@ docker>=7.0           # Docker SDK for Python (sandbox mode); optional at runtim
 dowhy>=0.11,<0.13     # G5 sensitivity refuters (random_common_cause, placebo_treatment_refuter)
 openai>=1.30           # OpenAI-compatible endpoints (DeepSeek is the default provider)
 scipy>=1.11            # bootstrap CIs, distributional tests in analysis_helpers
-pymupdf>=1.24          # PDF text extraction for the review gate (imported as `fitz`)
+statsmodels>=0.14      # CRVE, MixedLM, GEE, and Barnard-Rubin reference adapters & causal batteries
+sympy>=1.12            # V11 M3 computer-algebra symbolic proof & asymptotic bias verifier
+pymupdf>=1.24          # PDF text extraction and V11 M2 vector visual-geometry gate (`fitz`)
 # SPSS .sav/.zsav reading for the dataset stage's reader (src/dataset_reader.py),
 # installed 2026-11-19 with the owner's word. Pinned exactly: the reader's tests
 # pin this version's metadata (user_missing, missing_ranges, variable_measure).

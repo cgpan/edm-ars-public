@@ -1,13 +1,15 @@
 # QMARS: Quantitative Methods Automated Research System
 
-QMARS (evolved from **EDM-ARS `v7.0.0`** and **QMARS `v8.0.0`**) is a unified dual-track multi-agent research system for **empirical secondary-data studies** and **quantitative methodological studies** with end-to-end **W3C PROV-O + RO-Crate 1.1 cryptographic lineage**. Through a single unified kernel (`qmars/kernel/`) and interactive CLI (`python -m qmars discover | confirm | run | status | verify-pipeline | spawn-methods | empirical | onboard`), QMARS discovers open empirical or methodological gaps across live academic APIs (arXiv, Crossref, OpenAlex, Semantic Scholar), pauses for interactive human confirmation by default (`--hands-off` opt-in), freezes a tamper-evident design lock (`frozen_protocol.json` or `frozen_empirical_design.json`) without forcing reader-facing ADEMP/preregistration boilerplate unless explicitly requested (`--preregister` / `--ademp`), executes Docker/sandbox-isolated statistical engines and `R = 1,900` Monte Carlo benchmarks on local CPU, chains every reported `\val{}` macro back to generating code and input data (`macro_lineage.json`), and certifies compiled PDFs via multimodal `claude-sonnet-5-5` native-PDF falsifiers, calibrated 7-D review gates, and offline `python -m qmars verify-pipeline` verification.
+QMARS (evolved from **EDM-ARS `v7.0.0`** through **QMARS `v8.0.0`--`v11.0.0`**) is a unified dual-track multi-agent research system for **empirical secondary-data studies** and **quantitative methodological studies** with end-to-end **W3C PROV-O + RO-Crate 1.1 cryptographic lineage**, **computer-algebra `SymPy` symbolic proof verification**, **deterministic `PyMuPDF` vector visual-geometry auditing**, and **venue-corpus parity + 3-referee adversarial `R&R` revision**. Through a single unified kernel (`qmars/kernel/`) and CLI (`python -m qmars` or `qmars`: `discover | confirm | run | run-loop | compare-venues | verify-theory | revise-rr | ingest-venue | verify-pipeline | status | spawn-methods | empirical | onboard`), QMARS discovers open empirical or methodological gaps across live academic APIs (arXiv, Crossref, OpenAlex, Semantic Scholar — including automatic author-year anchor lookup and preprint/journal metadata unification), pauses for interactive human confirmation by default (`--hands-off` opt-in), freezes a tamper-evident design lock (`frozen_protocol.json` or `frozen_empirical_design.json`), executes Docker/sandbox-isolated statistical engines, single-process CRAN R batch estimators (`lme4`, `clubSandwich`, `survey`, `lavaan`, `mice`), and `R = 1,900` Monte Carlo benchmarks on local CPU, chains every reported `\val{}` macro back to generating code and input data (`macro_lineage.json`), and certifies compiled PDFs via `claude-sonnet-5-5` falsifiers, calibrated 7-D review gates, strict `10.00 / 10` venue parity (`compare-venues --strict`), and offline `verify-pipeline` + `verify-theory` checks over either the paid Anthropic/DeepSeek APIs or the `$0`-billed personal subscription Claude Code CLI (`CLAUDE_BACKEND=cli`).
 
-> **Version 9 (`v9.0.0` — Unified Dual-Track Architecture & Cryptographic Lineage).** Unifies the empirical and methodological tracks onto `qmars/kernel/` (`ResearchDAG` with hash-verified `--resume` and cascade invalidation, `UnifiedLLMRouter` with penny-verified Anthropic Claude 5.5 & DeepSeek V4 Flash token metering, `UnifiedSandboxRunner`, and `87` acyclic `SKILL.md` units), adds always-on W3C PROV-O (`provenance_manifest.json`), RO-Crate 1.1 (`ro-crate-metadata.json`), hash-chained `pipeline_trace.jsonl`, `\val{}` data-chaining (`macro_lineage.json`), and `python -m qmars verify-pipeline` (`$0` offline verifier), makes standard social-science framing the default (`--preregister` / `--ademp` opt-in), elevates empirical discovery (`qmars discover --track empirical`), 4 domain-general empirical venues (`JASA_APPLICATIONS`, `PSYCHOLOGICAL_SCIENCE`, `AJE_EPIDEMIOLOGY`, `SMR_SOCIOLOGY`), a 7-D Empirical Review Gate, and certified Staggered DiD / Sharp & Fuzzy RD / IV-2SLS + Anderson-Rubin batteries (`src/empirical_causal_designs.py`), activates all 6 methodological archetypes (`src/research/archetypes.py`) + canonical `statsmodels`/Barnard-Rubin reference adapters, and closes the bidirectional `Empirical -> qmars spawn-methods -> Methodological -> CertifiedEstimatorRegistry -> Empirical` loop over Scientific KG v3 (`4` typed relational edge classes, `370+` offline tests; see [`V9_REPORT.md`](V9_REPORT.md), [`V8_REPORT.md`](V8_REPORT.md), and [`V7_REPORT.md`](V7_REPORT.md)).
+> **Version 11 (`v11.0.0` — Editorial-Excellence Loop, `SymPy` Proofs, Faceted Visual Gate & `10 / 10` Venue Certification).** Adds pre-freeze micro-benchmarking and Python AST protocol-to-code fidelity gates (`src/research/protocol_fidelity.py`), single-process multi-core CRAN R batch executors (`r_helpers/cran_batch_estimators.R`), 2D faceted small-multiples lattice displays paired with a `$0` `PyMuPDF` vector visual-geometry collision/clipping gate (`src/research/faceted_displays.py`, `55 -> 0` visual collisions), a `SymPy` computer-algebra symbolic proof & asymptotic bias verifier (`src/research/symbolic_proof_verifier.py`, `python -m qmars verify-theory`, `7` built-in propositions + custom `verify_theory.py`), the 3-table empirical heterogeneity + negative-control placebo + `HSLS:09` pseudo-school fingerprint suite (`src/empirical_causal_designs.py`), a 3-Referee + Associate Editor adversarial `R&R` engine producing surgical section rewrites and `RESPONSE_TO_REVIEWERS.pdf` (`qmars/rr_loop.py`, `python -m qmars revise-rr`), zero-shot PDF corpus venue ingestion (`python -m qmars ingest-venue`, onboarding `JEM` and `JREE`), automatic author-year anchor citation retrieval, and first-class subscription Claude Code CLI parity (`CLAUDE_BACKEND=cli`, `runs/v11_qmars_claude_cli_sonnet_haiku.yaml`), achieving **`10.00 / 10` strict venue parity (`0` errors, `0` warnings)** across **`10 / 10` certified venues** (`7.510 / 10` mean 7-D `claude-sonnet-5-5` score across 7 live Wave 1 + Wave 2 studies; see [`V11_REPORT.md`](V11_REPORT.md), [`V10_REPORT.md`](V10_REPORT.md), [`V9_REPORT.md`](V9_REPORT.md), [`V8_REPORT.md`](V8_REPORT.md), and [`V7_REPORT.md`](V7_REPORT.md)).
 
 ---
 
 ## Contents
 
+- [What changed in Version 11 (QMARS v11.0.0)](#what-changed-in-version-11-qmars-v1100)
+- [What changed in Version 10 (QMARS v10.0.0)](#what-changed-in-version-10-qmars-v1000)
 - [What changed in Version 9 (QMARS v9.0.0)](#what-changed-in-version-9-qmars-v900)
 - [What changed in Version 8 (QMARS)](#what-changed-in-version-8-qmars)
 - [What changed in Version 7](#what-changed-in-version-7)
@@ -26,6 +28,27 @@ QMARS (evolved from **EDM-ARS `v7.0.0`** and **QMARS `v8.0.0`**) is a unified du
 - [Tests](#tests)
 - [Known limitations](#known-limitations)
 - [Credits and citation](#credits-and-citation)
+
+---
+
+## What changed in Version 11 (QMARS v11.0.0)
+
+See [`V11_REPORT.md`](V11_REPORT.md) for the complete M1-M6 + L0-L5 architecture details, `10 / 10` venue parity certification matrix, and subscription-CLI (`CLAUDE_BACKEND=cli`) live evaluation scorecard.
+
+- **Pre-Freeze Micro-Benchmarker, Python AST Protocol-Code Fidelity Gate, and Batch CRAN R Executors (`src/research/protocol_fidelity.py`, `r_helpers/cran_batch_estimators.R`).** Benchmarks candidate estimator timing/stability (`R_probe = 8`) before protocol SHA-256 lock-in, parses `generated_sim.py` via Python `ast` to reject silent shortcut approximations or cell truncation, and executes official CRAN packages (`lme4::lmer`, `clubSandwich::vcovCR(type="CR2")`, `survey::svyglm`, `lavaan::sam`, `mice::mice`) across full replicate batches in a single `Rscript` call (`~50x` faster than per-replicate R startup).
+- **2D Faceted Small-Multiples Graphics and `$0` `PyMuPDF` Vector Visual-Geometry Gate (`src/research/faceted_displays.py`).** Factors crossed factorial designs (`12`--`100` scenarios) into 2D `Row x Col` conditioning lattices plotting 100% of evaluated cells with `95% +- 1.96 * MCSE` bands, audited directly as vector PDFs via `PyMuPDF` (`audit_pdf_visual_geometry`) for text bounding-box collisions, page-edge clipping, raw `snake_case` leaks, and caption-vs-plotted count mismatches.
+- **`SymPy` Computer-Algebra Symbolic Proof & Asymptotic Bias Verifier (`src/research/symbolic_proof_verifier.py`, `python -m qmars verify-theory`).** Proves 7 built-in quantitative-methodology propositions in `SymPy` (ICS IATE-CATE divergence, Croon attenuation correction, exact finite-$T$ Nickell AR(1) within-bias, DuMouchel-Pfeffermann informative weight variance crossover, Cinelli-Hazlett omitted-variable bounds, hierarchical conformal exchangeability, and $L_2(P_W)$ variational dual fair-CATE projection), executes study-specific `verify_theory.py` scripts, and links `symbolic_proof_report.json` into W3C PROV.
+- **3-Table Empirical Heterogeneity/Placebo Suite, 3-Referee Adversarial `R&R` Engine, PDF Venue Ingester, and Author-Year Anchor Retrieval (`src/empirical_causal_designs.py`, `qmars/rr_loop.py`, `qmars/venue_ingest.py`, `src/research/live_scan.py`).** Adds `\val{}`-locked `Table 3` subgroup moderation (BH-FDR $q$-values) + pre-exposure placebo falsification + `HSLS:09` pseudo-school fingerprint clustering (`G = 935`), 3-Referee + Associate Editor `revise-rr` surgical section revisions + `RESPONSE_TO_REVIEWERS.pdf`, zero-shot PDF corpus venue ingestion (`ingest-venue`, onboarding `JEM` and `JREE`), full-title auto-venue resolution, and automatic author-year anchor lookup (`Author et al. (YYYY)`) across Crossref, Semantic Scholar, and OpenAlex.
+
+---
+
+## What changed in Version 10 (QMARS v10.0.0)
+
+See [`V10_REPORT.md`](V10_REPORT.md) for the empirical venue-corpus distribution tables (`data_registry/venue_norms_v10.yaml`), two-tier bibliography engine, and closed-loop parity results.
+
+- **Deterministic Venue-Corpus Parity Comparator & Closed-Loop Repair (`src/research/venue_parity.py`, `qmars/venue_loop.py`, `python -m qmars compare-venues | run-loop`).** Evaluates any manuscript bundle at `$0` API spend against venue-specific corpus norms (word count, section structure, equation density, reference counts, seminal method attribution, math-AST integrity, display token cleanliness, dataset-domain compatibility, and `replication_package/` completeness), routing findings to their responsible upstream stage.
+- **65-Work Canonical Seminal Citation KB & Synchronized Two-Tier Bibliography (`src/research/canonical_bibliography.py`, `data_registry/canonical_method_citations.yaml`).** Pairs live multi-source contemporary retrieval with a pure-ASCII curated knowledge base of foundational psychometric, econometric, survey, multilevel, and simulation-methodology citations (`1923`--`2024`), eliminating recency-truncation and seminal-citation omissions while maintaining 100% synchronization between `references.bib` and `literature_context.json`.
+- **Crossed Factorial Protocol Builder, Tier-1 Clinical/Survey Dataset Contracts, and Math-AST Shield (`src/research/phase2_orchestrator.py`, `data_registry/datasets/`).** Expands methodology protocols into full orthogonal factorial grids with confirmatory `R >= 1,900` gates, adds clinical/epidemiological (`nhanes_clinical_survey`, `pbc_colon_clinical_survival`, `actg175_hiv_rct`) and cross-national dataset contracts with venue-domain compatibility guards, and protects inline/display LaTeX math ASTs during post-draft surgical rewrites.
 
 ---
 
@@ -155,16 +178,17 @@ cd edm-ars-public
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+pip install -e .                   # optional: installs the `qmars` CLI command
 ```
 
 Python 3.11 or newer is required.
 
-**LaTeX** is required to compile manuscripts (TeX Live or MiKTeX, with `pdflatex` and `biber` on `PATH`).
+**LaTeX** is required to compile manuscripts (TeX Live or MiKTeX, with `pdflatex` and `bibtex`/`biber` on `PATH`).
 
-**R** is required for the `psychometrics` task type. Install R 4.4+ and:
+**R** is required for the `psychometrics` task type and for CRAN reference-package Monte Carlo batches (`r_helpers/cran_batch_estimators.R`). Install R 4.4+ and:
 
 ```r
-install.packages(c("lavaan", "mirt", "psych", "semTools", "difR", "CDM"))
+install.packages(c("lavaan", "mirt", "psych", "semTools", "difR", "CDM", "lme4", "clubSandwich", "survey", "mice"))
 ```
 
 **Docker** is optional. Generated data and analysis scripts run inside a network-disabled container when `sandbox.enabled: true` (`edm-ars-sandbox:r4`); when disabled (`sandbox.enabled: false` and `allow_host_fallback: true`), execution uses a local subprocess.
@@ -242,34 +266,50 @@ When `CLAUDE_BACKEND=cli` is active, conflicting paid-API/cloud environment vari
 
 ## Running the pipeline
 
-### Primary methodological track (`python -m qmars`)
+### Primary methodological track (`python -m qmars` or `qmars`)
 
 ```bash
-# 1. Discover open methodological gaps across live literature APIs & Scientific KG v2
-python -m qmars discover \
-  --prompt "Neutral ADEMP comparison of split, Mondrian, and hierarchical conformal prediction under cluster imbalance" \
+# 1. Discover open methodological gaps across live literature APIs & Scientific KG v3
+#    (prompts citing "Author et al. (YYYY)" automatically trigger targeted anchor lookup;
+#     --venue accepts canonical IDs like JEBS/BRM or full journal names, or omit for auto)
+CLAUDE_BACKEND=cli CLAUDE_CLI_MAX_CONCURRENCY=1 CLAUDE_ALLOW_PAID_FALLBACK=false \
+  python -m qmars discover \
+  --prompt "Neutral comparison of split, Mondrian, and hierarchical conformal prediction under cluster imbalance" \
   --domain psychology \
   --venue BRM \
+  --profile runs/v11_qmars_claude_cli_sonnet_haiku.yaml \
   --work-dir output/my_methods_study
 
-# 2. Human confirmation gate (required before any simulation or manuscript spend)
+# 2. Human confirmation gate (required before simulation or manuscript execution unless --hands-off)
 python -m qmars confirm \
   --work-dir output/my_methods_study \
   --select 1 \
-  --note "Approved estimand, neutral competitors, and ADEMP factorial cells"
+  --note "Approved estimand, neutral competitors, and crossed factorial cells"
 
-# 3. Freeze SHA-256 protocol, pass R=25 Sanity Oracle, run R=1,900 MC + empirical illustration, draft & audit PDF
-python -m qmars run \
+# 3. Freeze SHA-256 protocol, pass pre-freeze micro-benchmark & R=25 Sanity Oracle,
+#    run R=1,900 MC + empirical illustration, draft 6-section manuscript & audit PDF
+CLAUDE_BACKEND=cli CLAUDE_CLI_MAX_CONCURRENCY=1 CLAUDE_ALLOW_PAID_FALLBACK=false \
+  python -m qmars run \
   --work-dir output/my_methods_study \
-  --venue BRM \
-  --profile runs/v8_qmars_deepseek_haiku.yaml \
+  --profile runs/v11_qmars_claude_cli_sonnet_haiku.yaml \
   --certify-sonnet
 
-# 4. Inspect session status, protocol SHA-256, falsifier audits, 7-D Methods Gate, and USD ledger
+# 4. Run V11 SymPy proof check, strict venue-corpus parity, 3-referee R&R revision, and W3C PROV verification
+CAND_DIR=output/my_methods_study/candidates/candidate_01_*
+python -m qmars verify-theory --run-dir $CAND_DIR
+python -m qmars compare-venues --run-dir $CAND_DIR --strict
+CLAUDE_BACKEND=cli CLAUDE_CLI_MAX_CONCURRENCY=1 CLAUDE_ALLOW_PAID_FALLBACK=false \
+  python -m qmars revise-rr --run-dir $CAND_DIR --live-llm --profile runs/v11_qmars_claude_cli_sonnet_haiku.yaml
+python -m qmars verify-pipeline --run-dir $CAND_DIR
+
+# 5. Zero-shot onboard a new journal VenueProfile from a folder of published PDFs ($0)
+python -m qmars ingest-venue --pdf-dir path/to/journal_pdfs --venue-id JREE --full-name "Journal of Research on Educational Effectiveness" --register
+
+# 6. Inspect session status, protocol SHA-256, falsifier audits, 7-D Methods Gate, and ledger
 python -m qmars status --work-dir output/my_methods_study
 ```
 
-If `DEEPSEEK_API_KEY` has no remaining balance, pass `--profile runs/v8_qmars_claude_sonnet.yaml` to run 100% on Anthropic Claude 5.5 (`claude-sonnet-5-5` + `claude-haiku-5-5`).
+For paid API execution (`CLAUDE_BACKEND=api`), pass `--profile runs/v8_qmars_deepseek_haiku.yaml` (DeepSeek Flash + Claude Haiku/Sonnet 5.5) or `--profile runs/v8_qmars_claude_sonnet.yaml` (100% Anthropic Claude 5.5 Messages API).
 
 ### Empirical secondary-data track (`python -m qmars empirical` / `python -m src.main`)
 
@@ -351,22 +391,25 @@ Every model call writes raw prompt, cached-prompt, and completion token counts w
 ## Repository layout
 
 ```
-qmars/                      unified QMARS v9.0.0 CLI (discover, confirm, run, status, verify-pipeline, spawn-methods, empirical, onboard), Unified Kernel (qmars/kernel/), provenance DAG, empirical design & estimator registry
+pyproject.toml              package metadata (`qmars` v11.0.0 CLI entrypoint), dependencies, pytest & ruff config
+qmars/                      unified QMARS v11.0.0 CLI (discover, confirm, run, run-loop, compare-venues, verify-theory, revise-rr, ingest-venue, verify-pipeline, status, spawn-methods, empirical, onboard), Unified Kernel (qmars/kernel/), 3-referee R&R engine (rr_loop.py), venue parity loop (venue_loop.py), PDF venue ingester (venue_ingest.py), provenance DAG, empirical design & estimator registry
 src/                        pipeline and verification source
   agents/                   ProblemFormulator, RedTeamer, DataEngineer, Analyst, Investigator, ParallelCritic, OutlineAgent, Writer, MicroFalsifier, Verifier
   skills/                   runtime SKILL.md matching and prompt composition
   figures/                  display checks and release-fact producers
   ideation/                 advisory idea screening and tournament ranking
-  research/                 QMARS live gap discovery, SHA-256 ADEMP protocols, sim_primitives, Sanity Oracle, empirical_illustration, Claim Cards, Display-First/Step d3, 7-D Methods Gate
+  research/                 QMARS live gap discovery & author-year anchor lookup, venue parity comparator, two-tier canonical bibliography, protocol AST fidelity, faceted lattice displays & PyMuPDF visual gate, SymPy symbolic proof verifier, sim_primitives, Sanity Oracle, empirical_illustration, Claim Cards, 7-D Methods & Empirical Review Gates
+  claude_cli_backend.py     subscription Claude Code CLI (`claude -p`) transport with env isolation & billing safeguards
   orchestrator.py           twelve-state empirical pipeline state machine
   analysis_engine.py        deterministic causal and psychometric execution engine
   analysis_helpers.py       certified statistical estimators and bootstrap helpers
+  empirical_causal_designs.py  staggered DiD, Sharp/Fuzzy RD, IV/2SLS + Anderson-Rubin, Table 3 heterogeneity/placebo & HSLS:09 pseudo-school clustering
   certified_probes.py       bounded adaptive robustness probes for Investigator
   claim_ledger.py           deterministic per-section Claim Cards (Epistemic Compiler)
   display_subgraph.py       Display-First table/figure preview compile & vision audit
   pdf_falsifier_repair.py   Step (d3) post-compile PDF falsifier + locked surgical repair
   dataset_memory.py         cross-run dataset profile cache
-  findings_memory.py        fail-closed atomic Scientific Knowledge Graph v2 (empirical + methodological nodes)
+  findings_memory.py        fail-closed atomic Scientific Knowledge Graph v3 (empirical + methodological nodes & typed edges)
   dataset_stage.py          automated unseen-dataset and documentation onboarding
   spss_extraction.py        SPSS (.sav/.zsav) metadata and missing-code extraction
   numbers.py                typed \val{} macro generation (numbers.tex)
@@ -379,13 +422,13 @@ src/                        pipeline and verification source
   release.py                fail-closed release decision
 agent_prompts/              YAML system prompts for each agent stage
 skills/                     87 SKILL.md knowledge units across dataset, methodology, task-type, figures, writing
-data_registry/              curated dataset schemas, task templates, and 15 pure-ASCII venue profiles (7 methodology + 4 domain-general empirical + 4 education/data-mining)
+data_registry/              curated dataset schemas, venue_norms_v10.yaml, 65-work canonical_method_citations.yaml, and 17 pure-ASCII venue profiles (9 methodology/measurement + 4 domain-general empirical + 4 education/data-mining)
 templates/                  ACM sigconf and APA 7 journal LaTeX templates
-r_helpers/                  certified R scripts for IRT, CFA, omega, DIF, invariance, CDM
-runs/                       V9 unified profiles (v9_*.yaml), V8 profiles (v8_qmars_*.yaml), V7 profiles (v7_*.yaml), benchmark fixtures, Phase 2 frozen protocols
-scripts/                    qmars.py entrypoint, V8 rubric calibrator & 6-domain benchmark runner, public-path audit, V7 falsifier/LSAR runners
-docs/                       V8 QMARS master plan, capability summary, venue guidelines, Phase 2 protocol guide
-tests/                      offline unit and regression tests (230+ dedicated V7 + V8 + V9 milestone tests; 370+ total offline tests)
+r_helpers/                  certified R scripts for IRT, CFA, omega, DIF, invariance, CDM, and batch CRAN estimators (lme4, clubSandwich, survey, lavaan, mice)
+runs/                       V11 subscription-CLI profiles (v11_qmars_*.yaml), V9/V8/V7 profiles, benchmark fixtures, Phase 2 frozen protocols
+scripts/                    qmars.py entrypoint, Claude CLI smoke test, V8 rubric calibrator & benchmark runner, public-path audit
+docs/                       Claude CLI backend guide, V11/V10 reports, V8 master plan, capability summary, venue guidelines
+tests/                      offline unit and regression tests across V6--V11 milestones and subscription CLI backend
 ```
 
 `SPEC.md` defines the inter-agent schemas and architecture contracts. `CLAUDE.md` documents the repository's engineering and coding rules.
@@ -395,14 +438,13 @@ tests/                      offline unit and regression tests (230+ dedicated V7
 ## Tests
 
 ```bash
-pytest -q tests/test_v7_*.py tests/test_v8_*.py tests/test_v9_*.py  # V7 + V8 + V9 milestone regression tests (<25s)
-pytest tests/ -q                                 # full offline suite (no live API calls)
+pytest -q tests/test_v7_*.py tests/test_v8_*.py tests/test_v9_*.py tests/test_v10_*.py tests/test_v11_m*.py tests/test_v11_anchor_citation_discovery.py tests/test_claude_cli_backend.py
+pytest tests/ -q                                 # full suite
 pytest tests/ -q -m "not slow"                   # skip slow R and Monte Carlo certification gates
 pytest tests/ -q -k "not integration"            # skip integration tests requiring local raw CSVs
 python -m src.host_selftest                      # 10-check deterministic host self-test (<10s)
 python scripts/audit_public_paths.py             # verify zero local paths, emails, or credentials
 ruff check qmars/ src/ tests/                    # lint
-mypy src/                                        # type check
 ```
 
 Provider clients are faked in `tests/conftest.py`, and `QMARS_FINDINGS_MEMORY` / `QMARS_CACHE_DIR` (with transparent fallback to `EDM_ARS_FINDINGS_MEMORY` / `EDM_ARS_CACHE_DIR`) isolate test runs from `findings_memory/` and `.cache/`. Note that `tests/test_end_to_end.py` and `tests/test_orchestrator.py` exercise full HSLS:09 runs and require `data/raw/hsls_17_student_pets_sr_v1_0.csv` on disk.

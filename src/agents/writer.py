@@ -2964,7 +2964,6 @@ class Writer(BaseAgent):
         The review gate's venue is NOT consulted. That fallback is what made
         every journal run compile acmart.
         """
-        from src.venues import resolve_venue
 
         profile = resolve_venue(self.config)
         explicit = (self.config.get("writer") or {}).get("venue_format")

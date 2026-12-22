@@ -897,7 +897,9 @@ def run_phase2_v7_dry_run(
             r"\section{Simulation Results}",
             r"Table~\ref{tab:sim_tab1_performance} reports bias, RMSE, empirical SE, and 95\% confidence interval "
             r"coverage with Monte Carlo standard errors across all preregistered cells. "
-            f"In the baseline cell, {first_cell.method.replace('_', r'\\_')} achieved RMSE "
+            + "In the baseline cell, "
+            + first_cell.method.replace("_", r"\_")
+            + " achieved RMSE "
             f"\\val{{results.simulation_cells.{dk0}.{mk0}.rmse}} "
             f"(MCSE \\val{{results.simulation_cells.{dk0}.{mk0}.rmse_mcse}}).",
             r"\input{tables/sim_tab1_performance.tex}",

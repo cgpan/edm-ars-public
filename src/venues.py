@@ -206,15 +206,89 @@ def parse_profile(data: dict[str, Any], *, source: str = "<memory>") -> VenuePro
     )
 
 
-def load_venue(name: str, venues_dir: Optional[Path] = None) -> VenueProfile:
-    """Load a venue profile by name (case-insensitive).
+_VENUE_ALIASES: dict[str, str] = {
+    "jebs": "jebs",
+    "journal of educational and behavioral statistics": "jebs",
+    "mbr": "mbr",
+    "multivariate behavioral research": "mbr",
+    "brm": "brm",
+    "behavior research methods": "brm",
+    "psychological methods": "psychological_methods",
+    "psychometrika": "psychometrika",
+    "biometrical journal": "biometrical_journal",
+    "statistics in medicine": "statistics_in_medicine",
+    "aera open": "aera_open",
+    "smr": "smr_sociology",
+    "smr_sociology": "smr_sociology",
+    "sociological methods & research": "smr_sociology",
+    "sociological methods and research": "smr_sociology",
+    "aje": "aje_epidemiology",
+    "aje_epidemiology": "aje_epidemiology",
+    "american journal of epidemiology": "aje_epidemiology",
+    "jasa": "jasa_applications",
+    "jasa_applications": "jasa_applications",
+    "journal of the american statistical association": "jasa_applications",
+    "journal of the american statistical association (applications and case studies)": "jasa_applications",
+    "psychological science": "psychological_science",
+    "jem": "jem",
+    "journal of educational measurement": "jem",
+    "jree": "jree",
+    "journal of research on educational effectiveness": "jree",
+    "jedm": "jedm",
+    "journal of educational data mining": "jedm",
+    "jla": "jla",
+    "journal of learning analytics": "jla",
+    "edm": "edm",
+    "edm: international conference on educational data mining": "edm",
+}
 
-    The file name is the lowercased venue name, so 'AERA_OPEN' reads
-    data_registry/venues/aera_open.yaml.
+
+def _norm_venue_title(text: str) -> str:
+    import re
+
+    t = (text or "").strip().lower().replace("&", " and ")
+    t = re.sub(r"\([^)]*\)", " ", t)
+    return re.sub(r"\s+", " ", t).strip(" :,-_")
+
+
+def load_venue(name: str, venues_dir: Optional[Path] = None) -> VenueProfile:
+    """Load a venue profile by ID, slug, or full journal title (case-insensitive).
+
+    Accepts canonical profile stems (``'PSYCHOLOGICAL_METHODS'``, ``'JEBS'``) as well
+    as human-readable journal titles emitted by discovery (``'Psychological Methods'``,
+    ``'Journal of Educational and Behavioral Statistics'``, ``'Sociological Methods & Research'``).
     """
+    import re
+
     root = Path(venues_dir) if venues_dir is not None else VENUES_DIR
-    path = root / f"{name.strip().lower()}.yaml"
-    if not path.exists():
+    raw = (name or "").strip()
+    low = raw.lower()
+    snake = re.sub(r"[^a-z0-9]+", "_", low).strip("_")
+
+    candidates: list[Path] = []
+    if low:
+        candidates.append(root / f"{low}.yaml")
+    if snake and snake != low:
+        candidates.append(root / f"{snake}.yaml")
+    alias_stem = _VENUE_ALIASES.get(low) or _VENUE_ALIASES.get(_norm_venue_title(low))
+    if alias_stem:
+        candidates.append(root / f"{alias_stem}.yaml")
+
+    path: Optional[Path] = next((p for p in candidates if p.is_file()), None)
+    if path is None and root.is_dir() and low:
+        norm_q = _norm_venue_title(low)
+        for yp in sorted(root.glob("*.yaml")):
+            try:
+                ydata = yaml.safe_load(yp.read_text(encoding="utf-8")) or {}
+            except (OSError, yaml.YAMLError):
+                continue
+            y_name = str(ydata.get("name") or "").strip().lower()
+            y_full = str(ydata.get("full_name") or "").strip().lower()
+            if low in {y_name, y_full} or (norm_q and norm_q == _norm_venue_title(y_full)):
+                path = yp
+                break
+
+    if path is None or not path.exists():
         available = (
             sorted(p.stem.upper() for p in root.glob("*.yaml")) if root.exists() else []
         )

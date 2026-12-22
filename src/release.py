@@ -1761,7 +1761,6 @@ APPROVED_FACT_KEYWORDS: dict[str, str] = {
     SIGNAL_THRESHOLD_MISMATCH: "threshold_mismatch",
     SIGNAL_NUMBER_SPACING: "number_spacing",
     SIGNAL_SOFTWARE_VERSION_MISMATCH: "software_version_mismatch",
-    SIGNAL_FIGURE_DUPLICATE: "figure_duplicate",
     # Phase 1j Part 3 (owner-approved 2026-11-07): citation fidelity at release.
     SIGNAL_CITATION_FIDELITY_UNAVAILABLE: "citation_fidelity_judge_unavailable",
     SIGNAL_CITATION_FIDELITY_UNJUDGED_EXCESSIVE: "citation_fidelity_unjudged_excessive",

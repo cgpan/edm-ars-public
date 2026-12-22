@@ -1274,7 +1274,7 @@ def _probe_causal_subgroup_att_stratification(
         # Prefer a binary indicator in covs, else first continuous covariate (median split)
         for c in covs:
             uniq = set(pd.unique(frame[c].dropna()))
-            if uniq <= {0, 1, 0.0, 1.0} and len(uniq) == 2:
+            if uniq <= {0, 1} and len(uniq) == 2:
                 strat_col = c
                 break
         if not strat_col and covs:

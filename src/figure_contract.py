@@ -3905,7 +3905,8 @@ def _fallback_forest(
         if estimate is None or lower is None or upper is None:
             continue
         method = str(row.get("method_name") or name)
-        label = f"{name} {re.sub(r'^M\d+\s*', '', method)}".strip()
+        clean_method = re.sub(r"^M\d+\s*", "", method)
+        label = f"{name} {clean_method}".strip()
         rows.append(
             {"label": label, "estimate": float(estimate), "ci_lower": float(lower), "ci_upper": float(upper)}
         )

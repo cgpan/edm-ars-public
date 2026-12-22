@@ -179,7 +179,7 @@ class TestArchivedCells:
         )
 
     def test_the_labelled_caption_mismatch_false_positives_are_agreements_now(self) -> None:
-        from src.released_facts import compare_with_stored, recompute_fail_closed
+        from src.released_facts import compare_with_stored
 
         root = _archived_output_root()
         for name, fact in CHECKER_FALSE_POSITIVES_FIXED.items():

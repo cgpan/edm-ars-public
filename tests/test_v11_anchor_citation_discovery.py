@@ -381,3 +381,31 @@ def test_openalex_inverted_index_and_run_live_literature_scan_helper() -> None:
     )
     assert scan_dict["n_records"] == 1
     assert scan_dict["anchor_citations"][0]["label"] == "Suk et al. (2026)"
+
+
+def test_load_venue_and_parity_auto_infer_full_journal_titles(tmp_path: Path) -> None:
+    from src.research.venue_parity import VenueParityComparator
+    from src.venues import load_venue
+
+    assert load_venue("Psychological Methods").name == "PSYCHOLOGICAL_METHODS"
+    assert load_venue("Journal of Educational and Behavioral Statistics").name == "JEBS"
+    assert load_venue("Multivariate Behavioral Research").name == "MBR"
+    assert load_venue("Sociological Methods & Research").name == "SMR_SOCIOLOGY"
+    assert load_venue("Journal of Research on Educational Effectiveness").name == "JREE"
+    assert load_venue("Journal of Educational Measurement").name == "JEM"
+
+    cdir = tmp_path / "candidates" / "candidate_01_auto_venue"
+    cdir.mkdir(parents=True)
+    (cdir / "frozen_protocol.json").write_text(
+        json.dumps(
+            {
+                "protocol_sha256": "abc123",
+                "protocol": {"extra": {"target_journal": "Multivariate Behavioral Research"}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    (cdir / "paper.tex").write_text("\\documentclass{apa7}\\begin{document}Hello\\end{document}\n", encoding="utf-8")
+    rep = VenueParityComparator().evaluate(cdir)
+    assert rep.venue == "MBR"
+    assert rep.track == "methodology"

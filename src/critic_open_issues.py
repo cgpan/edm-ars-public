@@ -377,7 +377,7 @@ def unchanged_diagnosis_block(compared: list[dict]) -> str:
         )
         lines.append(
             f"- [{issue.get('issue_id')}] {detail}. The Critic said: "
-            + str(issue.get("diagnosis") or "")[:600]  # noqa: 
+            + str(issue.get("diagnosis") or "")[:600]
         )
     return chr(10).join(lines)
 

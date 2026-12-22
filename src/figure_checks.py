@@ -634,7 +634,7 @@ def _rendered_findings(
                 findings.append(
                     _finding(
                         FIGURE_NOT_RENDERED,
-                        f"figure {caption["number"]} leaves the text block: "
+                        f"figure {caption['number']} leaves the text block: "
                         + "; ".join(problems),
                         page=page_index,
                     )

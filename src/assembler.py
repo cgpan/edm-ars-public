@@ -30,6 +30,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from collections.abc import Mapping, Sequence
 from typing import Any, Iterable, Optional
 
 #: Small words APA title case leaves lower-case (unless first or last word).

@@ -4602,7 +4602,6 @@ def love_plot(
         fontsize=FONT_ANNOT,
     )
     _style_axis(ax)
-    from matplotlib.lines import Line2D
 
     handles = [
         Line2D([], [], marker="o", linestyle="None", markerfacecolor="white",
@@ -5267,7 +5266,6 @@ def roc_pr_plot(
 
     width, height = _figsize(width, float(height))
     fig, (ax_roc, ax_pr) = plt.subplots(1, 2, figsize=(width, height), sharey=False)
-    from matplotlib.lines import Line2D
 
     for entry in normalised:
         encoding = entry["encoding"]
@@ -6246,7 +6244,6 @@ def dif_dotplot(
     flat_axes[-1].set_xlabel(
         _wrap_axis_label(_clean_text(x_label, "x_label")), fontsize=FONT_BASE
     )
-    from matplotlib.lines import Line2D
 
     handles = [
         Line2D([], [], marker="o", linestyle="None", markerfacecolor=OKABE_ITO["vermillion"],

@@ -256,13 +256,13 @@ def _extract_prose_body_words(tex: str, pdf_text: str) -> int:
 
 def _infer_venue_and_track(run_dir: Path, tex: str) -> tuple[str, str]:
     track = "methodology" if (run_dir / "frozen_protocol.json").is_file() else "empirical"
-    # 1. Check frozen_protocol / research_spec / empirical_gap_memo / gap_memo
+    # 1. Check frozen_protocol / research_spec / empirical_gap_memo / gap_memo (top-level, protocol, and extra)
     for fn, keys in (
-        ("gap_memo.json", ("target_journal", "target_venue", "venue")),
-        ("frozen_protocol.json", ("target_venue", "venue")),
-        ("frozen_empirical_design.json", ("target_venue", "venue")),
-        ("research_spec.json", ("venue", "target_venue")),
-        ("journal_format.json", ("venue",)),
+        ("frozen_protocol.json", ("target_venue", "venue", "target_journal")),
+        ("frozen_empirical_design.json", ("target_venue", "venue", "target_journal")),
+        ("gap_memo.json", ("target_venue", "venue", "target_journal")),
+        ("research_spec.json", ("venue", "target_venue", "target_journal")),
+        ("journal_format.json", ("venue", "target_venue")),
     ):
         fp = run_dir / fn
         if fp.is_file():
@@ -270,9 +270,17 @@ def _infer_venue_and_track(run_dir: Path, tex: str) -> tuple[str, str]:
                 data = json.loads(fp.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            inner = data.get("protocol", data) if isinstance(data, dict) else {}
+            if not isinstance(data, Mapping):
+                continue
+            inner = data.get("protocol", data)
+            inner_map = inner if isinstance(inner, Mapping) else {}
+            extra_map: Mapping[str, Any] = {}
+            if isinstance(inner_map.get("extra"), Mapping):
+                extra_map = inner_map["extra"]
+            elif isinstance(data.get("extra"), Mapping):
+                extra_map = data["extra"]
             for k in keys:
-                v = data.get(k) or (inner.get(k) if isinstance(inner, dict) else None)
+                v = data.get(k) or inner_map.get(k) or extra_map.get(k)
                 if v:
                     return _normalize_venue_key(str(v)), track
     # 2. Check session_state.json two levels up
@@ -282,18 +290,24 @@ def _infer_venue_and_track(run_dir: Path, tex: str) -> tuple[str, str]:
             sdata = json.loads(sess.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             sdata = {}
-        if sdata.get("venue"):
-            return _normalize_venue_key(str(sdata["venue"])), track
+        sv = sdata.get("target_venue") or sdata.get("venue")
+        if sv:
+            return _normalize_venue_key(str(sv)), track
     # 3. Check Target Venue in TeX or folder name
-    m = re.search(r"Target Venue:\s*([A-Za-z &]+)", tex)
+    m = re.search(r"Target Venue:\s*([A-Za-z &()]+)", tex)
     if m:
         return _normalize_venue_key(m.group(1).strip()), track
     folder_hint = f"{run_dir.parent.parent.name}_{run_dir.name}".lower()
     for vk in (
         "psychometrika",
         "psychological_methods",
+        "psychological_science",
         "statistics_in_medicine",
         "biometrical_journal",
+        "aje_epidemiology",
+        "jasa_applications",
+        "jree",
+        "jem",
         "jebs",
         "brm",
         "mbr",
@@ -312,6 +326,7 @@ def _normalize_venue_key(raw: str) -> str:
         "jebs": "JEBS",
         "psychometrika": "PSYCHOMETRIKA",
         "psychological methods": "PSYCHOLOGICAL_METHODS",
+        "psychological science": "PSYCHOLOGICAL_SCIENCE",
         "behavior research methods": "BRM",
         "brm": "BRM",
         "statistics in medicine": "STATISTICS_IN_MEDICINE",
@@ -323,11 +338,30 @@ def _normalize_venue_key(raw: str) -> str:
         "sociological methods and research": "SMR_SOCIOLOGY",
         "smr": "SMR_SOCIOLOGY",
         "smr_sociology": "SMR_SOCIOLOGY",
+        "american journal of epidemiology": "AJE_EPIDEMIOLOGY",
+        "aje": "AJE_EPIDEMIOLOGY",
+        "aje_epidemiology": "AJE_EPIDEMIOLOGY",
+        "journal of the american statistical association": "JASA_APPLICATIONS",
+        "journal of the american statistical association (applications and case studies)": "JASA_APPLICATIONS",
+        "jasa": "JASA_APPLICATIONS",
+        "jasa_applications": "JASA_APPLICATIONS",
+        "journal of educational measurement": "JEM",
+        "jem": "JEM",
+        "journal of research on educational effectiveness": "JREE",
+        "jree": "JREE",
+        "journal of educational data mining": "JEDM",
+        "jedm": "JEDM",
+        "journal of learning analytics": "JLA",
+        "jla": "JLA",
+        "edm": "EDM",
     }
     low = s.lower()
     if low in mapping:
         return mapping[low]
-    return re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_").upper()
+    try:
+        return load_venue(s).name
+    except Exception:  # noqa: BLE001
+        return re.sub(r"[^A-Za-z0-9]+", "_", s).strip("_").upper()
 
 
 class VenueParityComparator:

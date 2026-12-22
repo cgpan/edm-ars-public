@@ -1119,7 +1119,7 @@ def sanitize_bib(bib_text: str) -> tuple[str, int]:
                 in_value += 1
             elif ch == "}":
                 in_value -= 1
-            elif ch in "&%_" and not (field in _BIB_UNDERSCORE_SAFE_FIELDS):
+            elif ch in "&%_" and field not in _BIB_UNDERSCORE_SAFE_FIELDS:
                 out.append("\\" + ch)
                 fixed += 1
                 i += 1
