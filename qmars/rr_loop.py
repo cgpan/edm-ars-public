@@ -946,8 +946,18 @@ def _select_macro_catalog_for_section(
             existing_keys.append(k)
 
     priority_prefixes: tuple[str, ...]
-    if section_slug in ("results", "discussion") or section_slug.startswith("section_"):
+    if section_slug in ("results", "discussion", "sensitivity") or section_slug.startswith("section_"):
         priority_prefixes = (
+            "results.corpus_summary.",
+            "results.primary_pooled.",
+            "results.heterogeneity.",
+            "results.moderators.",
+            "results.publication_bias.",
+            "results.rho_sensitivity.",
+            "results.leave_one_out.",
+            "results.stage1_pooled_correlations.",
+            "results.stage2_wls_fit.",
+            "results.heterogeneity_and_inconsistency.",
             "results.v11_heterogeneity_placebo.",
             "results.v10_sensitivity_battery.",
             "results.estimates.",
@@ -973,6 +983,10 @@ def _select_macro_catalog_for_section(
         )
     else:
         priority_prefixes = (
+            "results.corpus_summary.",
+            "results.primary_pooled.",
+            "results.heterogeneity.",
+            "results.prisma_summary.",
             "data_report.",
             "results.participant_flow.",
             "results.estimates.",

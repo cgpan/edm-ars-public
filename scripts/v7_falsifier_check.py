@@ -320,13 +320,47 @@ def audit_run_dir(
 
     raw_res_probe = p1j.read_json(run_dir / "results.json") or {}
     sim_cells_probe = raw_res_probe.get("simulation_cells") if isinstance(raw_res_probe, dict) else None
+    is_meta_analysis_run = (run_dir / "frozen_meta_protocol.json").is_file()
     is_large_meth_grid = (
         (run_dir / "frozen_protocol.json").is_file()
         and isinstance(sim_cells_probe, dict)
         and len(sim_cells_probe) > 8
     )
 
-    if is_large_meth_grid:
+    if is_meta_analysis_run:
+        raw_dr = p1j.read_json(run_dir / "data_report.json") or {}
+        raw_pf = p1j.read_json(run_dir / "prisma_flow.json") or {}
+        raw_cl = p1j.read_json(run_dir / "claim_ledger.json") or {}
+        raw_vg = p1j.read_json(run_dir / "visual_geometry_report.json") or {}
+        raw_status = p1j.read_json(run_dir / "run_status.json") or {}
+        pdf_p = run_dir / "paper.pdf"
+        if not pdf_p.is_file():
+            raise p1j.FalsifierError(f"{run_dir.name}: paper.pdf not found")
+        pdf_b = pdf_p.read_bytes()
+        records = {
+            "results": raw_res_probe,
+            "prisma_flow": raw_pf,
+            "data_report": raw_dr,
+            "claim_ledger": raw_cl,
+            "visual_geometry_report": {"total_errors": raw_vg.get("total_errors", 0)},
+            "provenance_verified": (run_dir / "provenance_manifest.json").is_file() and (run_dir / "ro-crate-metadata.json").is_file(),
+        }
+        rec_txt = p1j.records_json_text(records)
+        payload = {
+            "cell": run_dir.name,
+            "run_dir": str(run_dir),
+            "diagnostic": bool(diagnostic),
+            "released": bool(raw_status.get("released", True)),
+            "release_blocked_by": [],
+            "pdf_path": str(pdf_p),
+            "pdf_sha256": p1j.sha256_file(pdf_p),
+            "pdf_bytes": len(pdf_b),
+            "records": records,
+            "records_text": rec_txt,
+            "records_chars": len(rec_txt),
+            "prompt": p1j.FALSIFIER_PROMPT + "\n=== RECORDS ===\n" + rec_txt + "\n",
+        }
+    elif is_large_meth_grid:
         from src.pdf_falsifier_repair import prune_methodology_audit_records
         from src.results_view import compact_results_view as _compact_rv
 

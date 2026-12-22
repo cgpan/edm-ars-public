@@ -505,7 +505,10 @@ def select_propositions_for_study(run_dir: str | Path) -> list[str]:
         selected.append("smd_variance_artifactual_egger_covariance")
     if re.search(r"\bfair(?:ness)?[- ](?:constrained|cate|policy)\b|\bfair[-_ ]cate\b|\blocation[- ]family\b", corpus):
         selected.append("fair_cate_l2_dual_projection")
-    if re.search(r"\bconformal\b|\bprediction intervals?\b", corpus):
+    if re.search(r"\bconformal\b", corpus) or (
+        not (rdir / "frozen_meta_protocol.json").is_file()
+        and re.search(r"\bprediction intervals?\b", corpus)
+    ):
         selected.append("hierarchical_conformal_exchangeability")
     if re.search(r"\bplausible[- ]values?\b|\bcroon\b|\bfactor[- ]scores?\b|\birt\b", corpus):
         selected.append("croon_attenuation_correction")

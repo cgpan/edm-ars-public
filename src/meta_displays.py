@@ -52,11 +52,21 @@ _HUMAN_LABEL_MAP: dict[str, str] = {
 }
 
 
-def humanize_meta_token(raw: Any) -> str:
+def humanize_meta_token(raw: Any, *, context_mod: str = "") -> str:
     s = str(raw or "").strip()
     if not s:
         return "Unspecified"
+    cmod = context_mod.strip().lower()
+    if cmod == "pubstatus":
+        if s in {"0", "0.0", "unpublished", "no"}:
+            return "Unpublished"
+        if s in {"1", "1.0", "published", "yes"}:
+            return "Published"
     low = s.lower()
+    if low in {"pubstatus0", "pubstatus_0"}:
+        return "Publication Status: Unpublished"
+    if low in {"pubstatus1", "pubstatus_1"}:
+        return "Publication Status: Published"
     if low in _HUMAN_LABEL_MAP:
         return _HUMAN_LABEL_MAP[low]
     if low in {"intrcpt", "intercept", "(intercept)"}:
@@ -64,7 +74,7 @@ def humanize_meta_token(raw: Any) -> str:
     for k, v in _HUMAN_LABEL_MAP.items():
         if low.startswith(k) and len(s) > len(k):
             rest = s[len(k) :].strip("._: ")
-            return f"{v}: {humanize_meta_token(rest)}" if rest else v
+            return f"{v}: {humanize_meta_token(rest, context_mod=k)}" if rest else v
     cleaned = re.sub(r"[_]+", " ", s).strip()
     if cleaned.isdigit():
         return f"Study {cleaned}"
@@ -97,7 +107,8 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     glmm = results.get("glmm_binomial_sensitivity") if isinstance(results.get("glmm_binomial_sensitivity"), Mapping) else None
     mv = ((results.get("publication_bias") or {}).get("mathur_vanderweele") or {})
 
-    # Table 1: PRISMA 2020 Corpus Accounting & Subgroup Characteristics
+    # Table 1: PRISMA 2020 / Corpus Accounting & Subgroup Characteristics
+    is_curated = str(results.get("input_regime") or "") == "curated_table"
     sg_rows_tex: list[str] = []
     for mod_key, lv_map in subgroups.items():
         if not isinstance(lv_map, Mapping):
@@ -107,10 +118,13 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
             if not isinstance(lv_obj, Mapping):
                 continue
             p_base = f"results.subgroups.{mod_key}.{lv_key}"
-            lv_lbl = _tex_escape(humanize_meta_token(lv_key))
+            lv_lbl = _tex_escape(humanize_meta_token(lv_key, context_mod=str(mod_key)))
+            df_v = lv_obj.get("df_satt")
+            low_df_dag = "$^\\dagger$" if (df_v is not None and float(df_v) < 4.0) else ""
+            df_macro = f" ($df_{{\\mathrm{{Satt}}}} = \\val{{{p_base}.df_satt}}${low_df_dag})" if df_v is not None else ""
             sg_rows_tex.append(
                 f"{m_lbl}: {lv_lbl} & \\val{{{p_base}.k_studies_count}} & \\val{{{p_base}.m_effects_count}} & "
-                f"\\val{{{p_base}.estimate}} [$\\val{{{p_base}.ci_lower}}, \\val{{{p_base}.ci_upper}}$] \\\\"
+                f"\\val{{{p_base}.estimate}} [$\\val{{{p_base}.ci_lower}}, \\val{{{p_base}.ci_upper}}$]{df_macro} \\\\"
             )
 
     sg_panel = ""
@@ -122,30 +136,42 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
             + "\n"
         )
 
+    if is_curated:
+        panel_a_hdr = "\\multicolumn{4}{l}{\\textit{Panel A: Curated Synthesis Corpus Intake and Analytic Retention}} \\\\\n"
+        intake_rows = (
+            "Curated Corpus Studies Indexed & \\val{results.prisma_summary.identified_records_count} & --- & Curated synthesis table studies \\\\\n"
+            "Studies Retained After Integrity Audit & \\val{results.prisma_summary.records_screened_count} & --- & Complete effect \\& variance check \\\\\n"
+            "Analytically Eligible Primary Studies & \\val{results.prisma_summary.full_text_assessed_count} & --- & Codebook \\& moderator completeness \\\\\n"
+        )
+    else:
+        panel_a_hdr = "\\multicolumn{4}{l}{\\textit{Panel A: PRISMA 2020 Identification to Inclusion Flow}} \\\\\n"
+        intake_rows = (
+            "Records Identified & \\val{results.prisma_summary.identified_records_count} & --- & Bibliographic search records \\\\\n"
+            "Records Screened & \\val{results.prisma_summary.records_screened_count} & --- & Post-deduplication screening \\\\\n"
+            "Full-Text Reports Assessed & \\val{results.prisma_summary.full_text_assessed_count} & --- & Full-text eligibility \\& quote audit \\\\\n"
+        )
+
     tab1 = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\begin{threeparttable}\n"
-        "\\caption{PRISMA 2020 Synthesis Corpus Accounting and Primary Subgroup Summary}\n"
+        "\\caption{Synthesis Corpus Accounting and Primary Subgroup Summary}\n"
         "\\label{tab:meta_tab1}\n"
+        "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrr}\n"
         "\\toprule\n"
         "Synthesis Stage / Stratum & Studies ($K$) & Effects ($M$) & Summary / Pooled Estimate [95\\% CI] \\\\\n"
         "\\midrule\n"
-        "\\multicolumn{4}{l}{\\textit{Panel A: PRISMA 2020 Identification to Inclusion Flow}} \\\\\n"
-        "Records Identified & \\val{results.prisma_summary.identified_records_count} & --- & Database \\& registry records \\\\\n"
-        "Records Screened & \\val{results.prisma_summary.records_screened_count} & --- & Post-deduplication screening \\\\\n"
-        "Full-Text Reports Assessed & \\val{results.prisma_summary.full_text_assessed_count} & --- & Eligibility \\& provenance audit \\\\\n"
+        f"{panel_a_hdr}"
+        f"{intake_rows}"
         "Included Synthesis Corpus & \\val{results.corpus_summary.k_studies_count} & \\val{results.corpus_summary.m_effects_count} & "
         "\\val{results.primary_pooled.estimate} [$\\val{results.primary_pooled.ci_lower}, \\val{results.primary_pooled.ci_upper}$] \\\\\n"
-        "Polarity-Harmonized Rows & --- & \\val{data_report.n_polarity_flipped_count} & Sign-aligned to target construct \\\\\n"
+        "Polarity-Inverted Rows & --- & \\val{data_report.n_polarity_flipped_count} & Sign-aligned to target construct \\\\\n"
         f"{sg_panel}"
         "\\bottomrule\n"
-        "\\end{tabular}\n"
-        "\\begin{tablenotes}[flushleft]\\footnotesize\n"
-        "\\item \\textit{Note.} Every count and pooled contrast is locked to verified JSON artifacts via \\texttt{\\textbackslash val\\{\\}} macros.\n"
-        "\\end{tablenotes}\n"
-        "\\end{threeparttable}\n"
+        "\\end{tabular}%\n"
+        "}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} Subgroup intervals use small-sample CR2 Satterthwaite degrees of freedom; "
+        "$^\\dagger$indicates $df_{\\mathrm{Satt}} < 4.0$, where small-sample inference is treated as descriptive rather than confirmatory.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab1_characteristics.tex").write_text(tab1, encoding="utf-8")
@@ -165,17 +191,17 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     tab2 = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\begin{threeparttable}\n"
         "\\caption{Primary Pooled Effect Estimate, Multilevel Variance Components, and 95\\% Prediction Interval}\n"
         "\\label{tab:meta_tab2}\n"
+        "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrrrr}\n"
         "\\toprule\n"
-        "Parameter / Heterogeneity Component & Estimate & $SE$ & 95\\% Interval & $df_{\\mathrm{Satt}}$ & $p$ \\\\\n"
+        "Parameter / Heterogeneity Component & Estimate & $SE$ & 95\\% Interval & $df$ / $df_{\\mathrm{Satt}}$ & $p$ \\\\\n"
         "\\midrule\n"
         f"{est_title} ($\\hat{{\\mu}}$) & \\val{{results.primary_pooled.estimate}} & \\val{{results.primary_pooled.se}} & "
         "[$\\val{results.primary_pooled.ci_lower}, \\val{results.primary_pooled.ci_upper}$] & "
         "\\val{results.primary_pooled.df_satt} & \\val{results.primary_pooled.p_value} \\\\\n"
-        "95\\% Prediction Interval (Future Settings) & \\val{results.primary_pooled.estimate} & --- & "
+        "95\\% Prediction Interval (New Effect) & \\val{results.primary_pooled.estimate} & --- & "
         "[$\\val{results.primary_pooled.pi_lower}, \\val{results.primary_pooled.pi_upper}$] & "
         "\\val{results.primary_pooled.df_satt} & --- \\\\\n"
         f"{glmm_row}"
@@ -188,12 +214,9 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "Within-Study Variance Share ($I^2_{\\mathrm{within}}$) & \\val{results.heterogeneity.i2_within_pct} & --- & --- & --- & --- \\\\\n"
         "Total Relative Heterogeneity ($I^2_{\\mathrm{total}}$) & \\val{results.heterogeneity.i2_total_pct} & --- & --- & --- & --- \\\\\n"
         "\\bottomrule\n"
-        "\\end{tabular}\n"
-        "\\begin{tablenotes}[flushleft]\\footnotesize\n"
-        "\\item \\textit{Note.} $I^2$ indexes the proportion of observed variance attributable to true heterogeneity rather than absolute dispersion; "
-        "expected dispersion across future populations is quantified by the 95\\% prediction interval.\n"
-        "\\end{tablenotes}\n"
-        "\\end{threeparttable}\n"
+        "\\end{tabular}%\n"
+        "}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} For $\\hat{\\mu}$ and the 95\\% prediction interval, the degrees-of-freedom column reports Satterthwaite $df_{\\mathrm{Satt}}$; for Cochran's $Q$, it reports ordinary $\\chi^2$ degrees of freedom ($M - 1$). $I^2$ indexes the proportion of variance attributable to true heterogeneity rather than absolute dispersion.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab2_primary_pooled.tex").write_text(tab2, encoding="utf-8")
@@ -214,7 +237,7 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         for idx_t, t_obj in enumerate(terms):
             if not isinstance(t_obj, Mapping):
                 continue
-            t_lbl = _tex_escape(humanize_meta_token(t_obj.get("term")))
+            t_lbl = _tex_escape(humanize_meta_token(t_obj.get("term"), context_mod=str(mod_key)))
             dag = "$^\\dagger$" if t_obj.get("low_df_flag") else ""
             pt = f"{p_mod}.terms.{idx_t}"
             mod_rows_tex.append(
@@ -234,26 +257,36 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     tab3 = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\begin{threeparttable}\n"
         "\\caption{Mixed-Effects Meta-Regression and Moderator Tests With CR2 Small-Sample Satterthwaite Inference}\n"
         "\\label{tab:meta_tab3}\n"
+        "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrrrr}\n"
         "\\toprule\n"
         "Moderator / Regression Contrast & $\\hat{\\beta}$ & $SE_{\\mathrm{CR2}}$ & 95\\% CI & $df_{\\mathrm{Satt}}$ & $p$ \\\\\n"
         "\\midrule\n"
         + "\n".join(mod_rows_tex)
         + "\n\\bottomrule\n"
-        "\\end{tabular}\n"
-        "\\begin{tablenotes}[flushleft]\\footnotesize\n"
-        "\\item \\textit{Note.} $^\\dagger$Contrasts with Satterthwaite $df_{\\mathrm{Satt}} < 4.0$ warrant cautious interpretation "
-        "(Tanner-Smith \\& Tipton, 2014; Pustejovsky \\& Tipton, 2022). Study-level moderators represent between-study ecological associations.\n"
-        "\\end{tablenotes}\n"
-        "\\end{threeparttable}\n"
+        "\\end{tabular}%\n"
+        "}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} $^\\dagger$Contrasts with Satterthwaite $df_{\\mathrm{Satt}} < 4.0$ warrant cautious interpretation "
+        "(Tanner-Smith \\& Tipton, 2014; Pustejovsky \\& Tipton, 2022). Study-level moderators represent between-study ecological associations.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab3_moderators.tex").write_text(tab3, encoding="utf-8")
 
-    # Table 4: 4-Method Publication-Bias Triangulation, rho-Sensitivity & Study-Level Leave-One-Out
+    # Table 4: Publication-Bias Sensitivity Battery, rho-Sensitivity & Study-Level Leave-One-Out
+    pr_egger = ((results.get("publication_bias") or {}).get("pustejovsky_rodgers_egger") or {})
+    has_arm_n = bool(pr_egger.get("used_modified_precision"))
+    egger_lbl = (
+        "Pustejovsky--Rodgers Modified Egger Slope ($W_i^*$)"
+        if has_arm_n
+        else "CR2 Egger Precision-Asymmetry Slope ($SE_i$)"
+    )
+    pp_lbl = (
+        "Variance-Stabilized PET--PEESE Adjusted Estimate"
+        if has_arm_n
+        else "CR2 PET--PEESE Adjusted Estimate"
+    )
     na_row = ""
     if mv.get("nonaffirmative_estimate") is not None:
         na_row = (
@@ -266,7 +299,7 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     sval_cell = (
         "\\val{results.publication_bias.mathur_vanderweele.s_value_point}"
         if mv.get("s_value_point") is not None
-        else "Robust ($\\forall \\eta \\ge 1$)"
+        else "Point Est. Robust ($\\forall \\eta \\ge 1$)"
     )
 
     rho_rows: list[str] = []
@@ -283,15 +316,15 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     tab4 = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\begin{threeparttable}\n"
-        "\\caption{Four-Method Publication-Bias Triangulation, Working-Covariance Sensitivity, and Leave-One-Out Stability}\n"
+        "\\caption{Publication-Bias Sensitivity Battery, Working-Covariance Sweep, and Leave-One-Out Stability}\n"
         "\\label{tab:meta_tab4}\n"
+        "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrrr}\n"
         "\\toprule\n"
         "Diagnostic / Sensitivity Specification & Estimate / Slope & $SE$ & 95\\% CI / Range & $p$ / Diagnostic \\\\\n"
         "\\midrule\n"
-        "\\multicolumn{5}{l}{\\textit{Panel A: Four-Method Publication-Bias Triangulation}} \\\\\n"
-        "Pustejovsky--Rodgers Modified Egger Slope ($W_i^*$) & "
+        "\\multicolumn{5}{l}{\\textit{Panel A: Small-Study Asymmetry and Selection-Model Sensitivity}} \\\\\n"
+        f"{egger_lbl} & "
         "\\val{results.publication_bias.pustejovsky_rodgers_egger.slope} & "
         "\\val{results.publication_bias.pustejovsky_rodgers_egger.slope_se_cr2} & "
         "Intercept: \\val{results.publication_bias.pustejovsky_rodgers_egger.intercept} & "
@@ -301,13 +334,13 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "\\val{results.publication_bias.vevea_hedges_3psm.se} & "
         "[$\\val{results.publication_bias.vevea_hedges_3psm.ci_lower}, \\val{results.publication_bias.vevea_hedges_3psm.ci_upper}$] & "
         "LRT $p = \\val{results.publication_bias.vevea_hedges_3psm.lrt_pvalue}$ \\\\\n"
-        "Variance-Stabilized PET--PEESE Adjusted Estimate & "
+        f"{pp_lbl} & "
         "\\val{results.publication_bias.pet_peese.estimate} & "
         "\\val{results.publication_bias.pet_peese.se_cr2} & "
         "[$\\val{results.publication_bias.pet_peese.ci_lower}, \\val{results.publication_bias.pet_peese.ci_upper}$] & "
         "\\val{results.publication_bias.pet_peese.p_value} \\\\\n"
         f"{na_row}"
-        f"Mathur--VanderWeele Attenuation Ratio ($s$-value) & {sval_cell} & --- & "
+        f"Mathur--VanderWeele Selection Ratio ($s$-value) & {sval_cell} & --- & "
         "Affirmative $M = \\val{results.publication_bias.mathur_vanderweele.n_affirmative_effects_count}$ & --- \\\\\n"
         "\\midrule\n"
         "\\multicolumn{5}{l}{\\textit{Panel B: Working-Covariance $\\rho$ Sweep \\& Study-Level Influence}} \\\\\n"
@@ -316,12 +349,10 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "[$\\val{results.leave_one_out.min_estimate}, \\val{results.leave_one_out.max_estimate}$] & "
         "Max Cook's $D = \\val{results.leave_one_out.max_cooks_d}$ \\\\\n"
         "\\bottomrule\n"
-        "\\end{tabular}\n"
-        "\\begin{tablenotes}[flushleft]\\footnotesize\n"
-        "\\item \\textit{Note.} Publication bias is evaluated via triangulation across regression asymmetry, step-function selection weights, "
-        "and non-affirmative attenuation rather than dichotomizing any single test.\n"
-        "\\end{tablenotes}\n"
-        "\\end{threeparttable}\n"
+        "\\end{tabular}%\n"
+        "}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} Selective reporting is evaluated jointly across small-study precision regression, step-function selection weights, "
+        "and worst-case non-affirmative attenuation rather than dichotomizing any single test.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab4_bias_sensitivity.tex").write_text(tab4, encoding="utf-8")
@@ -831,7 +862,7 @@ def render_forest_with_pagination(
             agg_rows,
             fig_dir / "meta_fig2_forest.pdf",
             summary_diamond=prim,
-            x_label="Study-Aggregated Effect Size & CHE 95% PI",
+            x_label="Study-Aggregated Effect Size [95% CI] & Summary 95% PI",
             title_note="Study-Level Forest & 95% PI",
         )
         # Paginate 100% of individual effect sizes into appendix continuation panels (`<= 34` rows/page)

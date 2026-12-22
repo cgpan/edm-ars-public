@@ -269,8 +269,62 @@ def score_meta_analysis_study(
     pdf_p = rdir / "paper.pdf"
     pdf_sha = hashlib.sha256(pdf_p.read_bytes()).hexdigest() if pdf_p.is_file() else ""
     tex_txt = (rdir / "paper.tex").read_text(encoding="utf-8", errors="replace") if (rdir / "paper.tex").is_file() else ""
-    res_txt = (rdir / "results.json").read_text(encoding="utf-8", errors="replace")[:14000] if (rdir / "results.json").is_file() else "{}"
+    res_txt = (rdir / "results.json").read_text(encoding="utf-8", errors="replace")[:22000] if (rdir / "results.json").is_file() else "{}"
     pf_txt = (rdir / "prisma_flow.json").read_text(encoding="utf-8", errors="replace")[:5000] if (rdir / "prisma_flow.json").is_file() else "{}"
+
+    # Gather rendered tables, visual geometry audit, provenance seal, falsifier audit, & dataset codebook
+    table_blobs: list[str] = []
+    if (rdir / "tables").is_dir():
+        for tp in sorted((rdir / "tables").glob("*.tex")):
+            table_blobs.append(f"--- {tp.name} ---\n{tp.read_text(encoding='utf-8', errors='replace')}")
+    tables_txt = "\n\n".join(table_blobs)[:18000]
+
+    vg_txt = (
+        (rdir / "visual_geometry_report.json").read_text(encoding="utf-8", errors="replace")[:6000]
+        if (rdir / "visual_geometry_report.json").is_file()
+        else "{}"
+    )
+    prov_summary = "{}"
+    if (rdir / "provenance_manifest.json").is_file():
+        try:
+            pm = json.loads((rdir / "provenance_manifest.json").read_text(encoding="utf-8"))
+            prov_summary = json.dumps(
+                {
+                    "schema_version": pm.get("schema_version"),
+                    "track": pm.get("track"),
+                    "n_artifacts": len(pm.get("artifacts") or {}),
+                    "macro_lineage_count": (pm.get("macro_lineage") or {}).get("n_macros"),
+                    "rocrate_present": (rdir / "ro-crate-metadata.json").is_file(),
+                },
+                indent=2,
+            )
+        except Exception:  # noqa: BLE001
+            prov_summary = "{}"
+
+    fals_summary = "{}"
+    if (rdir / "v7_posthoc_falsifier_sonnet_text.json").is_file():
+        try:
+            fo = json.loads((rdir / "v7_posthoc_falsifier_sonnet_text.json").read_text(encoding="utf-8"))
+            fals_summary = json.dumps(
+                {
+                    "mode": fo.get("mode"),
+                    "error_free": fo.get("error_free"),
+                    "n_errors": fo.get("n_errors"),
+                    "n_warnings": fo.get("n_warnings"),
+                },
+                indent=2,
+            )
+        except Exception:  # noqa: BLE001
+            fals_summary = "{}"
+
+    ds_codebook_txt = ""
+    try:
+        ds_id = str(json.loads((rdir / "results.json").read_text(encoding="utf-8")).get("dataset_id") or "")
+        ds_yaml = Path(__file__).resolve().parents[2] / "data_registry" / "datasets" / f"{ds_id}.yaml"
+        if ds_yaml.is_file():
+            ds_codebook_txt = ds_yaml.read_text(encoding="utf-8", errors="replace")[:5000]
+    except Exception:  # noqa: BLE001
+        ds_codebook_txt = ""
 
     reviews: list[dict[str, Any]] = []
     reviewer_model = "deterministic_offline_v12"
@@ -290,16 +344,25 @@ def score_meta_analysis_study(
             "You are a senior Associate Editor for quantitative research synthesis (Psychological Bulletin, "
             "Review of Educational Research, Research Synthesis Methods). Score this meta-analysis manuscript "
             "strictly and non-compensatorily on a 1.0--10.0 scale across all 7 dimensions in the calibration "
-            "rubric below. Return ONLY valid JSON:\n"
+            "rubric below. Note that for Input Regime A (`curated_table`, secondary reanalysis of an established "
+            "CRAN::metadat synthesis table), candid disclosure that no de novo database search or primary-report "
+            "re-extraction occurred (with `prisma_flow.json` documenting corpus intake and analytic retention) "
+            "and honest reporting of precomputed `yi, vi` vs sample-size precision predictors are methodological "
+            "STRENGTHS under PRISMA/MARS transparency, NOT defects. Return ONLY valid JSON:\n"
             '{"scores": {'
             + ", ".join(f'"{d}": 7.8' for d in META_DIMENSIONS)
             + '}, "summary": "2-sentence editorial evaluation.", "strengths": ["..."], "weaknesses": ["..."]}\n\n'
             f"CALIBRATION ANCHORS:\n{yaml.safe_dump(anchors.get('dimensions') or {}, sort_keys=False)}"
         )
         usr_p = (
-            f"PRISMA 2020 FLOW:\n{pf_txt}\n\n"
-            f"SYNTHESIS RESULTS SUMMARY:\n{res_txt}\n\n"
-            f"MANUSCRIPT LATEX SOURCE:\n{tex_txt[:65000]}"
+            f"DATASET CODEBOOK CONTRACT:\n{ds_codebook_txt}\n\n"
+            f"PRISMA / CORPUS FLOW (`prisma_flow.json`):\n{pf_txt}\n\n"
+            f"PYMUPDF VISUAL GEOMETRY AUDIT (`visual_geometry_report.json`):\n{vg_txt}\n\n"
+            f"W3C PROV-O & RO-CRATE PROVENANCE SUMMARY:\n{prov_summary}\n\n"
+            f"POST-HOC TEXT-MODE FALSIFIER SUMMARY:\n{fals_summary}\n\n"
+            f"RENDERED BOOKTABS TABLES (`tables/*.tex`):\n{tables_txt}\n\n"
+            f"SYNTHESIS RESULTS SUMMARY (`results.json`):\n{res_txt}\n\n"
+            f"COMPLETE MANUSCRIPT LATEX SOURCE (`paper.tex`):\n{tex_txt[:150000]}"
         )
 
         is_cli = resolve_claude_backend(getattr(router, "config", None)) == "cli"

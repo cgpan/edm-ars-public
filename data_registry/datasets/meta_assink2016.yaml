@@ -1,13 +1,13 @@
 name: meta_assink2016
-full_name: Persistent Juvenile Delinquency Risk & Recidivism 3-Level Meta-Analysis (Assink and Wibbelink 2016, CRAN metadat)
-source: CRAN metadat 1.6-0 (dat.assink2016)
+full_name: Association Between Juvenile Mental Health Disorders and Criminal Recidivism 3-Level Meta-Analysis (Assink et al. 2015; Assink and Wibbelink 2016, CRAN metadat)
+source: "CRAN metadat 1.6-0 (dat.assink2016); primary review Assink et al. (2015, Clinical Psychology Review, 42, 47-61, doi:10.1016/j.cpr.2015.08.002); multilevel tutorial Assink and Wibbelink (2016, The Quantitative Methods for Psychology, 12(3), 154-174, doi:10.20982/tqmp.12.3.p154)"
 metadat_object: dat.assink2016
 task_family: meta_analysis
 synthesis_mode: pairwise_che
 effect_family: precomputed
 effect_measure: SMD_hedges_g
 higher_is_beneficial: false
-polarity_note: Raw positive yi in dat.assink2016 denotes higher juvenile delinquency/recidivism risk (adverse direction); Polarity Guard harmonizes sign when beneficial behavioral adjustment is target or preserves explicit adverse-risk framing with documented polarity.
+polarity_note: "Verified from CRAN metadat documentation for dat.assink2016: primary studies compared criminal recidivism between delinquent juveniles WITH a mental health disorder (exposure group) and delinquent juveniles WITHOUT a mental health disorder (comparison group). Precomputed standardized mean differences (yi) and sampling variances (vi) are oriented such that positive yi > 0 denotes higher prevalence/severity of recidivism in the mental health disorder group (adverse risk direction; 0 rows require sign flipping when modeling positive recidivism risk contrast)."
 access: public_use
 access_tier: public_use
 allowed_domains: [psychology, educational_psychology, criminology, sociology, behavioral_statistics, general_methodology]

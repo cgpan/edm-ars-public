@@ -24,7 +24,7 @@ length:
   abstract_words_max: 250
   source: "AERA / SAGE Review of Educational Research guidelines (abstract <= 250 words; full-length educational syntheses typically 9,000-13,500 words)"
 guidelines:
-  url: "https://journals.sagepub.com/home/rer"
+  url: "https://journals.sagepub.com/author-instructions/RER"
   retrieved_at: "2026-12-22"
   verified: true
   reference_style: "APA 7"

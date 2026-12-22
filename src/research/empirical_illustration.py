@@ -75,7 +75,7 @@ _FORBIDDEN_CODE_TOKENS: tuple[str, ...] = (
 )
 
 _CLUSTER_HINT_RE = re.compile(
-    r"(^idschool$|^idclass$|^sch$|^schid$|^school$|^school_id$|^sch_id$|^strat_id$|^psu$|^cluster$|^cluster_id$|^cntry$|^cnt$|^country$|^site$|^site_id$|^clinic$|^subject$|^subject_id$|^person$|^person_id$|^pid$|^id_subj$|^class_id$|^clid$)",
+    r"(^idschool$|^idclass$|^sch$|^schid$|^school$|^school_id$|^sch_id$|^strat_id$|^psu$|^cluster$|^cluster_id$|^cntry$|^cnt$|^country$|^site$|^site_id$|^clinic$|^subject$|^subject_id$|^person$|^person_id$|^pid$|^id_subj$|^class_id$|^clid$|^district$|^study$|^study_id$)",
     re.IGNORECASE,
 )
 _WEIGHT_HINT_RE = re.compile(
@@ -88,7 +88,7 @@ _SUBSTANTIVE_COL_RE = re.compile(
     r"^bytxmstd$|^bytxrstd$|^bymathse$|^byses[12]$|^bysex$|^f1txmstd$|"
     r"^happy$|^stflife$|^ppltrst$|^fltanx$|^gndr$|^eduyrs$|^agea$|^hinctnta$|^health$|"
     r"^read$|^math$|^cltype$|^ses$|^sx$|^exp$|"
-    r"^q\d+$|^day$|^beep|score|outcome|theta|gpa|affect|mood|stress|depress|anx|^y$|_y$|^t$)",
+    r"^q\d+$|^day$|^beep|score|outcome|theta|gpa|affect|mood|stress|depress|anx|^y$|_y$|^t$|^yi$|^vi$|^year$)",
     re.IGNORECASE,
 )
 _ADMIN_OR_WEIGHT_EXCLUDE_RE = re.compile(
@@ -305,6 +305,13 @@ def resolve_local_dataset_file(
             )
             if found:
                 return found[0].resolve(), reg_meta
+
+    if reg_meta.get("metadat_object"):
+        from src.meta_analysis_engine import materialize_meta_corpus_dataframe
+
+        cache_dir = root / "output" / "_metadat_cache" / dataset_id
+        _, csv_out = materialize_meta_corpus_dataframe(reg_meta, work_dir=cache_dir)
+        return csv_out.resolve(), reg_meta
 
     raise FileNotFoundError(
         f"Could not locate tabular data file for dataset {dataset_id!r} under {root / 'data' / 'raw'}."
@@ -1318,7 +1325,8 @@ def run_empirical_illustration(
             "from `generated_sim.py` and the frozen ADEMP protocol to a local dataset schema (ZERO fabricated numbers).\n"
             "STRICT RULES:\n"
             "1. Use ONLY stdlib + numpy, scipy, pandas, sklearn, statsmodels, pyreadstat, and "
-            "`from src.research.protocol import protocol_from_dict, verify_frozen` + `src.research.sim_primitives`.\n"
+            "`from src.research.protocol import protocol_from_dict, verify_frozen`, `src.research.sim_primitives`, "
+            "and `from src.research.reference_packages import run_cran_monte_carlo_batch` (when fitting CRAN metafor/clubSandwich/lme4/lavaan arms on real data, e.g. `out = run_cran_monte_carlo_batch([df], estimator='metafor_che_cr2', outcome_col='yi', vi_col='vi', rho_assumed=0.60, cluster_col='district', n_cores=1)` and reading `r0 = out['replications'][0]` -> `estimate=r0['estimate'], se=r0['se'], ci_low=r0['ci_lower'], ci_high=r0['ci_upper']`).\n"
             "2. Define `run_empirical(frozen_protocol_path: str, data_path: str, output_json_path: str) -> dict` "
             "and CLI `if __name__ == '__main__':` accepting `--frozen-protocol`, `--data-path`, `--output-json`.\n"
             "3. EXACT frozen_protocol.json loading boilerplate (USE VERBATIM):\n"

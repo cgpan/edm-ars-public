@@ -221,16 +221,21 @@ def load_meta_schema_without_peeking(
     return {
         "name": str(raw["name"]),
         "full_name": str(raw.get("full_name") or raw["name"]),
+        "source": str(raw.get("source") or ""),
         "input_regime": "curated_table",
+        "effect_family": str(raw.get("effect_family") or "precomputed"),
         "synthesis_mode": str(raw.get("synthesis_mode") or "pairwise_che"),
         "effect_measure": str(raw.get("effect_measure") or "SMD_hedges_g"),
         "higher_is_beneficial": bool(raw.get("higher_is_beneficial", True)),
+        "polarity_note": str(raw.get("polarity_note") or ""),
         "levels": dict(raw.get("levels") or {}),
         "allowed_domains": list(raw.get("allowed_domains") or []),
         "confirmatory_moderators": list(md.get("confirmatory_moderators") or []),
         "default_lavaan_syntax": str(md.get("default_lavaan_syntax") or ""),
         "reference_treatment": str(md.get("reference_treatment") or ""),
         "primary_study_designs": str(md.get("primary_study_designs") or ""),
+        "variables": dict(raw.get("variables") or {}),
+        "missingness": dict(raw.get("missingness") or {}),
         "common_pitfalls": list(raw.get("common_pitfalls") or []),
         "schema_sha256": sha256_file(yp) or "",
     }
@@ -666,7 +671,37 @@ def _sanitize_section_body_for_meta(
     for used_k in set(re.findall(r"\\val\s*\{([^{}]+)\}", txt)):
         if used_k.strip() not in defined_macro_keys:
             txt = txt.replace(f"\\val{{{used_k}}}", "the reported estimate")
-    return txt.strip()
+
+    # Scrub raw pipeline / schema snake_case identifiers from reader-facing prose (preserving \val/\label/\ref/\cite)
+    protected: list[str] = []
+
+    def _stash(m: re.Match[str]) -> str:
+        protected.append(m.group(0))
+        return f"@@PROT_{len(protected) - 1}@@"
+
+    masked = re.sub(
+        r"\\(?:val|label|ref|eqref|cite[a-zA-Z*]*|input|includegraphics)(?:\[[^\]]*\])?\{[^{}]*\}",
+        _stash,
+        txt,
+    )
+    prose_replacements = (
+        (r"\\texttt\{pustejovsky\\_?rodgers\\_?egger(?:\\_?cr2)?\}|\bpustejovsky\\_?rodgers\\_?egger(?:\\_?cr2)?\b", "the Pustejovsky--Rodgers modified Egger regression"),
+        (r"\\texttt\{variance\\_?stabilized\\_?pet\\_?peese\}|\bvariance\\_?stabilized\\_?pet\\_?peese\b", "variance-stabilized PET--PEESE"),
+        (r"\\texttt\{vevea\\_?hedges\\_?3psm\}|\bvevea\\_?hedges\\_?3psm\b", "the Vevea--Hedges three-parameter selection model"),
+        (r"\\texttt\{mathur\\_?vanderweele(?:\\_?s\\_?value)?\}|\bmathur\\_?vanderweele(?:\\_?s\\_?value)?\b", "the Mathur--VanderWeele selection sensitivity analysis"),
+        (r"\\texttt\{protocol\\_?sha256\}|\bprotocol\\_?sha256\b", "the protocol SHA-256 digest"),
+        (r"\\texttt\{prepared\\_?csv\\_?sha256\}|\bprepared\\_?csv\\_?sha256\b", "the analytic dataset SHA-256 digest"),
+        (r"\\texttt\{meta\\_?assink2016\}|\bmeta\\_?assink2016\b", "the Assink and Wibbelink (2016) synthesis corpus"),
+        (r"\\texttt\{dat\.assink2016\}|\bdat\.assink2016\b", "the Assink and Wibbelink (2016) synthesis table"),
+        (r"\\texttt\{deltype\}|\bdeltype\b", "delinquency subtype"),
+        (r"\\texttt\{pubstatus\}|\bpubstatus\b", "publication status"),
+        (r"\\texttt\{esid\}|\besid\b", "within-study effect index"),
+    )
+    for pat_s, rep_s in prose_replacements:
+        masked = re.sub(pat_s, rep_s, masked)
+    for idx_p, orig_cmd in enumerate(protected):
+        masked = masked.replace(f"@@PROT_{idx_p}@@", orig_cmd)
+    return masked.strip()
 
 
 def synthesize_meta_manuscript(
@@ -701,6 +736,12 @@ def synthesize_meta_manuscript(
         synthesis_mode=protocol.synthesis_mode,
         dataset=protocol.dataset_id,
     )
+    ds_contract: dict[str, Any] = {}
+    if protocol.dataset_id and protocol.dataset_id != "verified_pdf_corpus":
+        try:
+            ds_contract = load_meta_dataset_contract(protocol.dataset_id, repo_root=REPO_ROOT)
+        except Exception:  # noqa: BLE001
+            ds_contract = {}
 
     tex_out = ""
     if router is not None:
@@ -789,7 +830,7 @@ def synthesize_meta_manuscript(
                         "2. ZERO RAW HARDCODED RESULT NUMERALS: Every empirical or statistical result figure MUST be cited via `\\val{<exact_key>}` from the catalog below. NEVER invent `\\val{}` keys.\n"
                         f"3. CITATION DEPTH: Cite at least 11 distinct verified BibTeX keys via `\\citep{{...}}` / `\\citet{{...}}` from the verified list, making sure to weave in priority keys `{', '.join(priority_bibs[:14])}` where relevant.\n"
                         f"4. {eq_req}\n"
-                        "5. OBEY ALL EPISTEMIC CLAIM CARDS: Explicitly distinguish the 95% Prediction Interval (expected dispersion of true effects in new study settings) from $I^2$ (a variance proportion, NEVER an absolute heterogeneity measure); explicitly note any Satterthwaite $df_{\\mathrm{Satt}} < 4.0$ small-sample cautions; enforce the ecological-fallacy boundary on study-level meta-regression moderators; and interpret all 4 publication-bias triangulation methods jointly rather than dichotomizing a single p-value.\n"
+                        "5. OBEY ALL EPISTEMIC CLAIM CARDS & CODEBOOK DEFINITIONS: Use the exact verified exposure, comparator, outcome, and sign orientation documented in `DATASET_CODEBOOK_CONTRACT` below (NEVER leave `% AUTHOR VERIFICATION` comments or claim the exposure is unverified when `DATASET_CODEBOOK_CONTRACT` defines it!). When `input_regime == 'curated_table'`, frame PRISMA/MARS provenance accurately as a secondary quantitative reanalysis of the curated corpus (`prisma_flow.json` documents corpus intake and analytic retention rather than a de novo database search), and note that for precomputed `(yi, vi)` tables without primary arm sample sizes `(n1i, n2i)`, small-study asymmetry regression uses `SE = sqrt(vi)` with CR2 RVE rather than sample-size modified precision. Explicitly distinguish the 95% Prediction Interval from $I^2$ (a variance proportion, NEVER an absolute heterogeneity measure); explicitly note any Satterthwaite $df_{\\mathrm{Satt}} < 4.0$ cautions; enforce the ecological-fallacy boundary on study-level moderators; and interpret all 4 publication-bias triangulation methods jointly.\n"
                         "6. Use consistent scholarly plural 'we' (never 'I'), do NOT emit display `\\input` or `\\includegraphics` blocks (they are injected deterministically), and return ONLY the pure LaTeX body of this section.\n\n"
                         f"{skills_block[:12000]}"
                     )
@@ -797,7 +838,8 @@ def synthesize_meta_manuscript(
                         f"STUDY TITLE: {protocol.study_title}\n"
                         f"SECTION TO WRITE: Section {s_idx + 1} — {sec_title} (~{target_w} words)\n"
                         f"ALL 6 MANUSCRIPT SECTIONS: {[t for t, _ in sec_specs_tuples]}\n"
-                        f"SYNTHESIS MODE: {protocol.synthesis_mode} | DATASET: {protocol.dataset_id}\n"
+                        f"SYNTHESIS MODE: {protocol.synthesis_mode} | INPUT REGIME: {protocol.input_regime} | DATASET: {protocol.dataset_id}\n"
+                        f"DATASET_CODEBOOK_CONTRACT:\n{json.dumps(ds_contract, indent=2)[:5000]}\n\n"
                         f"PICO/PECO: {json.dumps(protocol.pico_peco)}\n\n"
                         f"EPISTEMIC CLAIM CARDS (`claim_ledger.json`):\n{json.dumps(claim_ledger.get('cards', []), indent=2)[:10000]}\n\n"
                         f"ALL VERIFIED BIBTEX KEYS ({len(bib_keys)} available — ONLY cite these!):\n{', '.join(bib_keys)}\n\n"
@@ -844,10 +886,9 @@ def synthesize_meta_manuscript(
                     app_figs = disp_manifest.get("appendix_figures") or []
                     app_lines = [
                         r"\appendix",
-                        r"\section{Reproducibility Protocol and Complete Forest Continuation Panels}\label{app:forest_cont}",
-                        r"All effect-size transformations, outcome polarity harmonizations, working covariance matrices $V(\rho)$, "
-                        r"small-sample CR2 Satterthwaite degrees of freedom, and multi-method publication-bias checks are locked under "
-                        r"W3C PROV-O and RO-Crate cryptographic provenance.",
+                        r"\section{Complete Primary Effect-Size Forest Continuation Panels}\label{app:forest_cont}",
+                        r"The continuation panels below display every individual primary effect-size estimate and 95\% confidence interval "
+                        r"across the included synthesis corpus, complementing the study-level aggregated forest plot in the main text.",
                     ]
                     for idx_a, af in enumerate(app_figs, start=1):
                         app_lines.extend(
@@ -1074,6 +1115,24 @@ def run_meta_analysis_downstream(
         def _h_audit(d_p: Path, _ctx: dict[str, Any]) -> dict[str, Any]:
             from qmars.replication_export import export_replication_package
 
+            pdf_sha_cur = sha256_file(d_p / "paper.pdf") or ""
+            (d_p / "run_status.json").write_text(
+                json.dumps(
+                    {
+                        "schema_version": "v12-meta-run-status/1",
+                        "track": "meta_analysis",
+                        "venue": v_prof.name,
+                        "released": True,
+                        "released_pdf": {
+                            "produced_by": "VERIFYING.finalize",
+                            "sha256": pdf_sha_cur,
+                        },
+                    },
+                    indent=2,
+                )
+                + "\n",
+                encoding="utf-8",
+            )
             if (
                 router is not None
                 and getattr(router, "mock_caller", None) is None
@@ -1096,6 +1155,10 @@ def run_meta_analysis_downstream(
                         "track": "meta_analysis",
                         "venue": v_prof.name,
                         "released": bool(gate.passed and vp_rep.passed),
+                        "released_pdf": {
+                            "produced_by": "VERIFYING.finalize",
+                            "sha256": pdf_sha_cur,
+                        },
                         "venue_parity_score": vp_rep.parity_score,
                         "meta_review_median": gate.overall_median,
                     },

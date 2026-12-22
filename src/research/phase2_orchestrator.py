@@ -1211,7 +1211,8 @@ def execute_frozen_candidate(
             "cluster_robust_ols_se` "
             "and `from src.research.reference_packages import run_cran_monte_carlo_batch` when official CRAN "
             "estimators (`estimator` in `{'ols_cr2', 'lme4_reml', 'lme4_cr2', 'survey_glm', 'lavaan_sam_croon', "
-            "'mice_barnard_rubin'}` with `n_cores=min(6, os.cpu_count() or 2)`) match the protocol arms "
+            "'mice_barnard_rubin', 'metafor_che_cr2', 'metafor_3level_reml', 'metafor_naive_uni_hksj', "
+            "'metafor_3psm', 'metafor_pet_peese'}` with `n_cores=min(6, os.cpu_count() or 2)`) match the protocol arms "
             "(NO network imports, NO direct subprocess, NO access to sealed files like heldout/prose_style/style_pass/LSAR-public).\n"
             "   PROTOCOL-TO-CODE AST FIDELITY GATE (`verify_protocol_code_ast_fidelity` — FAIL-CLOSED):\n"
             "   - NEVER substitute a closed-form DerSimonian-Laird moment formula when the protocol specifies REML "
@@ -1231,7 +1232,11 @@ def execute_frozen_candidate(
             "     dgp_cells = list(protocol.extra.get('dgp_cells') or [])\n"
             "   Multiply every DGP sample size (or number of clusters) by `size_scale` (rounded to int) "
             "so pre-run N_small vs 2*N_small sanity verification tests asymptotic consistency!\n"
-            "   EXACT `src.research.sim_primitives` signatures & return types (FOLLOW VERBATIM):\n"
+            "   EXACT `src.research.sim_primitives` & `run_cran_monte_carlo_batch` signatures (FOLLOW VERBATIM):\n"
+            "     - For meta-analysis CRAN Monte Carlo arms (`metafor_che_cr2`, `metafor_3level_reml`, `metafor_naive_uni_hksj`, `metafor_3psm`, `metafor_pet_peese`):\n"
+            "       Each replicate DataFrame in `rep_dfs` MUST have columns `['study_id', 'es_id', 'yi', 'vi']`. Parallelize outer `dgp_cells` with `ProcessPoolExecutor(max_workers=3)` and pass `n_cores=3`:\n"
+            "       `batch_out = run_cran_monte_carlo_batch(rep_dfs, estimator='metafor_che_cr2', outcome_col='yi', vi_col='vi', rho_assumed=0.60, cluster_col='study_id', n_cores=3, true_value=true_estimand, dgp_id=dgp_id, method_id=arm_name)`\n"
+            "       `cell_res: SimulationCellResult = batch_out['cell_result']` (already a `SimulationCellResult` with exact Satterthwaite/CR2 CI coverage — DO NOT re-wrap! Also record `cran_meta[arm_name] = {'engine': batch_out['engine'], 'version': batch_out['version']}`).\n"
             "     - For point/interval parameter-estimation studies: `cell_res: SimulationCellResult = "
             "compute_cell_metrics_with_mcse(estimates, model_ses, true_estimand, dgp_id=..., dgp_label=..., "
             "method=..., nominal_coverage=0.95)` (RETURNS `SimulationCellResult` directly — DO NOT re-wrap!).\n"
@@ -1530,6 +1535,15 @@ def execute_frozen_candidate(
     spec_obj["preregister"] = prereg_flag
     spec_obj["ademp_framing"] = ademp_flag
     _populate_named_contrasts_and_reconcile(results_obj)
+    if len(json.dumps(results_obj)) > 500_000:
+        for _bloat_k in (
+            "pairwise_comparisons",
+            "paired_contrasts",
+            "sensitivity_and_fallback_metrics",
+            "arm_metrics",
+            "protocol_contrasts",
+        ):
+            results_obj.pop(_bloat_k, None)
 
     # Persist standardized V7/V8 artifacts + numbers.tex
     (cdir / "research_spec.json").write_text(json.dumps(spec_obj, indent=2) + "\n", encoding="utf-8")
@@ -2531,8 +2545,11 @@ def draft_and_compile_candidate_manuscript(
                 count=1,
             )
 
+    raw_title_str = str(protocol_dict["title"])
+    if not eff_prereg:
+        raw_title_str = re.sub(r"\bpreregistered\s+", "", raw_title_str, flags=re.IGNORECASE)
     title_esc = (
-        str(protocol_dict["title"])
+        raw_title_str
         .replace("_", r"\_")
         .replace("&", r"\&")
         .replace("%", r"\%")
@@ -2604,7 +2621,12 @@ def draft_and_compile_candidate_manuscript(
         "variance estimation",
     ]
     if dr_obj.get("empirical_illustration_dataset"):
-        kw_tokens.append(_humanize_display_label(str(dr_obj["empirical_illustration_dataset"])).replace(r"\_", " "))
+        ds_raw = str(dr_obj["empirical_illustration_dataset"])
+        m_meta = re.match(r"^meta_([a-z]+)(\d{4})(?:_([a-z0-9]+))?$", ds_raw.lower())
+        if m_meta:
+            kw_tokens.append(f"{m_meta.group(1).capitalize()} ({m_meta.group(2)}) meta-analysis")
+        else:
+            kw_tokens.append(_humanize_display_label(ds_raw).replace(r"\_", " "))
     kw_tokens.append("reproducible methodology")
     keywords_line = ", ".join(dict.fromkeys(k for k in kw_tokens if k))
 
@@ -2703,7 +2725,11 @@ def draft_and_compile_candidate_manuscript(
             r"\begin{figure}[t]",
             r"\centering",
             r"\includegraphics[width=\textwidth]{figures/sim_fig1_performance.pdf}",
-            f"\\caption{{Monte Carlo empirical coverage ($\\pm 1.96\\times\\text{{MCSE}}$, Panel A) and RMSE ($\\pm 1.96\\times\\text{{MCSE}}$, Panel B) over $R = \\val{{results.replications_executed}}$ replications across {scen_adj} scenarios from Table~\\ref{{tab:sim_tab1_performance}}.}}",
+            (
+                f"\\caption{{Monte Carlo empirical coverage ($\\pm 1.96\\times\\text{{MCSE}}$, Panel A) and RMSE ($\\pm 1.96\\times\\text{{MCSE}}$, Panel B) over $R = \\val{{results.replications_executed}}$ replications across all {len(results_obj.get('simulation_cells') or {})} {scen_adj} scenarios (focal subset in Table~\\ref{{tab:sim_tab1_performance}}; complete factorial grid in Appendix Table~\\ref{{tab:sim_tab_a1_full_grid}}).}}"
+                if has_app_tab
+                else f"\\caption{{Monte Carlo empirical coverage ($\\pm 1.96\\times\\text{{MCSE}}$, Panel A) and RMSE ($\\pm 1.96\\times\\text{{MCSE}}$, Panel B) over $R = \\val{{results.replications_executed}}$ replications across {scen_adj} scenarios from Table~\\ref{{tab:sim_tab1_performance}}.}}"
+            ),
             r"\label{fig:sim_fig1_performance}",
             r"\end{figure}",
             "",
