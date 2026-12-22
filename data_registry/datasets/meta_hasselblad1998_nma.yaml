@@ -1,0 +1,44 @@
+name: meta_hasselblad1998_nma
+full_name: Multi-Arm Smoking-Cessation Counseling Modalities Network Meta-Analysis (Hasselblad 1998, CRAN metadat)
+source: CRAN metadat 1.6-0 (dat.hasselblad1998)
+metadat_object: dat.hasselblad1998
+task_family: meta_analysis
+synthesis_mode: nma
+effect_family: nma_arms
+effect_measure: LOG_OR
+higher_is_beneficial: true
+access: public_use
+access_tier: public_use
+allowed_domains: [clinical_medicine, epidemiology, public_health, psychology, biostatistics, behavioral_statistics, general_methodology]
+data_structure: K=24 randomized multi-arm clinical trials (M=50 study arms) comparing 4 smoking-cessation counseling interventions
+levels: {study_arm: 50, study: 24}
+temporal_order: [counseling_modality_randomization, smoking_abstinence_follow_up]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: study
+  treat_col: trt
+  event_col: xi
+  n_col: ni
+  author_col: authors
+  year_col: year
+  reference_treatment: no_contact
+  treatments: [no_contact, self_help, ind_counseling, grp_counseling]
+  primary_study_designs: multi_arm_randomized_controlled_trials
+missingness:
+  mechanism_assumption: complete_multi_arm_event_counts
+  sentinel_codes_or_labels: []
+  note: all 50 arms across 24 randomized trials report exact smoking-abstinence counts (xi) and randomized denominators (ni).
+variables:
+  outcomes:
+  - {name: xi, label: number of participants achieving smoking abstinence, type: count, wave: smoking_abstinence_follow_up, pct_missing: 0.0}
+  - {name: ni, label: total participants randomized to counseling arm, type: count, wave: counseling_modality_randomization, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: study, label: randomized trial identifier (K=24), type: cluster_id, wave: counseling_modality_randomization, pct_missing: 0.0}
+    - {name: trt, label: counseling modality (no_contact, self_help, ind_counseling, grp_counseling), type: categorical, wave: counseling_modality_randomization, pct_missing: 0.0}
+    covariates:
+    - {name: year, label: trial publication year (1974-1994), type: continuous, wave: counseling_modality_randomization, pct_missing: 0.0}
+common_pitfalls:
+- {id: ignoring_multi_arm_within_trial_correlation, description: computing all pairwise contrasts from 3-arm and 4-arm trials without shared-arm covariance double-counts participants, check: use netmeta::pairwise() + netmeta::netmeta() graph-theoretical random-effects variance adjustment, severity: critical}
+- {id: omitting_global_and_local_inconsistency_checks, description: reporting NMA treatment rankings (P-scores) without testing global design-by-treatment inconsistency and local direct-vs-indirect node-splitting, check: report decomp.design() Q_between_designs and netsplit() direct vs indirect contrasts, severity: critical}

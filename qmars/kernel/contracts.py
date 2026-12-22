@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
-StudyTrack = Literal["methodology", "empirical", "hybrid"]
+StudyTrack = Literal["methodology", "empirical", "meta_analysis", "hybrid"]
 NodeStatus = Literal["pending", "running", "completed", "skipped_cached", "failed"]
 
 

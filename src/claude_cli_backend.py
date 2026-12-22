@@ -45,6 +45,7 @@ from typing import Any, Literal, TypeVar
 
 logger = logging.getLogger("edmars.claude_cli_backend")
 
+CLAUDE_SONNET_5_6 = "claude-sonnet-5-6"
 CLAUDE_SONNET_5_5 = "claude-sonnet-5-5"
 CLAUDE_HAIKU_5_5 = "claude-haiku-5-5"
 

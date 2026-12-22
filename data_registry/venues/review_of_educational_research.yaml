@@ -1,0 +1,35 @@
+# Venue profile: Review of Educational Research (AERA / SAGE)
+# Premier AERA educational research synthesis & meta-analysis journal.
+name: REVIEW_OF_EDUCATIONAL_RESEARCH
+full_name: "Review of Educational Research"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: REVIEW_OF_EDUCATIONAL_RESEARCH
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_MARS_PRISMA2020
+  version: "2021"
+  note: AERA standards for quantitative educational research synthesis combining PRISMA 2020, APA MARS, multilevel/CHE dependence modeling, and 95% prediction intervals.
+structure:
+  - {section: Introduction and Educational Policy Motivation, words: 1700}
+  - {section: Theoretical Framework and Prior Synthesis Literature, words: 2000}
+  - {section: PRISMA Literature Search, Inclusion Criteria, and Meta-Analytic Model, words: 2100}
+  - {section: Synthesis Results, Multilevel Heterogeneity, and Moderation, words: 2200}
+  - {section: Publication-Bias Triangulation and Robustness Checks, words: 1200}
+  - {section: Discussion, Educational Practice Implications, and Limitations, words: 1600}
+length:
+  body_words_target: 10800
+  body_words_min: 8400
+  body_words_max: 14500
+  abstract_words_max: 250
+  source: "AERA / SAGE Review of Educational Research guidelines (abstract <= 250 words; full-length educational syntheses typically 9,000-13,500 words)"
+guidelines:
+  url: "https://journals.sagepub.com/home/rer"
+  retrieved_at: "2026-12-22"
+  verified: true
+  reference_style: "APA 7"
+  review: "double-anonymized"
+  notes: >-
+    Flagship AERA synthesis journal emphasizing rigorous multilevel/district/classroom dependence
+    accounting (CHE + CR2 RVE), contextual moderator interpretation avoiding ecological fallacy,
+    95% prediction intervals for future educational settings, and transparent coding provenance.

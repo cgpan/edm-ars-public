@@ -1,0 +1,34 @@
+# QMARS Version 12 (v12.0.0) Calibrated 7-D Meta-Analysis Peer-Review Anchor Manifest
+# Pure 7-bit ASCII YAML calibration reference for Psychological Bulletin, RER, and RSM.
+schema_version: "v12-meta-calibration-anchors/1"
+pass_threshold: 6.5
+dimension_floor: 4.8
+dimensions:
+  prisma_mars_transparency_and_coding_provenance:
+    scale_9_10: "Exact PRISMA 2020 integer conservation across all 4 stages, zero-hallucination coding provenance (curated dataset or 100% full-text verified quotes), and explicit primary-design causal vs associational alignment."
+    scale_6_8: "Complete PRISMA flow counts and clear inclusion/exclusion criteria with minor narrative omissions."
+    scale_1_4: "Arithmetic discrepancies in PRISMA counts, abstract-only extrapolated effect sizes, or causal overclaims over observational primary studies."
+  effect_size_calculus_and_polarity_rigor:
+    scale_9_10: "Exact unbiased Hedges g (J(df)), cluster-RCT ICC adjustment or exact log-OR/GLMM / Fisher z formulas, and documented outcome polarity harmonization."
+    scale_6_8: "Appropriate effect-size metric and polarity handling with minor exposition gaps."
+    scale_1_4: "Mixed unharmonized outcome polarities or inappropriate effect-size variance formulas."
+  dependence_modeling_and_small_sample_inference:
+    scale_9_10: "3-level CHE working model with imputed V(rho), rho in [0.0, 0.8] sensitivity sweep, clubSandwich CR2 Satterthwaite CIs & HTZ omnibus tests (flagging df_Satt < 4), or Cheung Stage 1-2 WLS NACOV MASEM, or netmeta multi-arm NMA with global/local inconsistency."
+    scale_6_8: "Accounts for clustering or multi-arm structure with minor small-sample discussion gaps."
+    scale_1_4: "Pools M > K nested effects under naive independence or ignores multi-arm / correlation-matrix covariances."
+  heterogeneity_and_prediction_interval_interpretation:
+    scale_9_10: "Reports tau, omega, Cochran Q, multilevel I-squared, AND 95% Prediction Interval; explicitly distinguishes I-squared (proportion) from 95% PI (future-setting effect distribution)."
+    scale_6_8: "Reports tau and 95% PI alongside I-squared with clear substantive interpretation."
+    scale_1_4: "Omits 95% Prediction Interval or falsely claims I-squared measures absolute heterogeneity magnitude."
+  publication_bias_triangulation_and_sensitivity_honesty:
+    scale_9_10: "Triangulates Pustejovsky-Rodgers variance-stabilized Egger CR2, Vevea-Hedges 3PSM, PET-PEESE (with high-heterogeneity diagnostics), Mathur-VanderWeele s-value/non-affirmative pooling, and study-level leave-one-out."
+    scale_6_8: "Evaluates multiple complementary publication-bias methods and leave-one-out stability."
+    scale_1_4: "Declares 'no publication bias' from a single p > .05 test or regresses SMD g on naive plug-in SE."
+  substantive_theoretical_synthesis_and_moderator_depth:
+    scale_9_10: "Deep domain-theoretical framing, corpus-median literature integration, hypothesis-driven moderator interpretation respecting the ecological-fallacy boundary, and actionable research/policy guidance."
+    scale_6_8: "Solid theoretical framing and moderator interpretation respecting ecological boundaries."
+    scale_1_4: "Thin boilerplate prose or ecological-fallacy claims treating study-average moderators as individual interactions."
+  display_visual_geometry_and_reproducibility_lineage:
+    scale_9_10: "4 locked-\\val{} booktabs tables, 4 collision-free vector PDFs (PRISMA, Forest+PI with M>40 pagination, Contour Funnel/Network/Path, Sensitivity), and verified W3C PROV + RO-Crate hashes."
+    scale_6_8: "Clean tables and figures with intact macro lineage."
+    scale_1_4: "Unresolved \\val{} macros, colliding figure labels, or broken cryptographic provenance."

@@ -52,6 +52,7 @@ DEFAULT_PRICING: dict[str, dict[str, Any]] = {
         },
     },
     "claude-sonnet-5-5": {"input": 2.00, "cached_input": 0.10, "cache_write": 2.50, "output": 10.00},
+    "claude-sonnet-5-6": {"input": 2.00, "cached_input": 0.10, "cache_write": 2.50, "output": 10.00},
     "claude-opus-5-5": {"input": 4.00, "cached_input": 0.20, "cache_write": 5.00, "output": 20.00},
 }
 

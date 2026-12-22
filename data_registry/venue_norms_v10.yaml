@@ -1818,3 +1818,186 @@ venues:
       body_words_max: 12000
       abstract_words_min: null
       abstract_words_max: 250
+  RESEARCH_SYNTHESIS_METHODS:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: Wiley / SRSM Research Synthesis Methods guidelines & quantitative meta-analysis bibliometric norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 6600
+      p25: 7400
+      median: 8900
+      p75: 10600
+    refs:
+      min: 30
+      p25: 40.0
+      median: 52.0
+      p75: 66.0
+      max: 110
+    display_equations:
+      p25: 4.0
+      median: 8.0
+      p75: 15.0
+    tables:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    figures:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    ref_age:
+      median_age: 8
+      frac_older_than_10y: 0.44
+      buckets:
+        le2: 0.14
+        '3_5': 0.21
+        '6_10': 0.21
+        '11_20': 0.26
+        gt20: 0.18
+    rigor_contract:
+      allowed_domains:
+      - general_methodology
+      - behavioral_statistics
+      - psychology
+      - education
+      - educational_policy
+      - educational_psychology
+      - psychometrics
+      - biostatistics
+      - clinical_medicine
+      - epidemiology
+      - public_health
+      - criminology
+      - sociology
+      disallowed_outcomes: []
+      display_equations_floor: 4
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 12
+      tables_floor: 3
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 7000
+      body_words_target: 9200
+      body_words_max: 12000
+      abstract_words_min: null
+      abstract_words_max: 250
+  PSYCHOLOGICAL_BULLETIN:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: APA Psychological Bulletin MARS/PRISMA 2020 author guidelines & published meta-analysis norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 8400
+      p25: 9200
+      median: 11200
+      p75: 13400
+    refs:
+      min: 42
+      p25: 54.0
+      median: 72.0
+      p75: 95.0
+      max: 160
+    display_equations:
+      p25: 2.0
+      median: 4.0
+      p75: 8.0
+    tables:
+      p25: 4.0
+      median: 5.0
+      p75: 7.0
+    figures:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    ref_age:
+      median_age: 9
+      frac_older_than_10y: 0.46
+      buckets:
+        le2: 0.13
+        '3_5': 0.20
+        '6_10': 0.21
+        '11_20': 0.26
+        gt20: 0.20
+    rigor_contract:
+      allowed_domains:
+      - psychology
+      - educational_psychology
+      - psychometrics
+      - behavioral_statistics
+      - criminology
+      - public_health
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 3
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 4
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 8800
+      body_words_target: 11300
+      body_words_max: 15500
+      abstract_words_min: null
+      abstract_words_max: 250
+  REVIEW_OF_EDUCATIONAL_RESEARCH:
+    source_type: bibliometric_and_publisher_guidelines
+    source_note: AERA / SAGE Review of Educational Research guidelines & published educational meta-analysis norms.
+    assumed_pub_year: 2026
+    body_words:
+      p10: 8000
+      p25: 8800
+      median: 10600
+      p75: 12600
+    refs:
+      min: 40
+      p25: 50.0
+      median: 68.0
+      p75: 88.0
+      max: 150
+    display_equations:
+      p25: 2.0
+      median: 4.0
+      p75: 7.0
+    tables:
+      p25: 4.0
+      median: 5.0
+      p75: 7.0
+    figures:
+      p25: 3.0
+      median: 4.0
+      p75: 6.0
+    ref_age:
+      median_age: 9
+      frac_older_than_10y: 0.45
+      buckets:
+        le2: 0.14
+        '3_5': 0.20
+        '6_10': 0.21
+        '11_20': 0.26
+        gt20: 0.19
+    rigor_contract:
+      allowed_domains:
+      - education
+      - educational_policy
+      - educational_psychology
+      - higher_education
+      - sociology_of_education
+      - behavioral_statistics
+      - general_methodology
+      disallowed_outcomes: []
+      display_equations_floor: 3
+      propositions_or_algorithms_floor: 0
+      factorial_cells_min: 0
+      tables_floor: 4
+      figures_floor: 3
+      open_code_expected: true
+      requires_theory_section: true
+    guideline_limits:
+      body_words_min: 8400
+      body_words_target: 10800
+      body_words_max: 14500
+      abstract_words_min: null
+      abstract_words_max: 250

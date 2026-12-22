@@ -1,0 +1,48 @@
+name: meta_craft2003_masem
+full_name: Competitive State Anxiety (CSAI-2) and Athletic Performance Correlation-Matrix MASEM Corpus (Craft et al. 2003, CRAN metadat)
+source: CRAN metadat 1.6-0 (dat.craft2003)
+metadat_object: dat.craft2003
+task_family: meta_analysis
+synthesis_mode: masem
+effect_family: masem_pairs
+effect_measure: COR_raw_rcalc
+access: public_use
+access_tier: public_use
+allowed_domains: [psychology, educational_psychology, psychometrics, behavioral_statistics, general_methodology]
+data_structure: K=18 primary studies (M=60 correlation pairs) reporting 4x4 correlations among cognitive anxiety (acog), somatic anxiety (asom), self-confidence (conf), and athletic performance (perf)
+levels: {correlation_pair: 60, study: 18}
+temporal_order: [pre_competition_anxiety_and_confidence, competitive_athletic_performance]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: study
+  ri_col: ri
+  ni_col: ni
+  var1_col: var1
+  var2_col: var2
+  construct_names: [acog, asom, conf, perf]
+  default_lavaan_syntax: |
+    conf ~ a1*acog + a2*asom
+    perf ~ b1*conf + c1*acog + c2*asom
+    acog ~~ asom
+    ind_acog := a1 * b1
+    ind_asom := a2 * b1
+  primary_study_designs: observational_psychometric_correlation_matrices
+missingness:
+  mechanism_assumption: unbalanced_correlation_cells_handled_by_rcalc_rma_mv
+  sentinel_codes_or_labels: []
+  note: several studies report subsets of the 6 pairwise correlations; Stage 1 metafor::rcalc + multivariate rma.mv pools partially observed correlation vectors under MAR.
+variables:
+  outcomes:
+  - {name: perf, label: competitive athletic performance outcome, type: latent_or_observed_node, wave: competitive_athletic_performance, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: study, label: primary study identifier (K=18), type: cluster_id, wave: pre_competition_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: ni, label: study sample size, type: continuous, wave: pre_competition_anxiety_and_confidence, pct_missing: 0.0}
+    covariates:
+    - {name: acog, label: CSAI-2 cognitive state anxiety subscale, type: construct_node, wave: pre_competition_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: asom, label: CSAI-2 somatic state anxiety subscale, type: construct_node, wave: pre_competition_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: conf, label: CSAI-2 self-confidence mediating subscale, type: construct_node, wave: pre_competition_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: sport, label: sport type moderator (I=individual, T=team), type: categorical, wave: pre_competition_anxiety_and_confidence, pct_missing: 0.0}
+common_pitfalls:
+- {id: univariate_cellwise_pooling_into_ml_sem, description: pooling each correlation cell independently and feeding R_hat into ML lavaan ignores between-correlation asymptotic covariances V_r, check: use Stage 1 metafor::rcalc + multivariate rma.mv to obtain V_r and fit Stage 2 lavaan with estimator='WLS' and NACOV=V_r, severity: critical}

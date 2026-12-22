@@ -39,6 +39,10 @@ CRAN_CANDIDATES: tuple[tuple[str, str], ...] = (
     ("mice", "Multivariate imputation by chained equations & Barnard-Rubin pooling (`mice`, `pool`)"),
     ("survey", "Design-based complex survey Taylor linearization & replicate-weight inference (`svydesign`, `svyglm`)"),
     ("survival", "Clinical right-censored survival, Cox PH, and Kaplan-Meier estimation (`coxph`, `survfit`)"),
+    ("metafor", "Multivariate, 3-level CHE, GLMM, TSSEM correlation (`rcalc`), and step-selection (`selmodel`) meta-analysis (`rma.uni`, `rma.mv`)"),
+    ("metadat", "Curated multi-domain research-synthesis benchmark datasets (`dat.assink2016`, `dat.konstantopoulos2011`, `dat.craft2003`, `dat.hasselblad1998`)"),
+    ("netmeta", "Frequentist graph-theoretical network meta-analysis, design decomposition, node-splitting & P-scores (`netmeta`, `netsplit`)"),
+    ("weightr", "Vevea-Hedges weight-function publication-bias selection models (`weightfunct`)"),
 )
 
 _CACHED_CATALOG: dict[str, Any] | None = None
@@ -144,8 +148,10 @@ def format_reference_packages_prompt_block(catalog: Mapping[str, Any] | None = N
         (
             "- **Single-Process Multi-Core CRAN Monte Carlo Batch Executor (`from src.research.reference_packages import run_cran_monte_carlo_batch`):** "
             "Executes `R` stacked replications (`rep_id = 1..R`) inside ONE `Rscript` call (`r_helpers/cran_batch_estimators.R`, ~50x faster than per-replicate R calls, "
-            "parallelized via `n_cores=min(6, os.cpu_count() or 2)`): `estimator` in `{'ols_cr2', 'lme4_reml', 'lme4_cr2', 'survey_glm', 'lavaan_sam_croon', 'mice_barnard_rubin'}`. "
+            "parallelized via `n_cores=min(6, os.cpu_count() or 2)`): `estimator` in `{'ols_cr2', 'lme4_reml', 'lme4_cr2', 'survey_glm', 'lavaan_sam_croon', 'mice_barnard_rubin', "
+            "'metafor_che_cr2', 'metafor_3level_reml', 'metafor_naive_uni_hksj', 'metafor_3psm', 'metafor_pet_peese'}`. "
             "Prefer `run_cran_monte_carlo_batch` whenever a protocol arm specifies REML linear mixed models (`lme4::lmer` + `clubSandwich` CR2), "
+            "3-level CHE + CR2 RVE or 3PSM selection meta-analysis (`metafor::rma.mv`, `metafor::selmodel`), "
             "complex survey GLM (`survey::svyglm`), Local-SAM/Croon structural equation modeling (`lavaan::sam`), or Barnard-Rubin MICE (`mice::mice`)."
         ),
         (
@@ -621,6 +627,8 @@ def run_cran_monte_carlo_batch(
     *,
     estimator: str,
     outcome_col: str = "y",
+    vi_col: str = "vi",
+    rho_assumed: float = 0.60,
     predictor_cols: Sequence[str] = (),
     focal_param: str | None = None,
     cluster_col: str | None = None,
@@ -637,8 +645,9 @@ def run_cran_monte_carlo_batch(
     rscript_path: str | None = None,
 ) -> dict[str, Any]:
     """Execute an official CRAN estimator (`ols_cr2`, `lme4_reml`, `lme4_cr2`, `survey_glm`,
-    `lavaan_sam_croon`, or `mice_barnard_rubin`) across `R` replications inside ONE `Rscript`
-    invocation via `r_helpers/cran_batch_estimators.R` (~50x faster than per-replicate R startup).
+    `lavaan_sam_croon`, `mice_barnard_rubin`, `metafor_che_cr2`, `metafor_3level_reml`,
+    `metafor_naive_uni_hksj`, `metafor_3psm`, or `metafor_pet_peese`) across `R` replications
+    inside ONE `Rscript` invocation via `r_helpers/cran_batch_estimators.R` (~50x faster).
     """
     import tempfile
 
@@ -667,6 +676,8 @@ def run_cran_monte_carlo_batch(
             "estimator": estimator,
             "focal_param": focal_param or (predictor_cols[0] if predictor_cols else ""),
             "outcome_col": outcome_col,
+            "vi_col": vi_col,
+            "rho_assumed": float(rho_assumed),
             "predictor_cols": list(predictor_cols),
             "cluster_col": cluster_col or "",
             "strata_col": strata_col or "",

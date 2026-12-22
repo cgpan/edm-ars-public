@@ -7,8 +7,13 @@
 #   - "lme4_reml"          : lme4::lmer(..., REML = TRUE) model-based REML SEs
 #   - "lme4_cr2"           : lme4::lmer(..., REML = TRUE) + clubSandwich::vcovCR(type = "CR2") + Satterthwaite df
 #   - "survey_glm"         : survey::svydesign() + survey::svyglm() Taylor linearization
-#   - "lavaan_sam_croon"   : lavaan::sam(..., sam.method = "local") Croon/Local-SAM latent regression
-#   - "mice_barnard_rubin" : mice::mice() + mice::pool() Barnard-Rubin multiple imputation
+#   - "lavaan_sam_croon"       : lavaan::sam(..., sam.method = "local") Croon/Local-SAM latent regression
+#   - "mice_barnard_rubin"     : mice::mice() + mice::pool() Barnard-Rubin multiple imputation
+#   - "metafor_che_cr2"        : clubSandwich::impute_covariance_matrix + metafor::rma.mv 3-level CHE + CR2 Satterthwaite
+#   - "metafor_3level_reml"    : metafor::rma.mv 3-level REML model-based CI (no RVE)
+#   - "metafor_naive_uni_hksj" : naive independence metafor::rma.uni(method = "REML", test = "knha")
+#   - "metafor_3psm"           : study-aggregated Vevea-Hedges 3PSM via metafor::selmodel(type = "stepfun")
+#   - "metafor_pet_peese"      : variance-stabilized PET-PEESE conditional estimator with CR2 RVE
 #
 # Input JSON:
 #   {
@@ -46,12 +51,18 @@ res <- tryCatch({
   cl_col <- if (is.null(input$cluster_col) || !nzchar(as.character(input$cluster_col))) NULL else as.character(input$cluster_col)
   st_col <- if (is.null(input$strata_col) || !nzchar(as.character(input$strata_col))) NULL else as.character(input$strata_col)
   wt_col <- if (is.null(input$weight_col) || !nzchar(as.character(input$weight_col))) NULL else as.character(input$weight_col)
+  vi_col <- if (is.null(input$vi_col) || !nzchar(as.character(input$vi_col))) "vi" else as.character(input$vi_col)
+  rho_assumed <- if (is.null(input$rho_assumed)) 0.60 else as.numeric(input$rho_assumed)
   n_cores <- if (is.null(input$n_cores)) 1L else max(1L, as.integer(input$n_cores))
 
   pkg_ver <- ""
-  if (est_kind %in% c("ols_cr2", "lme4_cr2")) {
+  if (est_kind %in% c("ols_cr2", "lme4_cr2", "metafor_che_cr2", "metafor_pet_peese")) {
     suppressPackageStartupMessages(library(clubSandwich))
     pkg_ver <- paste0("clubSandwich=", as.character(packageVersion("clubSandwich")))
+  }
+  if (est_kind %in% c("metafor_che_cr2", "metafor_3level_reml", "metafor_naive_uni_hksj", "metafor_3psm", "metafor_pet_peese")) {
+    suppressPackageStartupMessages(library(metafor))
+    pkg_ver <- if (nzchar(pkg_ver)) paste0("metafor=", as.character(packageVersion("metafor")), ";", pkg_ver) else paste0("metafor=", as.character(packageVersion("metafor")))
   }
   if (est_kind %in% c("lme4_reml", "lme4_cr2")) {
     suppressPackageStartupMessages(library(lme4))
@@ -161,6 +172,91 @@ res <- tryCatch({
         d <- max(as.numeric(pl$df[idx]), 1.0)
         tc <- qt(0.975, df = d)
         list(rep_id = rid, estimate = b, se = s, df = d, ci_lower = b - tc * s, ci_upper = b + tc * s, converged = TRUE)
+      } else if (est_kind %in% c("metafor_che_cr2", "metafor_3level_reml", "metafor_naive_uni_hksj", "metafor_3psm", "metafor_pet_peese")) {
+        st_col_m <- if (!is.null(cl_col) && (cl_col %in% colnames(sub_df))) cl_col else "study_id"
+        yv <- as.numeric(sub_df[[y_col]])
+        vv <- as.numeric(sub_df[[vi_col]])
+        stid <- as.character(sub_df[[st_col_m]])
+        esid <- if ("es_id" %in% colnames(sub_df)) as.character(sub_df[["es_id"]]) else as.character(seq_len(nrow(sub_df)))
+        mdf <- data.frame(yi = yv, vi = vv, study_id = stid, es_id = esid, stringsAsFactors = FALSE)
+        if (length(preds) > 0) {
+          for (pc in preds) mdf[[pc]] <- sub_df[[pc]]
+        }
+        mods_fml <- as.formula(paste("~", rhs))
+        idx_m <- if (length(preds) > 0 && nzchar(focal)) 2L else 1L
+
+        if (est_kind == "metafor_che_cr2") {
+          V_m <- clubSandwich::impute_covariance_matrix(vi = mdf$vi, cluster = mdf$study_id, r = rho_assumed, return_list = FALSE)
+          fit_m <- suppressWarnings(metafor::rma.mv(yi, V = V_m, mods = mods_fml, random = ~ 1 | study_id / es_id, data = mdf, method = "REML", sparse = TRUE))
+          vc_m <- clubSandwich::vcovCR(fit_m, cluster = mdf$study_id, type = "CR2")
+          ct_m <- clubSandwich::coef_test(fit_m, vcov = vc_m, test = "Satterthwaite")
+          if (length(preds) > 0 && nzchar(focal) && (focal %in% rownames(ct_m))) idx_m <- which(rownames(ct_m) == focal)[1]
+          b <- as.numeric(ct_m$beta[idx_m])
+          s <- as.numeric(ct_m$SE[idx_m])
+          d <- max(as.numeric(ct_m$df_Satt[idx_m]), 1.0)
+          tc <- qt(0.975, df = d)
+          list(rep_id = rid, estimate = b, se = s, df = d, ci_lower = b - tc * s, ci_upper = b + tc * s, converged = TRUE)
+        } else if (est_kind == "metafor_3level_reml") {
+          fit_m <- tryCatch(
+            suppressWarnings(metafor::rma.mv(yi, V = mdf$vi, mods = mods_fml, random = ~ 1 | study_id / es_id, data = mdf, method = "REML", sparse = TRUE)),
+            error = function(e1) suppressWarnings(metafor::rma.mv(yi, V = mdf$vi, mods = mods_fml, random = ~ 1 | study_id / es_id, data = mdf, method = "REML", sparse = TRUE, control = list(optimizer = "optim", optmethod = "Nelder-Mead")))
+          )
+          if (length(preds) > 0 && nzchar(focal) && (focal %in% rownames(fit_m$b))) idx_m <- which(rownames(fit_m$b) == focal)[1]
+          b <- as.numeric(fit_m$b[idx_m])
+          s <- as.numeric(fit_m$se[idx_m])
+          d <- max(as.numeric(length(unique(mdf$study_id)) - fit_m$p), 1.0)
+          list(rep_id = rid, estimate = b, se = s, df = d, ci_lower = as.numeric(fit_m$ci.lb[idx_m]), ci_upper = as.numeric(fit_m$ci.ub[idx_m]), converged = TRUE)
+        } else if (est_kind == "metafor_naive_uni_hksj") {
+          fit_m <- suppressWarnings(metafor::rma.uni(yi, vi, mods = mods_fml, data = mdf, method = "REML", test = "knha"))
+          if (length(preds) > 0 && nzchar(focal) && (focal %in% rownames(fit_m$b))) idx_m <- which(rownames(fit_m$b) == focal)[1]
+          b <- as.numeric(fit_m$b[idx_m])
+          s <- as.numeric(fit_m$se[idx_m])
+          d <- max(as.numeric(nrow(mdf) - fit_m$p), 1.0)
+          list(rep_id = rid, estimate = b, se = s, df = d, ci_lower = as.numeric(fit_m$ci.lb[idx_m]), ci_upper = as.numeric(fit_m$ci.ub[idx_m]), converged = TRUE)
+        } else if (est_kind == "metafor_3psm") {
+          es_tmp <- metafor::escalc(yi = yi, vi = vi, data = mdf)
+          agg_m <- as.data.frame(metafor::aggregate.escalc(es_tmp, cluster = study_id, rho = rho_assumed))
+          f_ml <- suppressWarnings(metafor::rma.uni(yi, vi, data = agg_m, method = "ML"))
+          sm_fit <- tryCatch(
+            suppressWarnings(metafor::selmodel(f_ml, type = "stepfun", steps = c(0.025, 1.0))),
+            error = function(e1) suppressWarnings(metafor::selmodel(f_ml, type = "stepfun", steps = c(0.05, 1.0)))
+          )
+          b <- as.numeric(sm_fit$b[1])
+          s <- as.numeric(sm_fit$se[1])
+          list(rep_id = rid, estimate = b, se = s, df = max(nrow(agg_m) - 2.0, 1.0), ci_lower = as.numeric(sm_fit$ci.lb[1]), ci_upper = as.numeric(sm_fit$ci.ub[1]), converged = (!is.na(b) && !is.na(s) && s > 0))
+        } else {
+          # metafor_pet_peese with variance-stabilized predictor & CR2 RVE
+          v_st <- if ("vi_star" %in% colnames(sub_df)) as.numeric(sub_df[["vi_star"]]) else mdf$vi
+          w_st <- if ("wi_star" %in% colnames(sub_df)) as.numeric(sub_df[["wi_star"]]) else sqrt(v_st)
+          mdf$v_st <- v_st
+          mdf$w_st <- w_st
+          is_ml <- (nrow(mdf) > length(unique(mdf$study_id)))
+          if (is_ml) {
+            V_p <- clubSandwich::impute_covariance_matrix(vi = mdf$vi, cluster = mdf$study_id, r = rho_assumed, return_list = FALSE)
+            f_pet <- suppressWarnings(metafor::rma.mv(yi, V = V_p, mods = ~ w_st, random = ~ 1 | study_id / es_id, data = mdf, method = "REML", sparse = TRUE))
+            vc_pet <- clubSandwich::vcovCR(f_pet, cluster = mdf$study_id, type = "CR2")
+            ct_pet <- clubSandwich::coef_test(f_pet, vcov = vc_pet, test = "Satterthwaite")
+            b0_pet <- as.numeric(ct_pet$beta[1]); p0_pet <- as.numeric(ct_pet$p_Satt[1])
+            if (!is.na(p0_pet) && (p0_pet / 2.0) < 0.10 && b0_pet > 0) {
+              f_ps <- suppressWarnings(metafor::rma.mv(yi, V = V_p, mods = ~ v_st, random = ~ 1 | study_id / es_id, data = mdf, method = "REML", sparse = TRUE))
+              vc_ps <- clubSandwich::vcovCR(f_ps, cluster = mdf$study_id, type = "CR2")
+              ct_use <- clubSandwich::coef_test(f_ps, vcov = vc_ps, test = "Satterthwaite")
+            } else {
+              ct_use <- ct_pet
+            }
+            b <- as.numeric(ct_use$beta[1]); s <- as.numeric(ct_use$SE[1]); d <- max(as.numeric(ct_use$df_Satt[1]), 1.0)
+            tc <- qt(0.975, df = d)
+            list(rep_id = rid, estimate = b, se = s, df = d, ci_lower = b - tc * s, ci_upper = b + tc * s, converged = TRUE)
+          } else {
+            f_pet <- suppressWarnings(metafor::rma.uni(yi, vi, mods = ~ w_st, data = mdf, method = "REML", test = "knha"))
+            b0_pet <- as.numeric(f_pet$b[1]); p0_pet <- as.numeric(f_pet$pval[1])
+            ch <- if (!is.na(p0_pet) && (p0_pet / 2.0) < 0.10 && b0_pet > 0) {
+              suppressWarnings(metafor::rma.uni(yi, vi, mods = ~ v_st, data = mdf, method = "REML", test = "knha"))
+            } else f_pet
+            b <- as.numeric(ch$b[1]); s <- as.numeric(ch$se[1]); d <- max(as.numeric(nrow(mdf) - 2L), 1.0)
+            list(rep_id = rid, estimate = b, se = s, df = d, ci_lower = as.numeric(ch$ci.lb[1]), ci_upper = as.numeric(ch$ci.ub[1]), converged = TRUE)
+          }
+        }
       } else {
         stop(paste("Unsupported CRAN batch estimator:", est_kind))
       }

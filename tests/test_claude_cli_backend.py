@@ -1276,6 +1276,7 @@ def test_v11_empirical_cli_profile_ascii_and_sequential_review_gates(
     for yaml_name in (
         "v11_qmars_claude_cli_sonnet_haiku.yaml",
         "v11_empirical_claude_cli_sonnet_haiku.yaml",
+        "v12_qmars_claude_cli_sonnet_haiku.yaml",
     ):
         yp = REPO_ROOT / "runs" / yaml_name
         raw_bytes = yp.read_bytes()
@@ -1290,10 +1291,13 @@ def test_v11_empirical_cli_profile_ascii_and_sequential_review_gates(
         assert st_cfg["provider"] == "anthropic"
         assert st_cfg["model"] in {CLAUDE_SONNET_5_5, CLAUDE_HAIKU_5_5}
 
-    # Verify qmars run-loop defaults to runs/v11_qmars_claude_cli_sonnet_haiku.yaml
+    # Verify qmars run-loop defaults to the active CLI subscription profile (V12/V11)
     parser = build_parser()
     rl_args = parser.parse_args(["run-loop", "--work-dir", str(tmp_path)])
-    assert Path(rl_args.profile).name == "v11_qmars_claude_cli_sonnet_haiku.yaml"
+    assert Path(rl_args.profile).name in {
+        "v11_qmars_claude_cli_sonnet_haiku.yaml",
+        "v12_qmars_claude_cli_sonnet_haiku.yaml",
+    }
 
     # Verify both review gates run k_samples=3 SEQUENTIALLY (0 ThreadPoolExecutor calls)
     # when resolve_claude_backend(router.config) == "cli" and router.mock_caller is None.

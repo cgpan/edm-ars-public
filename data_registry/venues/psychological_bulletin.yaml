@@ -1,0 +1,35 @@
+# Venue profile: Psychological Bulletin (American Psychological Association)
+# Premier APA quantitative research synthesis & theoretical review journal.
+name: PSYCHOLOGICAL_BULLETIN
+full_name: "Psychological Bulletin"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: PSYCHOLOGICAL_BULLETIN
+lsar_calibrated: false
+reporting_standard:
+  name: APA_JARS_MARS_PRISMA2020
+  version: "2021"
+  note: APA Meta-Analysis Reporting Standards (Appelbaum et al., 2018) integrated with PRISMA 2020 (Page et al., 2021), 95% prediction intervals, and multi-method publication-bias triangulation.
+structure:
+  - {section: Introduction and Theoretical Synthesis Framework, words: 1900}
+  - {section: Conceptual Model and Moderator Hypotheses, words: 1800}
+  - {section: PRISMA Search, Coding Provenance, and Statistical Synthesis Methods, words: 2100}
+  - {section: Meta-Analytic Results, Heterogeneity, and Moderator Analyses, words: 2300}
+  - {section: Publication-Bias Triangulation and Sensitivity Analyses, words: 1400}
+  - {section: General Discussion, Theoretical Implications, and Boundary Conditions, words: 1800}
+length:
+  body_words_target: 11300
+  body_words_min: 8800
+  body_words_max: 15500
+  abstract_words_max: 250
+  source: "APA Psychological Bulletin author instructions (abstract <= 250 words; comprehensive quantitative meta-analyses typically 9,500-14,000 words)"
+guidelines:
+  url: "https://www.apa.org/pubs/journals/bul"
+  retrieved_at: "2026-12-22"
+  verified: true
+  reference_style: "APA 7"
+  review: "masked optional"
+  notes: >-
+    Flagship APA quantitative review journal requiring deep theoretical integration, PRISMA 2020
+    flow transparency, dependent-effects modeling (3-level CHE + CR2 RVE or MASEM), 95% prediction
+    intervals distinct from I-squared, and multi-method publication-bias sensitivity analyses.

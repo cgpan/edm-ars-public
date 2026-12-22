@@ -1,0 +1,46 @@
+name: meta_assink2016
+full_name: Persistent Juvenile Delinquency Risk & Recidivism 3-Level Meta-Analysis (Assink and Wibbelink 2016, CRAN metadat)
+source: CRAN metadat 1.6-0 (dat.assink2016)
+metadat_object: dat.assink2016
+task_family: meta_analysis
+synthesis_mode: pairwise_che
+effect_family: precomputed
+effect_measure: SMD_hedges_g
+higher_is_beneficial: false
+polarity_note: Raw positive yi in dat.assink2016 denotes higher juvenile delinquency/recidivism risk (adverse direction); Polarity Guard harmonizes sign when beneficial behavioral adjustment is target or preserves explicit adverse-risk framing with documented polarity.
+access: public_use
+access_tier: public_use
+allowed_domains: [psychology, educational_psychology, criminology, sociology, behavioral_statistics, general_methodology]
+data_structure: 3-level dependent synthesis of M=100 effect-size estimates nested within K=17 primary studies across delinquency subtypes
+levels: {effect_row: 100, study: 17}
+temporal_order: [juvenile_risk_exposure, follow_up_recidivism_assessment]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: study
+  es_col: esid
+  yi_col: yi
+  vi_col: vi
+  primary_study_designs: longitudinal_and_observational_cohort_comparisons
+  rho_default: 0.60
+  confirmatory_moderators: [deltype, pubstatus, year]
+missingness:
+  mechanism_assumption: complete_coded_corpus
+  sentinel_codes_or_labels: []
+  note: all 100 dependent effect sizes across 17 studies have complete yi, vi, pubstatus, centered publication year, and deltype.
+variables:
+  outcomes:
+  - {name: yi, label: standardized mean difference in juvenile recidivism/delinquency persistence, type: continuous, wave: follow_up_recidivism_assessment, pct_missing: 0.0}
+  - {name: vi, label: sampling variance of standardized mean difference, type: continuous, wave: follow_up_recidivism_assessment, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: study, label: primary study cluster identifier (K=17), type: cluster_id, wave: juvenile_risk_exposure, pct_missing: 0.0}
+    - {name: esid, label: within-study effect-size identifier, type: unit_id, wave: follow_up_recidivism_assessment, pct_missing: 0.0}
+    covariates:
+    - {name: deltype, label: delinquency outcome subtype (general, overt, covert), type: categorical, wave: follow_up_recidivism_assessment, pct_missing: 0.0}
+    - {name: pubstatus, label: publication status indicator (1=published peer-reviewed, 0=unpublished dissertation/report), type: binary, wave: juvenile_risk_exposure, pct_missing: 0.0}
+    - {name: year, label: mean-centered publication year, type: continuous, wave: juvenile_risk_exposure, pct_missing: 0.0}
+common_pitfalls:
+- {id: within_study_sampling_covariance_omitted, description: "fitting 3-level random effects with diagonal V (rho=0) ignores correlated sampling errors among multiple delinquency subscales measured on the same youth cohort", check: "use CHE working model with imputed V(rho=0.60), sweep rho across 0.0 to 0.8, and apply clubSandwich CR2 RVE", severity: critical}
+- {id: observational_causal_overclaim, description: primary studies compare observational risk cohorts rather than randomized interventions, check: frame pooled estimates as prognostic/associational risk contrasts rather than causal treatment impacts, severity: critical}
+- {id: forest_plot_crowding_m100, description: plotting all M=100 rows on a single page causes unreadable overlapping text, check: paginate forest display via study-level main-text forest plot plus paginated appendix full-effect continuation panels, severity: major}

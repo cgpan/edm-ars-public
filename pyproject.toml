@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qmars"
-version = "11.0.0"
+version = "12.0.0"
 description = "QMARS: Quantitative Methods Automated Research System"
 readme = "README.md"
 requires-python = ">=3.11"

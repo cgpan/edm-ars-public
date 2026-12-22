@@ -362,6 +362,115 @@ def prove_fair_cate_l2_dual_projection() -> SymbolicPropositionResult:
     )
 
 
+def prove_smd_variance_artifactual_egger_covariance() -> SymbolicPropositionResult:
+    """Prove artifactual non-zero Cov(d, v_d(d)) under null publication selection and exact zero covariance of modified v_d*."""
+    n1, n2 = sp.symbols("n_1 n_2", positive=True)
+    delta = sp.symbols("delta", real=True)
+    eps = sp.symbols("varepsilon", real=True)
+
+    inv_n = (n1 + n2) / (n1 * n2)
+    n_tot = n1 + n2
+    sigma_d2 = inv_n + delta**2 / (sp.Integer(2) * n_tot)
+
+    d_est = delta + eps
+    v_plug = inv_n + d_est**2 / (sp.Integer(2) * n_tot)
+    v_star = inv_n
+
+    # Exact expectation operator over symmetric sampling noise: E[eps]=0, E[eps^2]=sigma_d2, E[eps^3]=0
+    def _exp_eps(expr: sp.Expr) -> sp.Expr:
+        poly = sp.Poly(sp.expand(expr), eps)
+        acc = sp.Integer(0)
+        for (deg,), coef in poly.terms():
+            if deg == 0:
+                acc += coef
+            elif deg == 2:
+                acc += coef * sigma_d2
+            elif deg % 2 == 1:
+                acc += sp.Integer(0)
+        return sp.simplify(acc)
+
+    e_d = _exp_eps(d_est)
+    e_v = _exp_eps(v_plug)
+    e_dv = _exp_eps(d_est * v_plug)
+    cov_d_v = sp.simplify(e_dv - e_d * e_v)
+    expected_cov = sp.simplify(delta * sigma_d2 / n_tot)
+
+    cov_d_vstar = sp.simplify(_exp_eps(d_est * v_star) - e_d * _exp_eps(v_star))
+    slope_at_null = sp.simplify(sp.diff(cov_d_v, delta).subs(delta, 0))
+
+    id_exact = sp.simplify(cov_d_v - expected_cov) == 0
+    id_null_zero = sp.simplify(cov_d_v.subs(delta, 0)) == 0
+    id_pos_slope = sp.simplify(slope_at_null - sp.Integer(1) / (n1 * n2)) == 0
+    id_vstar_zero = cov_d_vstar == 0
+
+    ok = bool(id_exact and id_null_zero and id_pos_slope and id_vstar_zero)
+    return SymbolicPropositionResult(
+        proposition_id="smd_variance_artifactual_egger_covariance",
+        title="Artifactual Sampling Covariance Between Standardized Mean Difference and Plug-In Variance vs. Pustejovsky-Rodgers Modified Precision",
+        domain_tags=("meta_analysis", "rsm", "psychological_bulletin", "rer", "egger", "pustejovsky", "publication_bias", "smd"),
+        verified=ok,
+        symbolic_identities_checked=(
+            "Cov(d, v_d(d)) == delta * sigma_d^2 / (n_1 + n_2)",
+            "Cov(d, v_d(d))|_{delta=0} == 0",
+            "d/d(delta) Cov(d, v_d(d))|_{delta=0} == 1 / (n_1 * n_2) > 0",
+            "Cov(d, v_d^*) == 0 for v_d^* = (n_1 + n_2) / (n_1 * n_2)",
+        ),
+        latex_statement=(
+            r"\operatorname{Cov}\!\left(d,\, \frac{n_1+n_2}{n_1 n_2} + \frac{d^2}{2(n_1+n_2)}\right) "
+            r"= \frac{\delta\,\sigma_d^2}{n_1+n_2} \neq 0 \;\; (\delta \neq 0), \qquad "
+            r"\operatorname{Cov}\!\left(d,\, \frac{n_1+n_2}{n_1 n_2}\right) \equiv 0"
+        ),
+        canonical_expr_sha256=_expr_sha((cov_d_v, expected_cov, cov_d_vstar)),
+        notes="Algebraically justifies Pustejovsky & Rodgers (2019) variance-stabilized modified Egger/PET-PEESE precision for SMDs.",
+    )
+
+
+def prove_dependent_effects_naive_variance_deflation() -> SymbolicPropositionResult:
+    """Prove variance-deflation / Type-I-error inflation factor `1 + (m - 1)*rho_intra` under naive independence."""
+    K_sym, m_sym = sp.symbols("K m", positive=True)
+    tau2, omega2 = sp.symbols("tau^2 omega^2", nonnegative=True)
+    sigma2 = sp.symbols("sigma^2", positive=True)
+    rho = sp.symbols("rho", nonnegative=True)
+
+    tot_var = tau2 + omega2 + sigma2
+    intra_cov = tau2 + rho * sigma2
+    rho_intra = intra_cov / tot_var
+
+    # True variance of equal-weight grand mean across K independent clusters each of multiplicity m:
+    cluster_sum_var = m_sym * tot_var + m_sym * (m_sym - 1) * intra_cov
+    var_true = sp.simplify(K_sym * cluster_sum_var / (K_sym * m_sym) ** 2)
+    var_naive = sp.simplify(tot_var / (K_sym * m_sym))
+
+    deff_ratio = sp.simplify(var_true / var_naive)
+    expected_deff = sp.simplify(1 + (m_sym - 1) * rho_intra)
+
+    id_ratio = sp.simplify(deff_ratio - expected_deff) == 0
+    id_m1 = sp.simplify(deff_ratio.subs(m_sym, 1) - 1) == 0
+    id_indep = sp.simplify(deff_ratio.subs({tau2: 0, rho: 0}) - 1) == 0
+    deriv_m = sp.simplify(sp.diff(deff_ratio, m_sym) - rho_intra) == 0
+    deriv_rho = sp.simplify(sp.diff(deff_ratio, rho) - (m_sym - 1) * sigma2 / tot_var) == 0
+
+    ok = bool(id_ratio and id_m1 and id_indep and deriv_m and deriv_rho)
+    return SymbolicPropositionResult(
+        proposition_id="dependent_effects_naive_variance_deflation",
+        title="Multi-Outcome Meta-Analytic Variance Deflation and Design-Effect Factor Under Ignored Within-Study Dependence",
+        domain_tags=("meta_analysis", "che", "rve", "cr2", "multilevel", "rsm", "psychological_bulletin", "rer"),
+        verified=ok,
+        symbolic_identities_checked=(
+            "Var_true(mu_hat) / Var_naive(mu_hat) == 1 + (m - 1) * (tau^2 + rho * sigma^2) / (tau^2 + omega^2 + sigma^2)",
+            "(m == 1) => (Var_true / Var_naive == 1)",
+            "(tau^2 == 0 and rho == 0) => (Var_true / Var_naive == 1)",
+            "d/dm (Var_true / Var_naive) == rho_intra and d/d(rho) (Var_true / Var_naive) == (m - 1)*sigma^2 / (tau^2 + omega^2 + sigma^2)",
+        ),
+        latex_statement=(
+            r"\frac{\operatorname{Var}_{\mathrm{CHE}}(\hat{\mu})}{\operatorname{Var}_{\mathrm{naive}}(\hat{\mu})} "
+            r"= 1 + (m - 1)\frac{\tau^2 + \rho\sigma^2}{\tau^2 + \omega^2 + \sigma^2} = \operatorname{DEFF}_{\mathrm{dep}}"
+        ),
+        canonical_expr_sha256=_expr_sha((var_true, var_naive, deff_ratio)),
+        notes="Proves exact variance deflation when m correlated outcomes per study are pooled as independent studies, motivating CHE + CR2 RVE.",
+    )
+
+
 PROPOSITION_REGISTRY: dict[str, Callable[[], SymbolicPropositionResult]] = {
     "ics_iate_cate_divergence": prove_ics_iate_cate_divergence,
     "croon_attenuation_correction": prove_croon_attenuation_correction,
@@ -370,6 +479,8 @@ PROPOSITION_REGISTRY: dict[str, Callable[[], SymbolicPropositionResult]] = {
     "omitted_variable_cinelli_hazlett_bound": prove_omitted_variable_cinelli_hazlett_bound,
     "hierarchical_conformal_exchangeability": prove_hierarchical_conformal_exchangeability,
     "fair_cate_l2_dual_projection": prove_fair_cate_l2_dual_projection,
+    "smd_variance_artifactual_egger_covariance": prove_smd_variance_artifactual_egger_covariance,
+    "dependent_effects_naive_variance_deflation": prove_dependent_effects_naive_variance_deflation,
 }
 
 
@@ -377,7 +488,7 @@ def select_propositions_for_study(run_dir: str | Path) -> list[str]:
     """Auto-select relevant `SymPy` propositions from study metadata & manuscript text (`$0`)."""
     rdir = Path(run_dir).resolve()
     blobs: list[str] = []
-    for fname in ("frozen_protocol.json", "research_spec.json", "frozen_empirical_design.json", "venue_parity_report.json"):
+    for fname in ("frozen_protocol.json", "frozen_meta_protocol.json", "research_spec.json", "frozen_empirical_design.json", "venue_parity_report.json"):
         p = rdir / fname
         if p.is_file():
             blobs.append(p.read_text(encoding="utf-8", errors="replace")[:12000])
@@ -386,6 +497,12 @@ def select_propositions_for_study(run_dir: str | Path) -> list[str]:
     corpus = "\n".join(blobs).lower()
 
     selected: list[str] = []
+    if (rdir / "frozen_meta_protocol.json").is_file() or re.search(
+        r"\bmeta[- ]analys|\bmetafor\b|\b3psm\b|\bpet[- ]peese\b|\bpustejovsky\b.*\btipton\b|\bhedges[' ]*g\b",
+        corpus,
+    ):
+        selected.append("dependent_effects_naive_variance_deflation")
+        selected.append("smd_variance_artifactual_egger_covariance")
     if re.search(r"\bfair(?:ness)?[- ](?:constrained|cate|policy)\b|\bfair[-_ ]cate\b|\blocation[- ]family\b", corpus):
         selected.append("fair_cate_l2_dual_projection")
     if re.search(r"\bconformal\b|\bprediction intervals?\b", corpus):
@@ -455,6 +572,23 @@ def _check_numerical_alignment(run_dir: Path) -> list[dict[str, Any]]:
             )
         except (OSError, ValueError):
             pass
+    prim_meta = res.get("primary_pooled")
+    if isinstance(prim_meta, Mapping) and prim_meta.get("estimate") is not None:
+        est_m = float(prim_meta["estimate"])
+        pi_lo = prim_meta.get("pi_lower")
+        pi_hi = prim_meta.get("pi_upper")
+        ci_lo = float(prim_meta.get("ci_lower", est_m))
+        ci_hi = float(prim_meta.get("ci_upper", est_m))
+        pi_ok = True if (pi_lo is None or pi_hi is None) else (float(pi_lo) <= ci_lo + 1e-6 and ci_hi - 1e-6 <= float(pi_hi))
+        checks.append(
+            {
+                "check": "meta_analysis_prediction_interval_encloses_confidence_interval",
+                "estimate": round(est_m, 6),
+                "ci": [round(ci_lo, 6), round(ci_hi, 6)],
+                "pi": [round(float(pi_lo), 6), round(float(pi_hi), 6)] if (pi_lo is not None and pi_hi is not None) else None,
+                "aligned": bool(ci_lo <= est_m <= ci_hi and pi_ok),
+            }
+        )
     return checks
 
 

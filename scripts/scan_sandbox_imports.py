@@ -116,8 +116,9 @@ R_HELPER_GLOB = "r_helpers/*.R"
 
 #: First-party module names (copied into the run dir); not pip packages.
 FIRST_PARTY_MODULES: frozenset[str] = frozenset(
-    {"src", "analysis_helpers", "empirical_causal_designs", "plot_helpers", "r_bridge", "figures",
-     "reader_labels", "analysis_engine", "task_template", "tests", "scripts", "conftest"}
+    {"src", "qmars", "analysis_helpers", "empirical_causal_designs", "plot_helpers", "r_bridge", "figures",
+     "reader_labels", "analysis_engine", "task_template", "meta_effect_calculus", "meta_analysis_engine",
+     "meta_displays", "meta_claim_cards", "meta_onboard", "meta_pdf_extractor", "tests", "scripts", "conftest"}
 )
 
 _PY_FENCE = re.compile(r"```(?:python|py)[ \t]*\n(.*?)\n[ \t]*```", re.DOTALL)

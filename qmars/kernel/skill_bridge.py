@@ -62,3 +62,43 @@ def compose_methodology_skills_for_stage(
 
     rendered = format_skills_for_prompt(composed, max_chars=max_chars)
     return rendered, [s.name for s in composed]
+
+
+def compose_meta_analysis_skills_for_stage(
+    stage: str,
+    *,
+    title: str = "",
+    research_question: str = "",
+    synthesis_mode: str = "pairwise_che",
+    dataset: str = "",
+    skills_root: str | Path | None = None,
+    max_chars: int = 18000,
+) -> tuple[str, list[str]]:
+    """Match and compose internal runtime `SKILL.md` units for `--track meta_analysis`."""
+    root_p = Path(skills_root) if skills_root is not None else (REPO_ROOT / "skills")
+    if not root_p.is_dir():
+        return "", []
+
+    reg = _cached_registry(str(root_p.resolve()))
+    context_blob = " ".join(
+        x
+        for x in (
+            title,
+            research_question,
+            synthesis_mode,
+            "meta-analysis prisma mars polarity che rve cr2 prediction interval funnel 3psm pet-peese",
+        )
+        if x
+    )
+    composed: list[Skill] = reg.match_and_compose(
+        stage=stage,
+        task_type="meta_analysis",
+        dataset=dataset or "meta_corpus",
+        context=context_blob,
+        top_k_per_layer={"task-type": 2, "methodology": 8, "writing": 2, "dataset": 2},
+    )
+    composed = [s for s in composed if s.name != "acm-acmart-sigconf-template"]
+    if not composed:
+        return "", []
+    rendered = format_skills_for_prompt(composed, max_chars=max_chars)
+    return rendered, [s.name for s in composed]

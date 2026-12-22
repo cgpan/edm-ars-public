@@ -1,0 +1,47 @@
+name: meta_becker2007_masem
+full_name: Becker-Cheung Two-Stage Correlation-Matrix Path & Mediation MASEM Benchmark (Backed by CRAN metadat dat.craft2003 CSAI-2 Matrix Corpus)
+source: CRAN metadat 1.6-0 (dat.craft2003; Becker 1992/2007 & Cheung 2015 TSSEM multivariate anxiety-confidence-performance benchmark)
+metadat_object: dat.craft2003
+task_family: meta_analysis
+synthesis_mode: masem
+effect_family: masem_pairs
+effect_measure: COR_raw_rcalc
+access: public_use
+access_tier: public_use
+allowed_domains: [psychology, educational_psychology, psychometrics, behavioral_statistics, general_methodology]
+data_structure: K=18 primary studies (M=60 correlation pairs) reporting 4x4 correlations among cognitive anxiety (acog), somatic anxiety (asom), self-confidence (conf), and performance (perf)
+levels: {correlation_pair: 60, study: 18}
+temporal_order: [pre_task_anxiety_and_confidence, task_performance]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: study
+  ri_col: ri
+  ni_col: ni
+  var1_col: var1
+  var2_col: var2
+  construct_names: [acog, asom, conf, perf]
+  default_lavaan_syntax: |
+    conf ~ a1*acog + a2*asom
+    perf ~ b1*conf + c1*acog + c2*asom
+    acog ~~ asom
+    ind_acog := a1 * b1
+    ind_asom := a2 * b1
+  primary_study_designs: observational_psychometric_correlation_matrices
+missingness:
+  mechanism_assumption: unbalanced_correlation_cells_handled_by_rcalc_rma_mv
+  sentinel_codes_or_labels: []
+  note: alias contract pointing to metadat::dat.craft2003 for Becker (2007) / Cheung (2015) two-stage WLS MASEM path-mediation synthesis.
+variables:
+  outcomes:
+  - {name: perf, label: performance outcome node, type: latent_or_observed_node, wave: task_performance, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: study, label: primary study identifier (K=18), type: cluster_id, wave: pre_task_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: ni, label: study sample size, type: continuous, wave: pre_task_anxiety_and_confidence, pct_missing: 0.0}
+    covariates:
+    - {name: acog, label: cognitive state anxiety node, type: construct_node, wave: pre_task_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: asom, label: somatic state anxiety node, type: construct_node, wave: pre_task_anxiety_and_confidence, pct_missing: 0.0}
+    - {name: conf, label: self-confidence mediator node, type: construct_node, wave: pre_task_anxiety_and_confidence, pct_missing: 0.0}
+common_pitfalls:
+- {id: univariate_cellwise_pooling_into_ml_sem, description: pooling each correlation cell independently without asymptotic sampling covariance matrix V_r invalidates Stage 2 SEs and fit statistics, check: estimate Stage 1 multivariate rma.mv over rcalc covariances and pass NACOV=V_r to Stage 2 lavaan WLS, severity: critical}

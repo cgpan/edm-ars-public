@@ -58,6 +58,9 @@ _FACTOR_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ICS", re.compile(r"(?:^|_)ics(\d+(?:_\d+)?)(?=$|_)", re.IGNORECASE)),
     ("Omit", re.compile(r"(?:^|_)d(\d+)(?=$|_)", re.IGNORECASE)),
     ("InfWt", re.compile(r"(?:^|_)inf(\d+)(?=$|_)", re.IGNORECASE)),
+    ("Rho", re.compile(r"(?:^|_)rho(\d+(?:p\d+|_\d+)?)(?=$|_)", re.IGNORECASE)),
+    ("Tau", re.compile(r"(?:^|_)tau(\d+(?:p\d+|_\d+)?)(?=$|_)", re.IGNORECASE)),
+    ("Sel", re.compile(r"(?:^|_)(?:sel|pub)(none|mod|sev|null|moderate|severe|\d+)(?=$|_)", re.IGNORECASE)),
     ("Imbalance", re.compile(r"(?:^|_)(bal|balanced|logn|giants|unbal)(?=$|_)", re.IGNORECASE)),
 )
 
@@ -143,7 +146,7 @@ def parse_factorial_scenario_axes(
         return {"structured": False, "varying_factors": varying_factors, "parsed": parsed_per_scen}
 
     # Prefer continuous/ordered progression factors on horizontal x-axis (`2..6` levels)
-    x_priority = ("Omit", "Miss", "ICS", "CV", "ICC", "G", "K", "N", "T", "PSU/Stratum", "AR", "Rel", "Imbalance", "Mechanism")
+    x_priority = ("Sel", "Tau", "Rho", "Omit", "Miss", "ICS", "CV", "ICC", "G", "K", "N", "T", "PSU/Stratum", "AR", "Rel", "Imbalance", "Mechanism")
     x_candidates = [f for f in x_priority if f in varying_factors and 2 <= len(factor_levels[f]) <= 6]
     if not x_candidates:
         x_candidates = sorted(varying_factors, key=lambda f: len(factor_levels[f]), reverse=True)

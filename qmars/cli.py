@@ -89,6 +89,36 @@ def _cmd_discover(
     work_dir = Path(args.work_dir)
     rt = _build_router(args, work_dir, router)
     track = str(getattr(args, "track", "methodology") or "methodology").strip().lower()
+    if track == "meta_analysis":
+        from qmars.meta_analysis import (
+            confirm_meta_analysis_candidates,
+            discover_meta_analysis_gaps,
+        )
+
+        meta_res = discover_meta_analysis_gaps(
+            researcher_prompt=args.prompt,
+            work_dir=work_dir,
+            router=rt,
+            transport=transport,
+            dataset_id=getattr(args, "dataset", None),
+            stage_registry_yaml=getattr(args, "stage_registry", None),
+            pdf_corpus_dir=getattr(args, "pdf_corpus_dir", None),
+            synthesis_mode=getattr(args, "synthesis_mode", None),
+            domain=args.domain,
+            target_venue=args.venue,
+            max_candidates=args.n_candidates,
+            preregister=bool(getattr(args, "preregister", False)),
+            repo_root=REPO_ROOT,
+        )
+        if getattr(args, "hands_off", False):
+            confirm_meta_analysis_candidates(
+                work_dir=work_dir,
+                selected_ids=[1],
+                note="Auto-confirmed top-ranked meta-analysis candidate via --hands-off mode",
+            )
+        print(json.dumps(meta_res, indent=2))
+        return 0
+
     if track == "empirical":
         ds_name = getattr(args, "dataset", None)
         if not ds_name:
@@ -168,6 +198,16 @@ def _cmd_discover(
 def _cmd_confirm(args: argparse.Namespace) -> int:
     work_dir = Path(args.work_dir)
     st_peek = load_session_state(work_dir)
+    if st_peek.get("track") == "meta_analysis":
+        from qmars.meta_analysis import confirm_meta_analysis_candidates
+
+        meta_conf = confirm_meta_analysis_candidates(
+            work_dir=work_dir,
+            selected_ids=args.select,
+            note=args.note,
+        )
+        print(json.dumps(meta_conf, indent=2))
+        return 0
     if st_peek.get("track") == "empirical":
         emp_conf = confirm_empirical_candidates(
             work_dir=work_dir,
@@ -200,6 +240,34 @@ def _cmd_run(
     work_dir = Path(args.work_dir)
     rt = _build_router(args, work_dir, router)
     st_cur = load_session_state(work_dir)
+    if st_cur.get("track") == "meta_analysis":
+        from qmars.meta_analysis import (
+            confirm_meta_analysis_candidates,
+            run_meta_analysis_downstream,
+        )
+
+        if getattr(args, "hands_off", False) and not (st_cur.get("confirmed_candidate_ids") or []):
+            confirm_meta_analysis_candidates(
+                work_dir=work_dir,
+                selected_ids=args.select or [1],
+                note="Auto-confirmed via qmars run --hands-off mode",
+            )
+        stages = [s.strip() for s in args.stages.split(",") if s.strip()]
+        prereg_arg = True if getattr(args, "preregister", False) else None
+        meta_out = run_meta_analysis_downstream(
+            work_dir=work_dir,
+            router=rt,
+            stages=stages,
+            candidate_ids=args.select or None,
+            venue=args.venue,
+            compile_pdf=not args.no_pdf,
+            preregister=prereg_arg,
+            resume=bool(getattr(args, "resume", False)),
+            repo_root=REPO_ROOT,
+        )
+        print(json.dumps(meta_out, indent=2))
+        return 0
+
     if st_cur.get("track") == "empirical":
         from src.research.v7_bridge import HumanSignOffRequiredError
 
@@ -361,7 +429,9 @@ def _cmd_revise_rr(args: argparse.Namespace) -> int:
     is_offline = True
     if live_flag or (explicit_profile is not None and not offline_flag):
         is_offline = False
-    eff_profile = explicit_profile or str(REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml")
+    default_v12_prof = REPO_ROOT / "runs" / "v12_qmars_claude_cli_sonnet_haiku.yaml"
+    fallback_prof = default_v12_prof if default_v12_prof.is_file() else (REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml")
+    eff_profile = explicit_profile or str(fallback_prof)
 
     rep = run_adversarial_rr_revision(
         args.run_dir,
@@ -480,11 +550,77 @@ def _delegate_empirical(forwarded_argv: Sequence[str]) -> int:
         sys.argv = old_argv
 
 
+def _cmd_extract_effects(
+    args: argparse.Namespace,
+    *,
+    router: Phase2LLMRouter | None = None,
+) -> int:
+    from src.meta_pdf_extractor import (
+        confirm_extracted_coding,
+        extract_effects_from_pdf_corpus,
+    )
+
+    work_dir = Path(args.work_dir)
+    st = load_session_state(work_dir) if (work_dir / "session_state.json").is_file() else {}
+    pdf_dir = getattr(args, "pdf_corpus_dir", None) or st.get("pdf_corpus_dir")
+    if not pdf_dir:
+        raise ValueError("`qmars extract-effects` requires `--pdf-corpus-dir <dir>` (or discovery session pdf_corpus_dir).")
+    rt = _build_router(args, work_dir, router)
+    prompt_txt = getattr(args, "prompt", None) or str(st.get("researcher_prompt") or "Extract quantitative primary-study effect sizes.")
+    audit = extract_effects_from_pdf_corpus(
+        pdf_dir,
+        work_dir=work_dir,
+        synthesis_prompt=prompt_txt,
+        router=rt,
+    )
+    if getattr(args, "hands_off", False):
+        audit = confirm_extracted_coding(
+            work_dir,
+            approve_all=True,
+            note="Auto-confirmed 100% PyMuPDF quote-verified rows via --hands-off",
+            hands_off=True,
+        )
+    if getattr(args, "json", False):
+        print(json.dumps(audit, indent=2))
+    else:
+        print(
+            f"[QMARS extract-effects] sign_off={audit['coding_sign_off']} | K={audit['included_studies_k']} "
+            f"| M={audit['included_effects_m']} | quarantined={audit['n_quarantined_rows']} "
+            f"| quote_verified={audit['all_included_host_quote_verified']}"
+        )
+    return 0
+
+
+def _cmd_confirm_coding(args: argparse.Namespace) -> int:
+    from src.meta_pdf_extractor import confirm_extracted_coding
+
+    drops = [x.strip() for x in (getattr(args, "drop_es_ids", "") or "").split(",") if x.strip()]
+    audit = confirm_extracted_coding(
+        args.work_dir,
+        approve_all=bool(getattr(args, "approve_all", True)),
+        drop_es_ids=drops,
+        note=args.note,
+        hands_off=bool(getattr(args, "hands_off", False)),
+    )
+    if getattr(args, "json", False):
+        print(json.dumps(audit, indent=2))
+    else:
+        print(
+            f"[QMARS confirm-coding] {audit['coding_sign_off']} | K={audit['included_studies_k']} "
+            f"| M={audit['included_effects_m']} | csv={audit['dataset_csv']}"
+        )
+    return 0
+
+
 def _delegate_onboard(forwarded_argv: Sequence[str]) -> int:
-    """Delegate `python -m qmars onboard ...` directly to `src.dataset_stage.main()`."""
+    """Delegate `python -m qmars onboard ...` to `src.meta_onboard` (if `--meta-table`) or `src.dataset_stage`."""
+    fwd = list(forwarded_argv)
+    if any(a == "--meta-table" or a.startswith("--meta-table=") for a in fwd):
+        from src import meta_onboard
+
+        return int(meta_onboard.main(fwd))
     from src import dataset_stage
 
-    fwd = list(forwarded_argv)
     cfg_env = get_env("QMARS_CONFIG")
     if (
         cfg_env
@@ -517,13 +653,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_disc.add_argument(
         "--track",
         default="methodology",
-        choices=["methodology", "empirical"],
-        help="Study track: 'methodology' (default) or 'empirical' (requires --dataset)",
+        choices=["methodology", "empirical", "meta_analysis"],
+        help="Study track: 'methodology' (default), 'empirical', or 'meta_analysis'",
     )
     p_disc.add_argument(
         "--dataset",
         default=None,
-        help="Dataset registry ID for `--track empirical` (schema-only discovery, zero raw row peeking)",
+        help="Dataset registry ID for `--track empirical` or `--track meta_analysis` (schema-only discovery, zero raw row peeking)",
+    )
+    p_disc.add_argument(
+        "--synthesis-mode",
+        default=None,
+        choices=["pairwise_che", "masem", "nma"],
+        help="Synthesis engine mode for `--track meta_analysis` (pairwise_che, masem, or nma)",
+    )
+    p_disc.add_argument(
+        "--pdf-corpus-dir",
+        default=None,
+        help="Directory of local full-text primary-study PDFs for `--track meta_analysis` Input Regime B",
+    )
+    p_disc.add_argument(
+        "--stage-registry",
+        default=None,
+        help="Path to onboarded `<stage_dir>/registry.yaml` from `qmars onboard --meta-table`",
     )
     p_disc.add_argument(
         "--venue",
@@ -661,7 +813,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_rr.add_argument("--run-dir", required=True, help="Study/candidate directory to audit and revise")
     p_rr.add_argument("--venue", default=None, help="Optional venue profile override")
-    p_rr.add_argument("--track", default=None, choices=["methodology", "empirical"], help="Optional study track override")
+    p_rr.add_argument("--track", default=None, choices=["methodology", "empirical", "meta_analysis"], help="Optional study track override")
     p_rr.add_argument("--offline", action="store_true", default=False, help="Zero-cost ($0.00) deterministic mode (default unless --live-llm or --profile is passed)")
     p_rr.add_argument("--live-llm", action="store_true", help="Opt-in live subscription CLI 3-Referee R&R & surgical LaTeX rewriter")
     p_rr.add_argument("--profile", default=None, help="Routing profile for live LLM R&R mode (default: runs/v11_qmars_claude_cli_sonnet_haiku.yaml)")
@@ -715,7 +867,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Run/candidate directory, session directory, or glob pattern (repeatable)",
     )
     p_cv.add_argument("--venue", default=None, help="Optional venue profile override")
-    p_cv.add_argument("--track", default=None, choices=["methodology", "empirical"], help="Optional study track override")
+    p_cv.add_argument("--track", default=None, choices=["methodology", "empirical", "meta_analysis"], help="Optional study track override")
     p_cv.add_argument("--output-md", default=None, help="Optional output path for Markdown comparison table")
     p_cv.add_argument("--output-json", default=None, help="Optional output path for JSON comparison payload")
     p_cv.add_argument("--json", action="store_true", help="Print JSON payload instead of Markdown table")
@@ -732,7 +884,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_rl.add_argument("--venue", default=None, help="Optional target venue profile override")
     p_rl.add_argument("--no-pdf", action="store_true")
     p_rl.add_argument("--certify-sonnet", action="store_true")
-    p_rl.add_argument("--profile", default=str(REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml"))
+    p_rl.add_argument("--profile", default=str(REPO_ROOT / "runs" / "v12_qmars_claude_cli_sonnet_haiku.yaml"))
     p_rl.add_argument("--deepseek-only", action="store_true")
     p_rl.add_argument("--total-cap", type=float, default=7.00)
     p_rl.add_argument("--anthropic-cap", type=float, default=7.00)
@@ -741,6 +893,34 @@ def build_parser() -> argparse.ArgumentParser:
     p_rl.add_argument("--ademp", action="store_true")
     p_rl.add_argument("--hands-off", action="store_true")
     p_rl.add_argument("--strict", action="store_true", help="Exit 1 if loop does not converge within --max-cycles")
+
+    # extract-effects (V12 M0/M5)
+    p_ee = sub.add_parser(
+        "extract-effects",
+        help="Run PRISMA 2020 dual-pass full-text PDF quantitative extraction & PyMuPDF quote provenance audit",
+    )
+    p_ee.add_argument("--work-dir", required=True, help="Meta-analysis session directory")
+    p_ee.add_argument("--pdf-corpus-dir", default=None, help="Directory of local full-text primary-study PDFs")
+    p_ee.add_argument("--prompt", default=None, help="Optional PICO/PECO extraction prompt override")
+    p_ee.add_argument("--profile", default=str(REPO_ROOT / "runs" / "v12_qmars_claude_cli_sonnet_haiku.yaml"))
+    p_ee.add_argument("--deepseek-only", action="store_true")
+    p_ee.add_argument("--total-cap", type=float, default=7.00)
+    p_ee.add_argument("--anthropic-cap", type=float, default=7.00)
+    p_ee.add_argument("--deepseek-cap", type=float, default=0.00)
+    p_ee.add_argument("--hands-off", action="store_true", help="Auto-confirm ONLY if 100% of extracted rows carry host-verified PDF quotes")
+    p_ee.add_argument("--json", action="store_true")
+
+    # confirm-coding (V12 M0/M5)
+    p_cc = sub.add_parser(
+        "confirm-coding",
+        help="Human confirmation gate approving verified full-text PDF effect extractions before pooling",
+    )
+    p_cc.add_argument("--work-dir", required=True, help="Meta-analysis session directory containing extraction_audit.json")
+    p_cc.add_argument("--approve-all", action="store_true", default=True, help="Approve all host-verified rows (default: True)")
+    p_cc.add_argument("--drop-es-ids", default="", help="Optional comma-separated es_id values to drop during review")
+    p_cc.add_argument("--note", default="Approved by researcher via qmars confirm-coding")
+    p_cc.add_argument("--hands-off", action="store_true")
+    p_cc.add_argument("--json", action="store_true")
 
     # empirical (documented in --help; raw args intercepted before parse_args)
     sub.add_parser(
@@ -798,4 +978,8 @@ def main(
         return _cmd_compare_venues(args)
     if args.command == "run-loop":
         return _cmd_run_loop(args, router=router, custom_runner=custom_runner)
+    if args.command == "extract-effects":
+        return _cmd_extract_effects(args, router=router)
+    if args.command == "confirm-coding":
+        return _cmd_confirm_coding(args)
     raise ValueError(f"Unhandled subcommand: {args.command!r}")

@@ -97,6 +97,34 @@ _KEYWORD_TO_TAGS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (re.compile(r"\bproject[_ ]star\b|\bclass[- ]size\b", re.IGNORECASE), ("project_star", "class_size", "rct", "education")),
     (re.compile(r"\bhsls\b|\bels[_ ]2002\b|\bnces\b|\bachievement gap\b|\btrack|\bcalculus\b|\bstem\b", re.IGNORECASE), ("hsls", "els", "education_theory", "sociology_theory", "psychology_theory")),
     (re.compile(r"\bess\b|\beuropean social survey\b|\binvariance\b|\bcfa\b|\bsem\b|\blavaan\b", re.IGNORECASE), ("ess", "invariance", "cfa", "sem", "lavaan", "sociology_theory")),
+    (
+        re.compile(
+            r"\bmeta[- ]analys|\bprisma\b|\bmars\b|\bmetafor\b|\bhedges\b|\b3psm\b|\bvevea\b|\bpet[- ]peese\b|"
+            r"\bprediction interval|\bmasem\b|\btssem\b|\bnetmeta\b|\bnetwork meta|\bche\b|\brve\b",
+            re.IGNORECASE,
+        ),
+        (
+            "meta_analysis",
+            "prisma",
+            "mars",
+            "metafor",
+            "che",
+            "rve",
+            "cr2",
+            "satterthwaite",
+            "dependent_effects",
+            "prediction_interval",
+            "i2_interpretation",
+            "publication_bias",
+            "3psm",
+            "pet_peese",
+            "pustejovsky_rodgers",
+            "mathur_vanderweele",
+            "masem",
+            "nma",
+            "hedges_g",
+        ),
+    ),
 )
 
 _GENERAL_FOUNDATIONAL_PADDING_KEYS: tuple[str, ...] = (
@@ -153,11 +181,12 @@ def _load_venue_reference_targets(target_venue: str | None, repo_root: Path) -> 
             venues = payload.get("venues") or {}
             vkey = str(target_venue).strip().upper()
             vnorm = venues.get(vkey) or {}
-            refs = vnorm.get("references") or {}
+            refs = vnorm.get("refs") or vnorm.get("references") or {}
+            r_min = round(float(refs.get("min") or 28))
             p25 = round(float(refs.get("p25") or 32))
             med = round(float(refs.get("median") or 45))
             p75 = round(float(refs.get("p75") or 60))
-            return max(32, p25 + 4), min(68, max(med + 6, p75))
+            return max(36, r_min + 8, p25 + 4), min(88, max(med + 6, p75))
         except (OSError, ValueError, TypeError, yaml.YAMLError):
             pass
     return 38, 56
@@ -230,7 +259,9 @@ def _gather_study_context(candidate_dir: Path) -> dict[str, Any]:
                 pass
             break
 
-    if (candidate_dir / "empirical_gap_memo.json").is_file() or (candidate_dir / "frozen_empirical_design.json").is_file():
+    if (candidate_dir / "meta_gap_memo.json").is_file() or (candidate_dir / "frozen_meta_protocol.json").is_file():
+        track = "meta_analysis"
+    elif (candidate_dir / "empirical_gap_memo.json").is_file() or (candidate_dir / "frozen_empirical_design.json").is_file():
         track = "empirical"
 
     json_candidates = (
@@ -238,8 +269,10 @@ def _gather_study_context(candidate_dir: Path) -> dict[str, Any]:
         "gap_memo_pending.json",
         "empirical_gap_memo.json",
         "empirical_gap_pending.json",
+        "meta_gap_memo.json",
         "frozen_protocol.json",
         "frozen_empirical_design.json",
+        "frozen_meta_protocol.json",
         "research_spec.json",
     )
     for jname in json_candidates:
@@ -250,21 +283,26 @@ def _gather_study_context(candidate_dir: Path) -> dict[str, Any]:
                 blobs.append(raw_txt[:12000])
                 obj = json.loads(raw_txt)
                 if isinstance(obj, Mapping):
+                    proto_sub = obj.get("protocol") if isinstance(obj.get("protocol"), Mapping) else {}
+                    des_sub = obj.get("design") if isinstance(obj.get("design"), Mapping) else {}
                     dataset_name = dataset_name or str(
                         obj.get("dataset_name")
+                        or obj.get("dataset_id")
                         or obj.get("recommended_dataset")
                         or obj.get("empirical_dataset")
-                        or (obj.get("design") or {}).get("dataset_name")
+                        or proto_sub.get("dataset_id")
+                        or des_sub.get("dataset_name")
                         or ""
                     )
                     target_venue = target_venue or str(
                         obj.get("target_venue")
                         or obj.get("target_journal")
-                        or (obj.get("design") or {}).get("target_venue")
+                        or proto_sub.get("target_venue")
+                        or des_sub.get("target_venue")
                         or ""
                     )
                     domain = (
-                        str(obj.get("domain") or (obj.get("design") or {}).get("domain") or domain)
+                        str(obj.get("domain") or proto_sub.get("domain") or des_sub.get("domain") or domain)
                         if domain == "general"
                         else domain
                     )

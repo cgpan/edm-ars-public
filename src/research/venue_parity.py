@@ -47,6 +47,12 @@ _SEMINAL_ATTRIBUTION_RULES: tuple[tuple[str, re.Pattern[str], tuple[str, ...]], 
     ("Bell & McCaffrey (2002) / Pustejovsky CR2 variance", re.compile(r"\b(?:Bell[-–]+McCaffrey|CR2)\b"), ("bell", "mccaffrey", "pustejovsky", "imbens")),
     ("Asparouhov, Hamaker, & Muthen (2018) DSEM", re.compile(r"\bDSEM\b|\bdynamic structural equation\b", re.IGNORECASE), ("asparouhov", "hamaker")),
     ("Callaway & Sant'Anna (2021) staggered DiD", re.compile(r"\bCallaway\b|\bstaggered difference-in-differences\b", re.IGNORECASE), ("callaway", "goodman")),
+    ("Page et al. (2021) PRISMA 2020 statement", re.compile(r"\bPRISMA\s*2020\b", re.IGNORECASE), ("page2021prisma", "prisma")),
+    ("Pustejovsky & Tipton (2022) / Hedges et al. (2010) CHE & RVE", re.compile(r"\b(?:correlated[- ]and[- ]hierarchical|Pustejovsky\s*(?:&|and|\\&)\s*Tipton)\b", re.IGNORECASE), ("pustejovsky", "hedges", "tipton")),
+    ("Vevea & Hedges (1995) step-function selection model (3PSM)", re.compile(r"\b(?:3PSM|Vevea)\b", re.IGNORECASE), ("vevea",)),
+    ("Stanley & Doucouliagos (2014) PET-PEESE", re.compile(r"\bPET[-–]+PEESE\b", re.IGNORECASE), ("stanley", "doucouliagos")),
+    ("Pustejovsky & Rodgers (2019) modified Egger asymmetry", re.compile(r"\bPustejovsky\s*(?:&|and|\\&)\s*Rodgers\b", re.IGNORECASE), ("pustejovsky2019testing", "rodgers")),
+    ("Mathur & VanderWeele (2020) publication-bias sensitivity", re.compile(r"\bMathur\s*(?:&|and|\\&)\s*VanderWeele\b", re.IGNORECASE), ("mathur",)),
 )
 
 # Pidgin tokens created by naive snake_case.replace("_", " ").title()
@@ -98,6 +104,13 @@ _DATASET_INTRINSIC_DOMAINS: dict[str, set[str]] = {
     "nhanes_clinical_survey": {"biostatistics", "clinical_medicine", "epidemiology", "public_health", "survey_methodology"},
     "pbc_colon_clinical_survival": {"biostatistics", "clinical_medicine", "epidemiology", "survival_analysis"},
     "actg175_hiv_rct": {"biostatistics", "clinical_medicine", "epidemiology", "survival_analysis", "causal_inference"},
+    "meta_konstantopoulos2011": {"education", "educational_policy", "educational_psychology", "behavioral_statistics", "general_methodology"},
+    "meta_bangertdrowns2004": {"education", "educational_psychology", "educational_policy", "psychology", "behavioral_statistics", "general_methodology"},
+    "meta_assink2016": {"psychology", "educational_psychology", "criminology", "sociology", "behavioral_statistics", "general_methodology"},
+    "meta_bcg_clinical": {"clinical_medicine", "epidemiology", "biostatistics", "public_health", "general_methodology"},
+    "meta_craft2003_masem": {"psychology", "educational_psychology", "psychometrics", "behavioral_statistics", "general_methodology"},
+    "meta_becker2007_masem": {"psychology", "educational_psychology", "psychometrics", "behavioral_statistics", "general_methodology"},
+    "meta_hasselblad1998_nma": {"clinical_medicine", "epidemiology", "public_health", "psychology", "biostatistics", "behavioral_statistics", "general_methodology"},
 }
 
 
@@ -255,9 +268,16 @@ def _extract_prose_body_words(tex: str, pdf_text: str) -> int:
 
 
 def _infer_venue_and_track(run_dir: Path, tex: str) -> tuple[str, str]:
-    track = "methodology" if (run_dir / "frozen_protocol.json").is_file() else "empirical"
-    # 1. Check frozen_protocol / research_spec / empirical_gap_memo / gap_memo (top-level, protocol, and extra)
+    if (run_dir / "frozen_meta_protocol.json").is_file() or (run_dir / "prisma_flow.json").is_file():
+        track = "meta_analysis"
+    elif (run_dir / "frozen_protocol.json").is_file():
+        track = "methodology"
+    else:
+        track = "empirical"
+    # 1. Check frozen_protocol / frozen_meta_protocol / research_spec / empirical_gap_memo / gap_memo (top-level, protocol, and extra)
     for fn, keys in (
+        ("frozen_meta_protocol.json", ("target_venue", "venue", "target_journal")),
+        ("meta_gap_memo.json", ("target_venue", "venue", "target_journal")),
         ("frozen_protocol.json", ("target_venue", "venue", "target_journal")),
         ("frozen_empirical_design.json", ("target_venue", "venue", "target_journal")),
         ("gap_memo.json", ("target_venue", "venue", "target_journal")),
@@ -349,6 +369,16 @@ def _normalize_venue_key(raw: str) -> str:
         "jem": "JEM",
         "journal of research on educational effectiveness": "JREE",
         "jree": "JREE",
+        "research synthesis methods": "RESEARCH_SYNTHESIS_METHODS",
+        "rsm": "RESEARCH_SYNTHESIS_METHODS",
+        "research_synthesis_methods": "RESEARCH_SYNTHESIS_METHODS",
+        "psychological bulletin": "PSYCHOLOGICAL_BULLETIN",
+        "psych_bull": "PSYCHOLOGICAL_BULLETIN",
+        "pbull": "PSYCHOLOGICAL_BULLETIN",
+        "psychological_bulletin": "PSYCHOLOGICAL_BULLETIN",
+        "review of educational research": "REVIEW_OF_EDUCATIONAL_RESEARCH",
+        "rer": "REVIEW_OF_EDUCATIONAL_RESEARCH",
+        "review_of_educational_research": "REVIEW_OF_EDUCATIONAL_RESEARCH",
         "journal of educational data mining": "JEDM",
         "jedm": "JEDM",
         "journal of learning analytics": "JLA",

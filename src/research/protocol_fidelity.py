@@ -323,6 +323,11 @@ def _extract_ast_signatures(py_source: str) -> tuple[list[str], list[str], str]:
         "survey_glm",
         "lavaan_sam_croon",
         "mice_barnard_rubin",
+        "metafor_che_cr2",
+        "metafor_3level_reml",
+        "metafor_naive_uni_hksj",
+        "metafor_3psm",
+        "metafor_pet_peese",
         "ref_cran_lme4_cr2",
         "ref_cran_survey_glm",
         "ref_cran_mice_pool",
@@ -521,7 +526,7 @@ def verify_protocol_code_ast_fidelity(
         explicitly_allows_dl = any(tok in methods_spec for tok in ("dersimonian", "method-of-moments", "closed-form empirical bayes"))
         has_true_reml_call = (
             any(tok in call_set_lower for tok in ("mixedlm", "mixedlm.from_formula", "ref_mixedlm_random_intercept", "ref_cran_lme4_cr2", "run_cran_monte_carlo_batch"))
-            or any(tok in cran_hits for tok in ("lme4_reml", "lme4_cr2", "ref_cran_lme4_cr2"))
+            or any(tok in cran_hits for tok in ("lme4_reml", "lme4_cr2", "ref_cran_lme4_cr2", "metafor_che_cr2", "metafor_3level_reml", "metafor_naive_uni_hksj"))
             or ("scipy.optimize" in call_set_lower and "reml" in code_lower)
             or ("minimize_scalar" in call_set_lower and "reml" in code_lower)
             or ("minimize" in call_set_lower and "reml" in code_lower)

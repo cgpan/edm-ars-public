@@ -973,3 +973,234 @@ works:
     tags: ["dag", "collider", "backdoor", "causal_soo", "identification", "mediation"]
     abstract: "Formalizes structural causal models, directed acyclic graphs, back-door and front-door identification criteria, and collider-conditioning bias."
 
+
+  # --- V12 Meta-Analysis, Research Synthesis, RVE/CHE, MASEM, NMA & Publication Bias Classics ---
+  - bib_key: hedges1981distribution
+    entry_type: article
+    authors: ["Larry V. Hedges"]
+    title: "Distribution Theory for Glass's Estimator of Effect Size and Related Estimators"
+    venue: "Journal of Educational Statistics"
+    year: 1981
+    volume: "6"
+    number: "2"
+    pages: "107--128"
+    doi: "10.3102/10769986006002107"
+    tags: ["meta_analysis", "smd", "hedges_g", "effect_size", "education", "psychology"]
+    abstract: "Derives the exact noncentral-t distribution of standardized mean difference estimators and introduces the small-sample unbiased correction factor J(df) yielding Hedges g and its exact sampling variance."
+
+  - bib_key: dersimonian1986meta
+    entry_type: article
+    authors: ["Rebecca DerSimonian", "Nan Laird"]
+    title: "Meta-Analysis in Clinical Trials"
+    venue: "Controlled Clinical Trials"
+    year: 1986
+    volume: "7"
+    number: "3"
+    pages: "177--188"
+    doi: "10.1016/0197-2456(86)90046-2"
+    tags: ["meta_analysis", "random_effects", "heterogeneity", "clinical", "biostatistics"]
+    abstract: "Introduces the classical non-iterative method-of-moments random-effects meta-analysis estimator incorporating Cochran Q between-study variance into inverse-variance study weights."
+
+  - bib_key: vevea1995general
+    entry_type: article
+    authors: ["Jack L. Vevea", "Larry V. Hedges"]
+    title: "A General Linear Model for Estimating Effect Size in the Presence of Publication Bias"
+    venue: "Psychometrika"
+    year: 1995
+    volume: "60"
+    number: "3"
+    pages: "419--435"
+    doi: "10.1007/BF02294384"
+    tags: ["meta_analysis", "publication_bias", "selection_model", "3psm", "vevea_hedges", "psychometrics"]
+    abstract: "Formulates maximum-likelihood step-function weight selection models (including the three-parameter selection model, 3PSM) that jointly estimate random-effects mean, heterogeneity variance, and p-value interval selection weights."
+
+  - bib_key: hedges2007effect
+    entry_type: article
+    authors: ["Larry V. Hedges"]
+    title: "Effect Sizes in Cluster-Randomized Designs"
+    venue: "Journal of Educational and Behavioral Statistics"
+    year: 2007
+    volume: "32"
+    number: "4"
+    pages: "341--370"
+    doi: "10.3102/1076998606298043"
+    tags: ["meta_analysis", "cluster_rct", "design_effect", "icc", "smd", "education"]
+    abstract: "Derives total-variance, between-cluster, and within-cluster standardized mean difference estimators and intra-cluster correlation design-effect sampling variance adjustments for cluster-randomized primary trials."
+
+  - bib_key: hedges2010robust
+    entry_type: article
+    authors: ["Larry V. Hedges", "Elizabeth Tipton", "Matthew C. Johnson"]
+    title: "Robust Variance Estimation in Meta-Regression With Dependent Effect Size Estimates"
+    venue: "Research Synthesis Methods"
+    year: 2010
+    volume: "1"
+    number: "1"
+    pages: "39--65"
+    doi: "10.1002/jrsm.5"
+    tags: ["meta_analysis", "rve", "dependent_effects", "cluster_robust", "meta_regression", "rsm"]
+    abstract: "Establishes cluster-robust variance estimation (RVE) for meta-analysis and meta-regression when primary studies contribute multiple correlated or hierarchical effect-size estimates with unknown within-study covariance structures."
+
+  - bib_key: viechtbauer2010conducting
+    entry_type: article
+    authors: ["Wolfgang Viechtbauer"]
+    title: "Conducting Meta-Analyses in R With the metafor Package"
+    venue: "Journal of Statistical Software"
+    year: 2010
+    volume: "36"
+    number: "3"
+    pages: "1--48"
+    doi: "10.18637/jss.v036.i03"
+    tags: ["meta_analysis", "metafor", "reml", "software", "heterogeneity", "meta_regression"]
+    abstract: "Presents the metafor R framework for effect-size calculation (escalc), univariate and multilevel REML mixed-effects meta-analysis (rma.uni, rma.mv), binomial-normal GLMMs, profile-likelihood variance CIs, and influence diagnostics."
+
+  - bib_key: cheung2014modeling
+    entry_type: article
+    authors: ["Mike W.-L. Cheung"]
+    title: "Modeling Dependent Effect Sizes With Three-Level Meta-Analyses: A Structural Equation Modeling Approach"
+    venue: "Psychological Methods"
+    year: 2014
+    volume: "19"
+    number: "2"
+    pages: "211--229"
+    doi: "10.1037/a0032968"
+    tags: ["meta_analysis", "three_level", "dependent_effects", "multilevel", "i2_multilevel", "psychology"]
+    abstract: "Formalizes three-level random-effects meta-analysis partitioning total heterogeneity into Level-2 within-study variance and Level-3 between-study variance alongside multilevel I-squared decompositions."
+
+  - bib_key: cheung2015meta
+    entry_type: book
+    authors: ["Mike W.-L. Cheung"]
+    title: "Meta-Analysis: A Structural Equation Modeling Approach"
+    venue: "John Wiley & Sons"
+    publisher: "John Wiley & Sons"
+    year: 2015
+    doi: "10.1002/9781118957813"
+    tags: ["meta_analysis", "masem", "tssem", "sem", "lavaan", "correlation_matrix", "psychometrics"]
+    abstract: "Develops Two-Stage Structural Equation Modeling (TSSEM / MASEM) pooling correlation matrices in Stage 1 with asymptotic sampling covariance matrix V_r and fitting confirmatory path, factor, and mediation models via weighted least squares in Stage 2."
+
+  - bib_key: stanley2014meta
+    entry_type: article
+    authors: ["T. D. Stanley", "Hristos Doucouliagos"]
+    title: "Meta-Regression Approximations to Reduce Publication Selection Bias"
+    venue: "Research Synthesis Methods"
+    year: 2014
+    volume: "5"
+    number: "1"
+    pages: "60--78"
+    doi: "10.1002/jrsm.1095"
+    tags: ["meta_analysis", "publication_bias", "pet_peese", "egger", "rsm"]
+    abstract: "Derives the Precision-Effect Test and Precision-Effect Estimate with Standard Error (PET-PEESE) conditional meta-regression approximation to Taylor-expanded Heckman selection bias and documents finite-sample boundary conditions."
+
+  - bib_key: tannersmith2014robust
+    entry_type: article
+    authors: ["Emily E. Tanner-Smith", "Elizabeth Tipton"]
+    title: "Robust Variance Estimation With Dependent Effect Sizes: Practical Considerations Including a Software Tutorial in Stata and SPSS"
+    venue: "Research Synthesis Methods"
+    year: 2014
+    volume: "5"
+    number: "1"
+    pages: "13--30"
+    doi: "10.1002/jrsm.1091"
+    tags: ["meta_analysis", "rve", "cr2", "satterthwaite", "dependent_effects", "rsm"]
+    abstract: "Provides applied guidelines for small-sample Satterthwaite degrees-of-freedom corrections in RVE meta-regression, establishing the df_Satt < 4 reliability threshold below which nominal Type I error control breaks down."
+
+  - bib_key: rucker2015ranking
+    entry_type: article
+    authors: ["Gerta Rucker", "Guido Schwarzer"]
+    title: "Ranking Treatments in Frequentist Network Meta-Analysis Works Without Resampling Methods"
+    venue: "BMC Medical Research Methodology"
+    year: 2015
+    volume: "15"
+    pages: "58"
+    doi: "10.1186/s12874-015-0060-8"
+    tags: ["meta_analysis", "nma", "netmeta", "network_meta_analysis", "p_score", "clinical"]
+    abstract: "Introduces frequentist P-scores in graph-theoretical network meta-analysis (netmeta) as an analytical closed-form analog to Bayesian SUCRA rankings without requiring MCMC resampling."
+
+  - bib_key: inthout2016plea
+    entry_type: article
+    authors: ["Joanna IntHout", "John P. A. Ioannidis", "Maroeska M. Rovers", "Jelle J. Goeman"]
+    title: "Plea for Routinely Presenting Prediction Intervals in Meta-Analysis"
+    venue: "BMJ Open"
+    year: 2016
+    volume: "6"
+    number: "7"
+    pages: "e010247"
+    doi: "10.1136/bmjopen-2015-010247"
+    tags: ["meta_analysis", "prediction_interval", "heterogeneity", "hksj", "clinical"]
+    abstract: "Demonstrates that 95% confidence intervals around a pooled mean conceal substantial between-study dispersion and establishes routine reporting of 95% prediction intervals to convey expected true effects in new populations."
+
+  - bib_key: borenstein2017basics
+    entry_type: article
+    authors: ["Michael Borenstein", "Julian P. T. Higgins", "Larry V. Hedges", "Hannah R. Rothstein"]
+    title: "Basics of Meta-Analysis: I-Squared Is Not an Absolute Measure of Heterogeneity"
+    venue: "Research Synthesis Methods"
+    year: 2017
+    volume: "8"
+    number: "1"
+    pages: "5--18"
+    doi: "10.1002/jrsm.1230"
+    tags: ["meta_analysis", "heterogeneity", "i2_interpretation", "prediction_interval", "tau", "rsm"]
+    abstract: "Clarifies that I-squared is a dimensionless proportion of observed variance rather than an absolute measure of effect-size dispersion, proving that large primary samples produce high I-squared even when true tau is tiny and motivating prediction intervals."
+
+  - bib_key: appelbaum2018journal
+    entry_type: article
+    authors: ["Mark Appelbaum", "Harris Cooper", "Rex B. Kline", "Evan Mayo-Wilson", "Arthur M. Nezu", "Stephen M. Rao"]
+    title: "Journal Article Reporting Standards for Quantitative Research in Psychology: The APA Publications and Communications Board Task Force Report"
+    venue: "American Psychologist"
+    year: 2018
+    volume: "73"
+    number: "1"
+    pages: "3--25"
+    doi: "10.1037/amp0000191"
+    tags: ["meta_analysis", "mars", "jars", "reporting_standards", "psychology"]
+    abstract: "Defines official APA Journal Article Reporting Standards (JARS-Quant) and Meta-Analysis Reporting Standards (MARS), mandating transparent study-flow accounting, coding reliability, polarity definitions, variance components, and publication-bias analyses."
+
+  - bib_key: pustejovsky2019testing
+    entry_type: article
+    authors: ["James E. Pustejovsky", "Melissa A. Rodgers"]
+    title: "Testing for Funnel Plot Asymmetry of Standardized Mean Differences"
+    venue: "Research Synthesis Methods"
+    year: 2019
+    volume: "10"
+    number: "1"
+    pages: "57--71"
+    doi: "10.1002/jrsm.1332"
+    tags: ["meta_analysis", "publication_bias", "egger", "pustejovsky_rodgers", "smd", "rsm"]
+    abstract: "Proves that plug-in SMD sampling variances covary artifactually with SMD point estimates even under zero selective publication, and derives variance-stabilized sample-size precision tests compatible with RVE that restore nominal Type I error."
+
+  - bib_key: mathur2020sensitivity
+    entry_type: article
+    authors: ["Maya B. Mathur", "Tyler J. VanderWeele"]
+    title: "Sensitivity Analysis for Publication Bias in Meta-Analyses"
+    venue: "Journal of the Royal Statistical Society: Series C (Applied Statistics)"
+    year: 2020
+    volume: "69"
+    number: "5"
+    pages: "1091--1119"
+    doi: "10.1111/rssc.12440"
+    tags: ["meta_analysis", "publication_bias", "s_value", "nonaffirmative", "mathur_vanderweele"]
+    abstract: "Develops distribution-free worst-case and selection-ratio sensitivity bounds (s-values and non-affirmative study pooling) quantifying how strongly publication must favor statistically significant results to attenuate a pooled meta-analytic effect."
+
+  - bib_key: page2021prisma
+    entry_type: article
+    authors: ["Matthew J. Page", "Joanne E. McKenzie", "Patrick M. Bossuyt", "Isabelle Boutron", "Tammy C. Hoffmann", "Cynthia D. Mulrow", "Larissa Shamseer", "Jennifer M. Tetzlaff", "Elie A. Akl", "Sue E. Brennan", "Roger Chou", "Julie Glanville", "Jeremy M. Grimshaw", "Asbjorn Hrobjartsson", "Manoj M. Lalu", "Tianjing Li", "Elizabeth W. Loder", "Evan Mayo-Wilson", "Steve McDonald", "Luke A. McGuinness", "Lesley A. Stewart", "James Thomas", "Andrea C. Tricco", "Vivian A. Welch", "Penny Whiting", "David Moher"]
+    title: "The PRISMA 2020 Statement: An Updated Guideline for Reporting Systematic Reviews"
+    venue: "BMJ"
+    year: 2021
+    volume: "372"
+    pages: "n71"
+    doi: "10.1136/bmj.n71"
+    tags: ["meta_analysis", "prisma", "systematic_review", "reporting_standards"]
+    abstract: "Establishes the 27-item PRISMA 2020 reporting checklist and four-phase flow diagram governing study identification, deduplication, title/abstract screening, retrieval, full-text exclusion accounting, and synthesis transparency."
+
+  - bib_key: pustejovsky2022meta
+    entry_type: article
+    authors: ["James E. Pustejovsky", "Elizabeth Tipton"]
+    title: "Meta-Analysis With Robust Variance Estimation: Expanding the Scale and Scope of Working Models"
+    venue: "Prevention Science"
+    year: 2022
+    volume: "23"
+    number: "3"
+    pages: "425--438"
+    doi: "10.1007/s11121-021-01246-3"
+    tags: ["meta_analysis", "che", "rve", "cr2", "satterthwaite", "dependent_effects", "clubsandwich"]
+    abstract: "Introduces Correlated and Hierarchical Effects (CHE) working models combining imputed block-diagonal within-study sampling covariance matrices V(rho) with three-level REML random effects and clubSandwich CR2 small-sample Satterthwaite inference."

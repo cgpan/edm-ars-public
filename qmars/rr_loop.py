@@ -77,7 +77,12 @@ from src.research.venue_parity import (
     find_math_escaping_corruptions,
 )
 
-DEFAULT_V11_CLI_PROFILE = REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml"
+DEFAULT_V12_CLI_PROFILE = REPO_ROOT / "runs" / "v12_qmars_claude_cli_sonnet_haiku.yaml"
+DEFAULT_V11_CLI_PROFILE = (
+    DEFAULT_V12_CLI_PROFILE
+    if DEFAULT_V12_CLI_PROFILE.is_file()
+    else (REPO_ROOT / "runs" / "v11_qmars_claude_cli_sonnet_haiku.yaml")
+)
 
 _VAL_MACRO_RE = re.compile(r"\\val\s*\{([^{}]+)\}")
 _CITE_CMD_RE = re.compile(
@@ -223,6 +228,8 @@ def _infer_section_slug(title: str, label: str, idx: int) -> str:
         return "methods"
     if "emp" in lbl or "illustration" in t or "application" in t:
         return "empirical"
+    if "sens" in lbl or "bias" in t or "triangulat" in t or "robustness" in t:
+        return "sensitivity"
     if "res" in lbl or "finding" in t or "result" in t:
         return "results"
     if "disc" in lbl or "conclu" in t or "guidance" in t or "implication" in t:
@@ -1215,12 +1222,28 @@ def _execute_live_llm_rr_cycle(
     proto_txt = (
         _load_json_str("frozen_protocol.json", 18000)
         if eff_track == "methodology"
-        else _load_json_str("research_spec.json", 14000)
+        else (
+            _load_json_str("frozen_meta_protocol.json", 16000)
+            if eff_track == "meta_analysis"
+            else _load_json_str("research_spec.json", 14000)
+        )
     )
-    pf_txt = _load_json_str("protocol_fidelity_report.json", 10000)
+    pf_txt = (
+        _load_json_str("prisma_flow.json", 10000)
+        if eff_track == "meta_analysis"
+        else _load_json_str("protocol_fidelity_report.json", 10000)
+    )
     sym_txt = _load_json_str("symbolic_proof_report.json", 10000)
-    hp_txt = _load_json_str("heterogeneity_placebo_results.json", 12000)
-    sens_txt = _load_json_str("sensitivity_results.json", 10000)
+    hp_txt = (
+        _load_json_str("claim_ledger.json", 12000)
+        if eff_track == "meta_analysis"
+        else _load_json_str("heterogeneity_placebo_results.json", 12000)
+    )
+    sens_txt = (
+        _load_json_str("results.json", 14000)
+        if eff_track == "meta_analysis"
+        else _load_json_str("sensitivity_results.json", 10000)
+    )
     res_obj: dict[str, Any] = {}
     if (rdir / "results.json").is_file():
         try:
@@ -1253,22 +1276,38 @@ def _execute_live_llm_rr_cycle(
         or any(tok in s.title.lower() for tok in ("method", "data", "design", "identif", "strateg", "estimat"))
     ) or sections[0].full_text()[:20000]
 
-    cran_meta = res_obj.get("cran_batch_metadata") or {}
-    r1_sys = (
-        f"You are Referee 1 (Mathematical Statistician & Protocol Auditor) for {eff_venue}. "
-        "Audit the Theory and Methods sections against the frozen protocol/research spec, "
-        "AST protocol-code fidelity report, CRAN execution metadata, and SymPy symbolic proof report. "
-        "Flag ANY discrepancy between executed code and prose (for example, stale prose describing "
-        "a closed-form DerSimonian-Laird substitute when genuine CRAN lme4::lmer REML + clubSandwich CR2 "
-        "was executed), imprecise asymptotic/finite-sample variance notation, or missing narrative linkage "
-        "to the SymPy-verified theoretical propositions. "
-        f"Assign each critique a `target_section` chosen strictly from {available_slugs}. "
-        "Return ONLY valid JSON:\n"
-        '{"referee": "Referee 1 (Mathematical Statistician)", '
-        '"overall_assessment": "2-sentence rigorous mathematical assessment.", '
-        '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "major", '
-        '"target_section": "methods", "critique": "...", "required_action": "..."}]}'
-    )
+    cran_meta = res_obj.get("cran_batch_metadata") or res_obj.get("r_packages") or {}
+    if eff_track == "meta_analysis":
+        r1_sys = (
+            f"You are Referee 1 (Research Synthesis Statistician) for {eff_venue}. "
+            "Audit the Conceptual/Statistical Model and Synthesis Methods sections against `frozen_meta_protocol.json`, "
+            "`results.json`, and `symbolic_proof_report.json`. Critique any imprecision in effect-size calculus, "
+            "outcome polarity harmonization, 3-level CHE working covariance V(rho) + clubSandwich CR2 Satterthwaite "
+            "degrees of freedom (or Stage 1/2 WLS NACOV in MASEM; multi-arm correlation & inconsistency in NMA), "
+            "95% Prediction Interval vs. multilevel I-squared formulation, or narrative linkage to SymPy Propositions 8--9. "
+            f"Assign each critique a `target_section` chosen strictly from {available_slugs}. "
+            "Return ONLY valid JSON:\n"
+            '{"referee": "Referee 1 (Research Synthesis Statistician)", '
+            '"overall_assessment": "2-sentence statistical synthesis assessment.", '
+            '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "major", '
+            '"target_section": "methods", "critique": "...", "required_action": "..."}]}'
+        )
+    else:
+        r1_sys = (
+            f"You are Referee 1 (Mathematical Statistician & Protocol Auditor) for {eff_venue}. "
+            "Audit the Theory and Methods sections against the frozen protocol/research spec, "
+            "AST protocol-code fidelity report, CRAN execution metadata, and SymPy symbolic proof report. "
+            "Flag ANY discrepancy between executed code and prose (for example, stale prose describing "
+            "a closed-form DerSimonian-Laird substitute when genuine CRAN lme4::lmer REML + clubSandwich CR2 "
+            "was executed), imprecise asymptotic/finite-sample variance notation, or missing narrative linkage "
+            "to the SymPy-verified theoretical propositions. "
+            f"Assign each critique a `target_section` chosen strictly from {available_slugs}. "
+            "Return ONLY valid JSON:\n"
+            '{"referee": "Referee 1 (Mathematical Statistician)", '
+            '"overall_assessment": "2-sentence rigorous mathematical assessment.", '
+            '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "major", '
+            '"target_section": "methods", "critique": "...", "required_action": "..."}]}'
+        )
     r1_usr = (
         f"AVAILABLE SECTION SLUGS: {available_slugs}\n"
         f"CRAN BATCH EXECUTION METADATA: {json.dumps(cran_meta, indent=2)}\n"
@@ -1285,24 +1324,40 @@ def _execute_live_llm_rr_cycle(
     r2_sections_txt = "\n\n".join(
         f"=== SECTION [{s.slug}]: {s.title} ===\n{s.full_text()[:22000]}"
         for s in sections
-        if s.slug in ("introduction", "literature", "results", "empirical", "discussion")
+        if s.slug in ("introduction", "literature", "results", "sensitivity", "empirical", "discussion")
     ) or "\n\n".join(s.full_text()[:15000] for s in sections)
 
-    r2_sys = (
-        f"You are Referee 2 (Applied Domain & Causal Identification Scholar) for {eff_venue}. "
-        "Critique substantive domain framing, identification assumptions and observational/experimental "
-        "scope boundaries, practitioner decision guidance, first-person singular ('I') slips, "
-        "corpus-median (P50) word/citation depth gaps from `venue_parity_report`, and substantive "
-        "interpretation of empirical sensitivity/heterogeneity findings (Table 3 subgroup moderation "
-        "BH-FDR q-values & negative-control placebo falsification, M=20 Barnard-Rubin MICE, or "
-        "empirical illustration divergence). "
-        f"Assign each critique a `target_section` chosen strictly from {available_slugs}. "
-        "Return ONLY valid JSON:\n"
-        '{"referee": "Referee 2 (Domain & Identification Scholar)", '
-        '"overall_assessment": "2-sentence substantive domain assessment.", '
-        '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "major", '
-        '"target_section": "discussion", "critique": "...", "required_action": "..."}]}'
-    )
+    if eff_track == "meta_analysis":
+        r2_sys = (
+            f"You are Referee 2 (PRISMA/MARS & Substantive Coding Auditor) for {eff_venue}. "
+            "Critique PRISMA 2020 study-flow transparency, primary-design inferential boundaries (associational vs. causal), "
+            "substantive interpretation of the 95% Prediction Interval (ensuring I-squared is NEVER described as absolute "
+            "heterogeneity), ecological-fallacy guardrails on study-level meta-regression moderators, df_Satt < 4.0 cautions, "
+            "joint interpretation of the 4-method publication-bias triangulation battery (modified Egger CR2, Vevea-Hedges 3PSM, "
+            "PET-PEESE, Mathur-VanderWeele s-value), and corpus-median (P50) word/citation depth from `venue_parity_report`. "
+            f"Assign each critique a `target_section` chosen strictly from {available_slugs}. "
+            "Return ONLY valid JSON:\n"
+            '{"referee": "Referee 2 (PRISMA/MARS & Coding Auditor)", '
+            '"overall_assessment": "2-sentence PRISMA/MARS synthesis assessment.", '
+            '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "major", '
+            '"target_section": "discussion", "critique": "...", "required_action": "..."}]}'
+        )
+    else:
+        r2_sys = (
+            f"You are Referee 2 (Applied Domain & Causal Identification Scholar) for {eff_venue}. "
+            "Critique substantive domain framing, identification assumptions and observational/experimental "
+            "scope boundaries, practitioner decision guidance, first-person singular ('I') slips, "
+            "corpus-median (P50) word/citation depth gaps from `venue_parity_report`, and substantive "
+            "interpretation of empirical sensitivity/heterogeneity findings (Table 3 subgroup moderation "
+            "BH-FDR q-values & negative-control placebo falsification, M=20 Barnard-Rubin MICE, or "
+            "empirical illustration divergence). "
+            f"Assign each critique a `target_section` chosen strictly from {available_slugs}. "
+            "Return ONLY valid JSON:\n"
+            '{"referee": "Referee 2 (Domain & Identification Scholar)", '
+            '"overall_assessment": "2-sentence substantive domain assessment.", '
+            '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "major", '
+            '"target_section": "discussion", "critique": "...", "required_action": "..."}]}'
+        )
     r2_usr = (
         f"AVAILABLE SECTION SLUGS: {available_slugs}\n"
         f"UNCITED VERIFIED BIBTEX KEYS AVAILABLE IN references.bib: {uncited_bib_keys[:30]}\n"
@@ -1323,15 +1378,24 @@ def _execute_live_llm_rr_cycle(
     r3_disp_clause = (
         "figure/table caption accuracy (including 100%-scenario 2D faceted lattice descriptions), "
         if eff_track == "methodology"
-        else "figure/table caption accuracy across displayed empirical balance, overlap, and forest plots, "
+        else (
+            "PRISMA 2020 flow, Forest plot outer 95% Prediction Interval whiskers & pagination, Contour Funnel, and Sensitivity figure/table caption accuracy, "
+            if eff_track == "meta_analysis"
+            else "figure/table caption accuracy across displayed empirical balance, overlap, and forest plots, "
+        )
+    )
+    r3_role_lbl = (
+        "Referee 3 (Forest/Funnel Visual & Falsifier Editor)"
+        if eff_track == "meta_analysis"
+        else "Referee 3 (Graphics & Reproducibility Editor)"
     )
     r3_sys = (
-        f"You are Referee 3 (Graphics, Copy & Reproducibility Editor) for {eff_venue}. "
+        f"You are {r3_role_lbl} for {eff_venue}. "
         "Synthesize the PyMuPDF vector visual geometry report, the `--text-mode` post-hoc claim-to-record "
         f"falsifier findings, {r3_disp_clause}and voice/copy consistency into 1-3 concrete action items. "
         f"Assign each item a `target_section` from {available_slugs}. "
         "Return ONLY valid JSON:\n"
-        '{"referee": "Referee 3 (Graphics & Reproducibility Editor)", '
+        f'{{"referee": "{r3_role_lbl}", '
         '"overall_assessment": "2-sentence display & reproducibility assessment.", '
         '"items": [{"code": "UPPER_SNAKE_CODE", "severity": "minor", '
         '"target_section": "results", "critique": "...", "required_action": "..."}]}'
@@ -1411,7 +1475,11 @@ def _execute_live_llm_rr_cycle(
         "weaving Table 3 subgroup moderation (BH-FDR q-values) & negative-control placebo falsification "
         "and M=20 Barnard-Rubin MICE sensitivity results where executed, "
         if eff_track == "empirical"
-        else "aligning regime-conditional Monte Carlo and empirical-illustration interpretation strictly with recorded `\\val{}` metrics (NEVER invent unexecuted analyses such as MICE imputation if not in `results.json`, and NEVER declare post-results exploratory deviations when `results.json` has `exploratory_deviation: false`), "
+        else (
+            "aligning PRISMA 2020 counts, 3-level CHE + CR2 Satterthwaite df_Satt (< 4 cautions), 95% Prediction Interval vs. multilevel I-squared distinction, ecological-fallacy moderator boundaries, and 4-method publication-bias triangulation strictly with recorded `\\val{}` macros, "
+            if eff_track == "meta_analysis"
+            else "aligning regime-conditional Monte Carlo and empirical-illustration interpretation strictly with recorded `\\val{}` metrics (NEVER invent unexecuted analyses such as MICE imputation if not in `results.json`, and NEVER declare post-results exploratory deviations when `results.json` has `exploratory_deviation: false`), "
+        )
     )
     ae_sys = (
         f"You are the Associate Editor for {eff_venue} synthesizing Referee 1, Referee 2, and Referee 3 "
@@ -1802,6 +1870,19 @@ def run_adversarial_rr_revision(
                     required_action="Upgrade chained multiple imputation to M = 20 Barnard-Rubin draws and record explicit overlap-trimming bounds.",
                 )
             )
+    elif eff_track == "meta_analysis":
+        if not (rdir / "claim_ledger.json").is_file() or not (rdir / "figures" / "meta_fig2_forest.pdf").is_file():
+            items.append(
+                RefereeActionItem(
+                    item_id="R2.1",
+                    referee="Referee 2 (PRISMA/MARS & Coding Auditor)",
+                    code="META_DISPLAYS_AND_CLAIM_CARDS_AUDIT",
+                    severity="minor",
+                    target_section="results",
+                    critique="Ensure all 4 synthesis tables, 4 vector PDFs (with 95% PI whiskers), and 5 CLM_META_* Claim Cards are sealed.",
+                    required_action="Compile synthesis displays and epistemic claim cards.",
+                )
+            )
     else:
         emp_ill = (
             res_obj.get("empirical_illustration")
@@ -1944,6 +2025,19 @@ def run_adversarial_rr_revision(
                     "with zero PyMuPDF text-box overlaps."
                 )
                 it.evidence_artifact = "figures/sim_fig1_performance.pdf"
+
+    if eff_track == "meta_analysis":
+        from src.meta_claim_cards import compile_meta_claim_ledger
+        from src.meta_displays import compile_meta_displays
+
+        if (rdir / "results.json").is_file() and (rdir / "prisma_flow.json").is_file():
+            compile_meta_displays(rdir)
+            compile_meta_claim_ledger(rdir)
+            for it in items:
+                if it.code == "META_DISPLAYS_AND_CLAIM_CARDS_AUDIT":
+                    it.resolved = True
+                    it.resolution_summary = "Compiled all 4 locked booktabs tables, 4 vector PDFs, and 5 CLM_META_* Claim Cards."
+                    it.evidence_artifact = "claim_ledger.json"
 
     if eff_track == "empirical":
         emp_csv, emp_meta = _detect_empirical_csv_and_columns(rdir)
@@ -2301,6 +2395,7 @@ def run_adversarial_rr_revision(
             "v7_posthoc_falsifier_deepseek.json",
             "v8_methods_review_gate.json",
             "v9_empirical_review_gate.json",
+            "v12_meta_review_gate.json",
         ):
             gp = rdir / gname
             if gp.is_file():
@@ -2370,7 +2465,10 @@ def run_adversarial_rr_revision(
     )
     resp_paths = _compile_response_to_reviewers(rdir, letter, compile_pdf=compile_pdf)
 
-    emit_provenance_bundle(rdir, track="methodology" if eff_track == "methodology" else "empirical")
+    emit_provenance_bundle(
+        rdir,
+        track=eff_track if eff_track in ("methodology", "empirical", "meta_analysis") else "empirical",
+    )
     vb = verify_pipeline_bundle(rdir)
 
     return {

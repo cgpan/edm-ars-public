@@ -985,6 +985,14 @@ def run_venue_parity_loop(
                 selected_ids=candidate_ids or [1],
                 note="Auto-confirmed via qmars run-loop --hands-off",
             )
+        elif track == "meta_analysis":
+            from qmars.meta_analysis import confirm_meta_analysis_candidates
+
+            confirm_meta_analysis_candidates(
+                work_dir=wdir,
+                selected_ids=candidate_ids or [1],
+                note="Auto-confirmed via qmars run-loop --hands-off",
+            )
         else:
             confirm_gap_candidates(
                 work_dir=wdir,
@@ -1016,7 +1024,49 @@ def run_venue_parity_loop(
         }
         all_cids_converged = True
 
-        if track == "empirical":
+        if track == "meta_analysis":
+            from qmars.meta_analysis import run_meta_analysis_downstream
+            from src.research.meta_review_gate import score_meta_analysis_study
+
+            run_meta_analysis_downstream(
+                work_dir=wdir,
+                router=router,
+                stages=("freeze", "execute", "manuscript", "audit"),
+                candidate_ids=targets,
+                venue=eff_venue,
+                compile_pdf=compile_pdf,
+                preregister=preregister,
+                resume=False,
+                repo_root=REPO_ROOT,
+            )
+            st = load_session_state(wdir)
+            for cid in targets:
+                cdir = Path(st["candidate_dirs"][str(cid)])
+                parity = comparator.evaluate(cdir, venue=eff_venue, track="meta_analysis")
+                (cdir / "venue_parity_report.json").write_text(
+                    json.dumps(parity.to_dict(), indent=2) + "\n", encoding="utf-8"
+                )
+                gate = score_meta_analysis_study(cdir, router=router)
+                gate.save(cdir / "v12_meta_review_gate.json")
+                emit_provenance_bundle(cdir, track="meta_analysis")
+                vbundle = verify_pipeline_bundle(cdir)
+                cid_ok = bool(parity.passed and gate.passed and vbundle["verified"])
+                if not cid_ok:
+                    all_cids_converged = False
+                cycle_rec["candidates"][str(cid)] = {
+                    "candidate_dir": str(cdir),
+                    "converged": cid_ok,
+                    "parity_passed": parity.passed,
+                    "parity_score": parity.parity_score,
+                    "parity_errors": parity.error_count,
+                    "review_gate_passed": gate.passed,
+                    "review_gate_median": gate.overall_median,
+                    "provenance_verified": vbundle["verified"],
+                    "stage_routing_plan": parity.stage_routing_plan,
+                    "limitations_delta": parity.limitations_delta,
+                    "repair_plan": {},
+                }
+        elif track == "empirical":
             eff_prereg = bool(st.get("preregister", False) if preregister is None else preregister)
             for cid in targets:
                 cdir = Path(st["candidate_dirs"][str(cid)])

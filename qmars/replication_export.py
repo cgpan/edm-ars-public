@@ -90,6 +90,16 @@ def export_replication_package(
             arms = [str(a) for a in ((proto.get("extra") or {}).get("arms") or [])]
         except (OSError, ValueError):
             pass
+    elif (rdir / "frozen_meta_protocol.json").is_file():
+        try:
+            fmp = json.loads((rdir / "frozen_meta_protocol.json").read_text(encoding="utf-8"))
+            lock_sha = str(fmp.get("protocol_sha256") or "")
+            mproto = fmp.get("protocol") if isinstance(fmp.get("protocol"), Mapping) else fmp
+            title = str(mproto.get("study_title") or title)
+            estimand = str(mproto.get("effect_measure") or estimand)
+            arms = [str(mproto.get("synthesis_mode") or "pairwise_che"), "CR2_Satterthwaite"]
+        except (OSError, ValueError):
+            pass
     elif (rdir / "frozen_empirical_design.json").is_file():
         try:
             fd = json.loads((rdir / "frozen_empirical_design.json").read_text(encoding="utf-8"))
@@ -112,7 +122,7 @@ def export_replication_package(
 
     # Copy generated simulation or empirical script if present so package is self-contained
     copied_scripts: list[str] = []
-    for sname in ("generated_sim.py", "generated_empirical.py", "frozen_protocol.json", "frozen_empirical_design.json"):
+    for sname in ("generated_sim.py", "generated_empirical.py", "frozen_protocol.json", "frozen_empirical_design.json", "frozen_meta_protocol.json", "prisma_flow.json"):
         src_p = rdir / sname
         if src_p.is_file():
             shutil.copy2(src_p, pkg_dir / sname)

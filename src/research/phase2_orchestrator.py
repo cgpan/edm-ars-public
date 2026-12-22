@@ -3177,11 +3177,12 @@ def audit_candidate_pdf(
     sonnet_report: dict[str, Any] | None = None
     if certify_sonnet:
         def _run_an_falsifier() -> dict[str, Any]:
+            cert_route_model = router.resolve_route("final_sonnet_cert").model or "claude-sonnet-5-5"
             if is_cli_backend and isinstance(ds_report, dict) and ds_report.get("provider") == "anthropic":
-                # Avoid redundant duplicate text-mode Sonnet CLI audit when pdf_falsifier_loop already ran Sonnet 5.5 on identical PDF
+                # Avoid redundant duplicate text-mode Sonnet CLI audit when pdf_falsifier_loop already ran Sonnet on identical PDF
                 pdf_cur = cdir / "paper.pdf"
                 cur_sha = hashlib.sha256(pdf_cur.read_bytes()).hexdigest() if pdf_cur.is_file() else ""
-                if cur_sha and ds_report.get("paper_pdf_sha256") == cur_sha and ds_report.get("model") == "claude-sonnet-5-5":
+                if cur_sha and ds_report.get("paper_pdf_sha256") == cur_sha and ds_report.get("model") in {cert_route_model, "claude-sonnet-5-6", "claude-sonnet-5-5"}:
                     st_p = cdir / "v7_posthoc_falsifier_sonnet_text.json"
                     if st_p.is_file():
                         shutil.copyfile(st_p, cdir / "v7_posthoc_falsifier.json")
@@ -3196,7 +3197,7 @@ def audit_candidate_pdf(
                 "--provider",
                 "anthropic",
                 "--model",
-                "claude-sonnet-5-5",
+                cert_route_model,
             ]
             if is_cli_backend:
                 cmd_an.extend(["--text-mode", "--output-name", "v7_posthoc_falsifier.json"])
@@ -3226,7 +3227,7 @@ def audit_candidate_pdf(
                     rep_an,
                     stage_label="final_sonnet_cert",
                     default_prov="anthropic",
-                    default_model="claude-sonnet-5-5",
+                    default_model=cert_route_model,
                 )
                 return rep_an
             return {

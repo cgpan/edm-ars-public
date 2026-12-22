@@ -1,0 +1,35 @@
+# Venue profile: Research Synthesis Methods (Society for Research Synthesis Methodology / Wiley)
+# Supports BOTH Mode B methodological meta-analysis simulations and Mode A quantitative syntheses.
+name: RESEARCH_SYNTHESIS_METHODS
+full_name: "Research Synthesis Methods"
+style: journal
+template: templates/paper_template_journal.tex
+lsar_venue: RESEARCH_SYNTHESIS_METHODS
+lsar_calibrated: false
+reporting_standard:
+  name: PRISMA2020_MARS_ADEMP
+  version: "2024"
+  note: Society for Research Synthesis Methodology / Wiley standards combining PRISMA 2020, APA MARS, and Morris et al. (2019) ADEMP simulation MCSE reporting.
+structure:
+  - {section: Introduction and Synthesis Problem, words: 1300}
+  - {section: Statistical Model and Estimand Formulation, words: 1500}
+  - {section: Simulation or Synthesis Methodology, words: 1900}
+  - {section: Quantitative Results and Heterogeneity Diagnostics, words: 2000}
+  - {section: Empirical Meta-Analysis Illustration and Sensitivity, words: 1300}
+  - {section: Discussion and Practical Synthesis Guidance, words: 1200}
+length:
+  body_words_target: 9200
+  body_words_min: 7000
+  body_words_max: 12000
+  abstract_words_max: 250
+  source: "Wiley / SRSM Research Synthesis Methods author guidelines (abstract <= 250 words; research articles typically 7,500-10,500 words)"
+guidelines:
+  url: "https://onlinelibrary.wiley.com/journal/17592887"
+  retrieved_at: "2026-12-22"
+  verified: true
+  reference_style: "APA 7 / AMA numbered-compatible"
+  review: "single-anonymized or double-anonymized"
+  notes: >-
+    Flagship journal of the Society for Research Synthesis Methodology covering quantitative
+    meta-analysis methodology, dependent effect sizes (CHE/RVE), publication-bias selection
+    models, network meta-analysis, MASEM, and rigorous empirical research syntheses.

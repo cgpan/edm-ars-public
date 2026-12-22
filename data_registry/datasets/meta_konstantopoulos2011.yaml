@@ -1,0 +1,42 @@
+name: meta_konstantopoulos2011
+full_name: Modified School Calendar Achievement Synthesis (Konstantopoulos 2011 / Cooper et al. 2003, CRAN metadat)
+source: CRAN metadat 1.6-0 (dat.konstantopoulos2011)
+metadat_object: dat.konstantopoulos2011
+task_family: meta_analysis
+synthesis_mode: pairwise_che
+effect_family: precomputed
+effect_measure: SMD_hedges_g
+higher_is_beneficial: true
+access: public_use
+access_tier: public_use
+allowed_domains: [education, educational_policy, educational_psychology, behavioral_statistics, general_methodology]
+data_structure: 3-level nested synthesis of M=56 school achievement standardized mean differences nested within K=11 school districts
+levels: {effect_row: 56, study: 11}
+temporal_order: [school_calendar_adoption, end_of_year_achievement_contrast]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: district
+  es_col: school
+  yi_col: yi
+  vi_col: vi
+  primary_study_designs: quasi_experimental_and_controlled_district_comparisons
+  rho_default: 0.60
+  confirmatory_moderators: [year]
+missingness:
+  mechanism_assumption: complete_effect_and_variance_records
+  sentinel_codes_or_labels: []
+  note: all 56 school-within-district rows carry finite precomputed Hedges g (yi) and sampling variance (vi).
+variables:
+  outcomes:
+  - {name: yi, label: standardized mean difference in student academic achievement (modified vs traditional calendar), type: continuous, wave: end_of_year_achievement_contrast, pct_missing: 0.0}
+  - {name: vi, label: within-school sampling variance of yi, type: continuous, wave: end_of_year_achievement_contrast, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: district, label: school district cluster identifier (K=11), type: cluster_id, wave: school_calendar_adoption, pct_missing: 0.0}
+    - {name: school, label: school effect-size identifier within district (M=56), type: unit_id, wave: school_calendar_adoption, pct_missing: 0.0}
+    covariates:
+    - {name: year, label: study publication/evaluation year (1976-2000), type: continuous, wave: school_calendar_adoption, pct_missing: 0.0}
+common_pitfalls:
+- {id: ignoring_district_dependence, description: treating 56 school effects within 11 districts as 56 independent studies deflates standard errors and inflates Type I error, check: fit 3-level CHE working model with clubSandwich CR2 small-sample Satterthwaite RVE clustered on district, severity: critical}
+- {id: small_cluster_df_caution, description: with K=11 districts Satterthwaite degrees of freedom for meta-regression moderators can approach df_Satt < 4, check: report exact df_Satt and flag contrasts with df_Satt < 4.0 per Tanner-Smith and Tipton (2014), severity: major}

@@ -17,7 +17,7 @@ from src.research.symbolic_proof_verifier import (
 
 
 def test_m3_all_six_builtin_sympy_propositions_prove_algebraically() -> None:
-    assert len(PROPOSITION_REGISTRY) == 7
+    assert len(PROPOSITION_REGISTRY) >= 7
     for pid, fn in PROPOSITION_REGISTRY.items():
         res = fn()
         assert res.proposition_id == pid

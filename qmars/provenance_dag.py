@@ -314,6 +314,15 @@ def _resolve_dot_path(root_obj: Any, dotted_suffix: str) -> tuple[bool, Any]:
 
 def detect_study_track(run_dir: str | Path) -> StudyTrack:
     rdir = Path(run_dir)
+    if (rdir / "frozen_meta_protocol.json").is_file() or (rdir / "prisma_flow.json").is_file():
+        return "meta_analysis"
+    if (rdir / "results.json").is_file():
+        try:
+            r_peek = json.loads((rdir / "results.json").read_text(encoding="utf-8"))
+            if isinstance(r_peek, Mapping) and r_peek.get("track") == "meta_analysis":
+                return "meta_analysis"
+        except (OSError, ValueError):
+            pass
     if (rdir / "frozen_protocol.json").is_file():
         return "methodology"
     if (rdir / "frozen_empirical_design.json").is_file() or (rdir / "research_spec.json").is_file():
@@ -328,6 +337,8 @@ def _resolve_producer_script(
     macro_key: str,
 ) -> tuple[str, str | None]:
     """Identify the relative producer script inside `run_dir` (or engine module) and its SHA-256."""
+    if track == "meta_analysis":
+        return "host:src/meta_analysis_engine.py", sha256_file(REPO_ROOT / "src" / "meta_analysis_engine.py")
     if track == "methodology":
         if macro_key.startswith("results.empirical_illustration.") and (run_dir / "generated_empirical.py").is_file():
             return "generated_empirical.py", sha256_file(run_dir / "generated_empirical.py")
@@ -387,6 +398,23 @@ def _match_governing_claims(
 
 
 def _inspect_design_lock(run_dir: Path, track: StudyTrack) -> dict[str, Any]:
+    if (run_dir / "frozen_meta_protocol.json").is_file():
+        from qmars.meta_analysis import verify_frozen_meta_protocol
+
+        fmp = run_dir / "frozen_meta_protocol.json"
+        m_proto, m_sha, m_ok = verify_frozen_meta_protocol(fmp)
+        return {
+            "kind": "frozen_meta_protocol",
+            "artifact": "frozen_meta_protocol.json",
+            "file_sha256": sha256_file(fmp),
+            "protocol_sha256": m_sha,
+            "canonical_sha256": m_sha,
+            "frozen_valid": m_ok,
+            "title": m_proto.study_title,
+            "dataset": m_proto.dataset_id,
+            "synthesis_mode": m_proto.synthesis_mode,
+            "preregister": m_proto.preregister,
+        }
     if (run_dir / "frozen_protocol.json").is_file():
         fp = run_dir / "frozen_protocol.json"
         raw = json.loads(fp.read_text(encoding="utf-8"))
@@ -603,8 +631,14 @@ def _role_for_artifact(rel_path: str) -> str:
     exact_roles = {
         "gap_memo.json": "confirmed_gap_memo",
         "empirical_gap_memo.json": "confirmed_gap_memo",
+        "meta_gap_memo.json": "confirmed_gap_memo",
         "frozen_protocol.json": "design_lock",
         "frozen_empirical_design.json": "design_lock",
+        "frozen_meta_protocol.json": "design_lock",
+        "prisma_flow.json": "prisma_2020_flow_accounting",
+        "extraction_audit.json": "fulltext_extraction_provenance_audit",
+        "meta_prepared_effects.csv": "harmonized_effect_size_table",
+        "v12_meta_review_gate.json": "meta_analysis_review_gate",
         "research_spec.json": "design_lock",
         "generated_sim.py": "simulation_code",
         "generated_empirical.py": "empirical_illustration_code",
@@ -653,8 +687,13 @@ def collect_pipeline_artifacts(run_dir: Path) -> dict[str, dict[str, Any]]:
     candidates: list[str] = [
         "gap_memo.json",
         "empirical_gap_memo.json",
+        "meta_gap_memo.json",
         "frozen_protocol.json",
         "frozen_empirical_design.json",
+        "frozen_meta_protocol.json",
+        "prisma_flow.json",
+        "extraction_audit.json",
+        "meta_prepared_effects.csv",
         "research_spec.json",
         "generated_sim.py",
         "generated_empirical.py",
@@ -674,6 +713,7 @@ def collect_pipeline_artifacts(run_dir: Path) -> dict[str, dict[str, Any]]:
         "run_status.json",
         "v8_methods_review_gate.json",
         "v9_empirical_review_gate.json",
+        "v12_meta_review_gate.json",
         "venue_parity_report.json",
         "protocol_fidelity_report.json",
         "prefreeze_benchmark_report.json",
@@ -1070,6 +1110,22 @@ def _verify_single_run_dir(
                     )
         except Exception as exc:  # noqa: BLE001
             errors.append(f"frozen_protocol.json cryptographic verification failed: {exc}")
+    elif (rdir / "frozen_meta_protocol.json").is_file():
+        from qmars.meta_analysis import verify_frozen_meta_protocol
+
+        _, live_meta_sha, meta_ok = verify_frozen_meta_protocol(rdir / "frozen_meta_protocol.json")
+        if not meta_ok:
+            errors.append("frozen_meta_protocol.json failed verify_frozen_meta_protocol() SHA-256 check")
+        if dlock.get("protocol_sha256") and dlock["protocol_sha256"] != live_meta_sha:
+            errors.append("frozen_meta_protocol.json canonical SHA-256 mismatch against sealed design_lock")
+        if (rdir / "results.json").is_file():
+            res_obj = json.loads((rdir / "results.json").read_text(encoding="utf-8"))
+            res_psha = res_obj.get("protocol_sha256")
+            if res_psha and res_psha != live_meta_sha:
+                errors.append(
+                    f"results.json protocol_sha256 ({str(res_psha)[:16]}...) does not match "
+                    f"frozen_meta_protocol.json ({live_meta_sha[:16]}...)"
+                )
     elif (rdir / "frozen_empirical_design.json").is_file():
         from qmars.empirical_design import verify_frozen_empirical_design
 

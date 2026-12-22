@@ -1,0 +1,47 @@
+name: meta_bcg_clinical
+full_name: Bacillus Calmette-Guerin (BCG) Tuberculosis Vaccine Clinical Trials Synthesis (Colditz et al. 1994, CRAN metadat)
+source: CRAN metadat 1.6-0 (dat.bcg)
+metadat_object: dat.bcg
+task_family: meta_analysis
+synthesis_mode: pairwise_che
+effect_family: binary
+effect_measure: LOG_RR
+higher_is_beneficial: false
+polarity_note: Raw 2x2 events count tuberculosis infection cases (tpos/cpos), where negative log risk ratio denotes protective vaccine efficacy; Polarity Guard harmonizes or documents protective negative direction explicitly.
+access: public_use
+access_tier: public_use
+allowed_domains: [clinical_medicine, epidemiology, biostatistics, public_health, general_methodology]
+data_structure: K=13 prospective clinical vaccine trials with 2x2 binary event counts and geographic/design moderators
+levels: {effect_row: 13, study: 13}
+temporal_order: [bcg_vaccination_allocation, tuberculosis_incidence_follow_up]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: trial
+  es_col: trial
+  author_col: author
+  year_col: year
+  binary_cols: {ai: tpos, bi: tneg, ci: cpos, di: cneg}
+  primary_study_designs: randomized_and_systematic_allocation_controlled_trials
+  rho_default: 0.60
+  confirmatory_moderators: [ablat, alloc]
+missingness:
+  mechanism_assumption: complete_2x2_trial_counts
+  sentinel_codes_or_labels: []
+  note: all 13 clinical trials have complete vaccinated and control case/non-case counts plus absolute latitude and allocation method.
+variables:
+  outcomes:
+  - {name: tpos, label: tuberculosis cases in BCG-vaccinated arm, type: count, wave: tuberculosis_incidence_follow_up, pct_missing: 0.0}
+  - {name: tneg, label: tuberculosis-free participants in BCG-vaccinated arm, type: count, wave: tuberculosis_incidence_follow_up, pct_missing: 0.0}
+  - {name: cpos, label: tuberculosis cases in unvaccinated control arm, type: count, wave: tuberculosis_incidence_follow_up, pct_missing: 0.0}
+  - {name: cneg, label: tuberculosis-free participants in unvaccinated control arm, type: count, wave: tuberculosis_incidence_follow_up, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: trial, label: clinical trial identifier (K=13), type: cluster_id, wave: bcg_vaccination_allocation, pct_missing: 0.0}
+    - {name: alloc, label: treatment allocation regime (random, alternate, systematic), type: categorical, wave: bcg_vaccination_allocation, pct_missing: 0.0}
+    covariates:
+    - {name: ablat, label: absolute geographic latitude of trial site in degrees, type: continuous, wave: bcg_vaccination_allocation, pct_missing: 0.0}
+    - {name: year, label: trial publication year (1948-1980), type: continuous, wave: bcg_vaccination_allocation, pct_missing: 0.0}
+common_pitfalls:
+- {id: ignoring_binomial_glmm_sensitivity, description: relying only on normal-approximation inverse-variance log-OR/log-RR without binomial-normal GLMM sensitivity check, check: report both inverse-variance REML+HKSJ and metafor::rma.glmm binomial-normal exact likelihood sensitivity, severity: major}
+- {id: ecological_latitude_fallacy, description: interpreting trial-level latitude moderation as individual host genetics without acknowledging environmental mycobacteria confounding, check: enforce ecological-fallacy boundary on study-level ablat moderator, severity: major}

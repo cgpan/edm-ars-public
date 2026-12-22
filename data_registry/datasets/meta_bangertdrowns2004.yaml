@@ -1,0 +1,48 @@
+name: meta_bangertdrowns2004
+full_name: School-Based Writing-to-Learn Interventions Meta-Analysis (Bangert-Drowns, Hurley, and Wilkinson 2004, CRAN metadat)
+source: CRAN metadat 1.6-0 (dat.bangertdrowns2004)
+metadat_object: dat.bangertdrowns2004
+task_family: meta_analysis
+synthesis_mode: pairwise_che
+effect_family: precomputed
+effect_measure: SMD_hedges_g
+higher_is_beneficial: true
+access: public_use
+access_tier: public_use
+allowed_domains: [education, educational_psychology, educational_policy, psychology, behavioral_statistics, general_methodology]
+data_structure: univariate synthesis of K=48 classroom writing-to-learn academic achievement evaluations with instructional moderators
+levels: {effect_row: 48, study: 48}
+temporal_order: [classroom_writing_intervention, post_intervention_achievement]
+tier: 1
+tier3_exclusion_rules: {prefix_patterns: [], suffix_patterns: [], exact_matches: [], category_labels: []}
+meta_design:
+  cluster_col: id
+  es_col: id
+  yi_col: yi
+  vi_col: vi
+  ni_col: ni
+  author_col: author
+  year_col: year
+  primary_study_designs: classroom_experimental_and_quasi_experimental
+  rho_default: 0.60
+  confirmatory_moderators: [meta, grade, length]
+missingness:
+  mechanism_assumption: complete_yi_vi_with_partial_moderator_missingness
+  sentinel_codes_or_labels: []
+  note: all 48 studies report yi, vi, and total sample size ni; minutes and feedback have partial missingness documented in moderator flow.
+variables:
+  outcomes:
+  - {name: yi, label: standardized mean difference in academic achievement (writing-to-learn vs conventional instruction), type: continuous, wave: post_intervention_achievement, pct_missing: 0.0}
+  - {name: vi, label: sampling variance of standardized mean difference, type: continuous, wave: post_intervention_achievement, pct_missing: 0.0}
+  predictors:
+    design:
+    - {name: id, label: primary study identifier (K=48), type: cluster_id, wave: classroom_writing_intervention, pct_missing: 0.0}
+    - {name: ni, label: total student sample size in primary study, type: continuous, wave: classroom_writing_intervention, pct_missing: 0.0}
+    covariates:
+    - {name: meta, label: metacognitive reflection prompts included in writing assignment (1=yes, 0=no), type: binary, wave: classroom_writing_intervention, pct_missing: 0.0}
+    - {name: grade, label: educational grade level tier (1=elementary, 2=middle, 3=high school, 4=college), type: categorical, wave: classroom_writing_intervention, pct_missing: 0.0}
+    - {name: length, label: treatment duration in weeks, type: continuous, wave: classroom_writing_intervention, pct_missing: 2.1}
+    - {name: feedback, label: teacher feedback provided on writing (1=yes, 0=no), type: binary, wave: classroom_writing_intervention, pct_missing: 10.4}
+common_pitfalls:
+- {id: omitting_hksj_and_prediction_interval, description: relying solely on normal-z Wald CIs and I-squared without Hartung-Knapp-Sidik-Jonkman adjustment and 95% prediction interval, check: fit REML with HKSJ (knha) and report 95% prediction interval across classroom contexts, severity: major}
+- {id: smd_egger_artifact, description: regressing Hedges g on its own plug-in SE induces artifactual funnel asymmetry, check: use Pustejovsky-Rodgers sample-size modified precision 1/sqrt(ni) in funnel asymmetry tests, severity: major}
