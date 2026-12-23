@@ -321,7 +321,7 @@ STUDY_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 
 
 def is_latex_csname_token(text: str, start: int) -> bool:
-    """True when *start* is inside a LaTeX control-sequence definition.
+    r"""True when *start* is inside a LaTeX control-sequence definition.
 
     Generated number macros are written as
     \expandafter\newcommand\csname num@<artifact.path>\endcsname and the
