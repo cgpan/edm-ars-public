@@ -5,7 +5,7 @@ full_name: "Psychological Methods"
 style: journal
 template: templates/paper_template_journal.tex
 lsar_venue: PSYCHOLOGICAL_METHODS
-lsar_calibrated: false
+lsar_calibrated: true
 reporting_standard:
   name: APA_JARS_Quant_Siepe2024_ADEMP
   version: "2024"

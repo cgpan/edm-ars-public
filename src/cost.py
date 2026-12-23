@@ -479,9 +479,14 @@ def load_usage_from_lsar(output_dir: str) -> list[TokenUsage]:
             continue
         try:
             with open(path, encoding="utf-8") as fh:
-                rows = json.load(fh)
+                raw_payload = json.load(fh)
         except (OSError, json.JSONDecodeError):
             continue
+        rows = (
+            raw_payload.get("calls")
+            if isinstance(raw_payload, dict) and isinstance(raw_payload.get("calls"), list)
+            else raw_payload
+        )
         if not isinstance(rows, list):
             continue
         for row in rows:
@@ -491,15 +496,31 @@ def load_usage_from_lsar(output_dir: str) -> list[TokenUsage]:
             out.append(
                 TokenUsage(
                     agent="lsar:" + stage,
-                    model=str(row.get("model") or "?"),
+                    model=str(row.get("actual_model") or row.get("model") or "?"),
                     provider=str(row.get("provider") or ""),
-                    prompt_tokens=int(row.get("prompt_tokens") or 0),
-                    completion_tokens=int(row.get("completion_tokens") or 0),
-                    cached_prompt_tokens=int(row.get("cached_prompt_tokens") or 0),
+                    prompt_tokens=int(
+                        row.get("prompt_tokens")
+                        if row.get("prompt_tokens") is not None
+                        else (row.get("input_tokens") or 0)
+                    ),
+                    completion_tokens=int(
+                        row.get("completion_tokens")
+                        if row.get("completion_tokens") is not None
+                        else (row.get("output_tokens") or 0)
+                    ),
+                    cached_prompt_tokens=int(
+                        row.get("cached_prompt_tokens")
+                        if row.get("cached_prompt_tokens") is not None
+                        else (row.get("cache_read_input_tokens") or 0)
+                    ),
                     cache_creation_tokens=int(
                         row.get("cache_creation_input_tokens")
                         or row.get("cache_creation_tokens")
                         or 0
+                    ),
+                    billing_mode=row.get("billing_mode"),
+                    estimated_api_equivalent_cost_usd=row.get(
+                        "estimated_api_equivalent_cost_usd"
                     ),
                 )
             )

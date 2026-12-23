@@ -467,25 +467,34 @@ def _lsar_problem(config: dict[str, Any]) -> Problem | None:
     gate = config.get("review_gate") or {}
     if not gate.get("enabled", False):
         return None
-    home = os.environ.get("LSAR_HOME") or gate.get("lsar_project_path") or ""
+    home = (
+        os.environ.get("QMAR_HOME")
+        or os.environ.get("QMARS_LSAR_HOME")
+        or os.environ.get("LSAR_HOME")
+        or gate.get("qmar_project_path")
+        or gate.get("lsar_project_path")
+        or ""
+    )
     if not home:
         return Problem(
             "lsar",
-            "review_gate.enabled is true but LSAR_HOME is not set",
-            fix="export LSAR_HOME=<path to the LSAR checkout>",
+            "review_gate.enabled is true but QMAR_HOME / LSAR_HOME is not set",
+            fix="export QMAR_HOME=<path to the QMAR/LSAR checkout>",
         )
     expanded = os.path.expandvars(str(home))
     if not os.path.isdir(expanded):
         return Problem(
             "lsar",
-            f"LSAR_HOME does not exist: {expanded}",
-            fix="export LSAR_HOME=<path to the LSAR checkout>",
+            f"QMAR_HOME / LSAR_HOME does not exist: {expanded}",
+            fix="export QMAR_HOME=<path to the QMAR/LSAR checkout>",
         )
+    if os.path.isfile(os.path.join(expanded, "qmar", "__main__.py")):
+        return None
     if importlib.util.find_spec("lsar") is None:
         return Problem(
             "lsar",
             "the lsar package is not importable from this interpreter",
-            fix="pip install the LSAR requirements into the same environment",
+            fix="pip install the QMAR/LSAR requirements or point QMAR_HOME at QMAR v2.0.0",
         )
     return None
 

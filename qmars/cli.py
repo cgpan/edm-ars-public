@@ -631,6 +631,84 @@ def _delegate_onboard(forwarded_argv: Sequence[str]) -> int:
     return int(dataset_stage.main(fwd))
 
 
+def _cmd_gate_review(args: argparse.Namespace) -> int:
+    """Invoke external QMAR v2.0.0 Five-Gate Gatekeeper as a sealed black-box subprocess."""
+    import os
+    import subprocess
+
+    run_dir = Path(args.run_dir).resolve()
+    pdf_path = run_dir / "paper.pdf"
+    if not pdf_path.is_file():
+        print(f"Error: paper.pdf not found in {run_dir}", file=sys.stderr)
+        return 1
+
+    qmar_home_raw = (
+        get_env("QMAR_HOME")
+        or get_env("QMARS_LSAR_HOME")
+        or str(REPO_ROOT.parent / "LSAR-public")
+    )
+    qmar_root = Path(os.path.expandvars(qmar_home_raw)).expanduser().resolve()
+    if not (qmar_root / "qmar" / "__main__.py").is_file():
+        print(
+            f"Error: QMAR v2.0.0 not found at {qmar_root}. Set QMAR_HOME to the QMAR repository root.",
+            file=sys.stderr,
+        )
+        return 1
+
+    venv_py = qmar_root / ".venv" / "bin" / "python"
+    qmar_py = str(venv_py) if (venv_py.is_file() and os.access(str(venv_py), os.X_OK)) else sys.executable
+    out_dir = run_dir / "qmar_v2_review"
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    venue_arg = args.venue or "auto"
+    cmd = [
+        qmar_py,
+        "-m",
+        "qmar",
+        "review",
+        str(pdf_path),
+        "--venue",
+        str(venue_arg),
+        "--track",
+        str(args.track),
+        "--samples",
+        str(args.samples),
+        "--output-dir",
+        str(out_dir),
+        "--bundle-dir",
+        str(run_dir),
+        "--json",
+    ]
+    if args.strict:
+        cmd.append("--strict-gate")
+
+    proc = subprocess.run(
+        cmd,
+        cwd=str(qmar_root),
+        capture_output=True,
+        text=True,
+        shell=False,
+    )
+    rep_path = out_dir / "QMAR_Gate_Report.json"
+    md_path = out_dir / "QMAR_Gate_Report.md"
+    if rep_path.is_file():
+        (run_dir / "qmar_v2_gate_report.json").write_text(
+            rep_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+    if md_path.is_file():
+        (run_dir / "qmar_v2_gate_report.md").write_text(
+            md_path.read_text(encoding="utf-8"), encoding="utf-8"
+        )
+
+    if args.json and rep_path.is_file():
+        print(rep_path.read_text(encoding="utf-8"))
+    elif proc.stdout.strip():
+        print(proc.stdout.strip())
+    if proc.stderr.strip() and proc.returncode not in (0, 2):
+        print(proc.stderr.strip(), file=sys.stderr)
+    return int(proc.returncode)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m qmars",
@@ -922,6 +1000,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_cc.add_argument("--hands-off", action="store_true")
     p_cc.add_argument("--json", action="store_true")
 
+    # gate-review (QMAR v2.0.0 sealed external black-box gatekeeper subprocess)
+    p_gr = sub.add_parser(
+        "gate-review",
+        help="Invoke external QMAR v2.0.0 Five-Gate Gatekeeper via isolated black-box subprocess",
+    )
+    p_gr.add_argument("--run-dir", required=True, help="Completed candidate/run directory containing paper.pdf")
+    p_gr.add_argument("--venue", default=None, help="Target venue key (defaults to run's venue or auto)")
+    p_gr.add_argument("--track", default="auto", choices=["auto", "empirical", "methodology", "meta_analysis"])
+    p_gr.add_argument("--samples", type=int, default=3, help="Initial adversarial referee draws (default: 3)")
+    p_gr.add_argument("--strict", action="store_true", help="Exit 2 when QMAR gatekeeper does not certify PASS")
+    p_gr.add_argument("--json", action="store_true", help="Print QMAR_Gate_Report JSON to stdout")
+
     # empirical (documented in --help; raw args intercepted before parse_args)
     sub.add_parser(
         "empirical",
@@ -982,4 +1072,6 @@ def main(
         return _cmd_extract_effects(args, router=router)
     if args.command == "confirm-coding":
         return _cmd_confirm_coding(args)
+    if args.command == "gate-review":
+        return _cmd_gate_review(args)
     raise ValueError(f"Unhandled subcommand: {args.command!r}")

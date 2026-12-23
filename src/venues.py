@@ -153,6 +153,14 @@ class VenueProfile:
             self.body_words_max or self.abstract_words_max
         )
 
+    @property
+    def qmar_venue(self) -> str:
+        return self.lsar_venue
+
+    @property
+    def qmar_calibrated(self) -> bool:
+        return self.lsar_calibrated
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
@@ -161,6 +169,8 @@ class VenueProfile:
             "template": self.template,
             "lsar_venue": self.lsar_venue,
             "lsar_calibrated": self.lsar_calibrated,
+            "qmar_venue": self.qmar_venue,
+            "qmar_calibrated": self.qmar_calibrated,
             "reporting_standard": self.reporting_standard,
             "structure": [
                 {"section": s.section, "words": s.words} for s in self.structure
@@ -195,8 +205,10 @@ def parse_profile(data: dict[str, Any], *, source: str = "<memory>") -> VenuePro
         full_name=str(data.get("full_name") or data.get("name")),
         style=style,
         template=str(_require(data, "template", source)),
-        lsar_venue=str(data.get("lsar_venue") or ""),
-        lsar_calibrated=bool(data.get("lsar_calibrated", False)),
+        lsar_venue=str(data.get("qmar_venue") or data.get("lsar_venue") or ""),
+        lsar_calibrated=bool(
+            data.get("qmar_calibrated", data.get("lsar_calibrated", False))
+        ),
         reporting_standard=dict(data.get("reporting_standard") or {}),
         structure=tuple(sections),
         length=dict(data.get("length") or {}),

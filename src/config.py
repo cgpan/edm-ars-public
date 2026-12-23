@@ -47,23 +47,28 @@ def _expand_env(value):
 
 
 def _require_lsar_home_when_gated(config: dict) -> None:
-    """Raise a message a human can act on when the gate cannot find LSAR."""
+    """Raise a message a human can act on when the gate cannot find QMAR/LSAR."""
     gate = config.get("review_gate") or {}
     if not gate.get("enabled", False):
         return
-    home = os.environ.get("LSAR_HOME", "")
+    home = (
+        os.environ.get("QMAR_HOME")
+        or os.environ.get("QMARS_LSAR_HOME")
+        or os.environ.get("LSAR_HOME", "")
+    )
     expanded = os.path.expandvars(str(home))
     if not expanded or not os.path.isdir(expanded):
         raise ValueError(
-            "review_gate.enabled is true but LSAR_HOME does not point at an "
-            f"LSAR checkout (LSAR_HOME={home!r}). Set LSAR_HOME to the LSAR "
-            "project root, or set review_gate.enabled: false. The gate needs "
-            "the lsar package, its config and its calibration file."
+            "review_gate.enabled is true but QMAR_HOME / LSAR_HOME does not point at a "
+            f"QMAR/LSAR checkout (resolved={home!r}). Set QMAR_HOME (or LSAR_HOME) to the "
+            "QMAR project root, or set review_gate.enabled: false."
         )
-    if not os.path.isdir(os.path.join(expanded, "lsar")):
+    has_qmar = os.path.isdir(os.path.join(expanded, "qmar"))
+    has_lsar = os.path.isdir(os.path.join(expanded, "lsar"))
+    if not (has_qmar or has_lsar):
         raise ValueError(
-            f"LSAR_HOME={expanded!r} does not look like the LSAR project "
-            "(no lsar/ package inside it)."
+            f"QMAR_HOME/LSAR_HOME={expanded!r} does not look like a QMAR or LSAR project "
+            "(missing qmar/ and lsar/ packages inside it)."
         )
 
 
@@ -71,7 +76,13 @@ def load_config(path: str = "config.yaml") -> dict:
     with open(path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
-    os.environ.setdefault("LSAR_HOME", DEFAULT_LSAR_HOME)
+    qmar_home = os.environ.get("QMAR_HOME") or os.environ.get("QMARS_LSAR_HOME")
+    if qmar_home:
+        os.environ["LSAR_HOME"] = qmar_home
+        os.environ.setdefault("QMAR_HOME", qmar_home)
+    else:
+        os.environ.setdefault("LSAR_HOME", DEFAULT_LSAR_HOME)
+        os.environ.setdefault("QMAR_HOME", os.environ["LSAR_HOME"])
     config = _expand_env(config)
 
     # Q9 (owner approval 2026-11-01): fail fast when the gate is enabled and

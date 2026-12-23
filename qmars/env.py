@@ -1,10 +1,11 @@
-"""Environment variable resolution for QMARS with legacy EDM_ARS_* / LSAR_HOME fallback."""
+"""Environment variable resolution for QMARS with QMAR_HOME / legacy EDM_ARS_* / LSAR_HOME fallback."""
 from __future__ import annotations
 
 import os
 from collections.abc import Mapping, MutableMapping
 
 ENV_FALLBACK_MAP: dict[str, str] = {
+    "QMAR_HOME": "QMARS_LSAR_HOME",
     "QMARS_CACHE_DIR": "EDM_ARS_CACHE_DIR",
     "QMARS_FINDINGS_MEMORY": "EDM_ARS_FINDINGS_MEMORY",
     "QMARS_CONFIG": "EDM_ARS_CONFIG",
@@ -14,6 +15,8 @@ ENV_FALLBACK_MAP: dict[str, str] = {
     "QMARS_R_IMAGE": "EDM_ARS_R_IMAGE",
     "QMARS_ALLOW_HOST_FALLBACK": "EDM_ARS_ALLOW_HOST_FALLBACK",
 }
+
+_QMAR_HOME_CHAIN: tuple[str, ...] = ("QMAR_HOME", "QMARS_LSAR_HOME", "LSAR_HOME")
 
 
 def resolve_legacy_key(qmars_key: str, legacy_key: str | None = None) -> str | None:
@@ -36,6 +39,12 @@ def get_env(
 ) -> str | None:
     """Read `qmars_key` first, falling back transparently to `legacy_key` / `EDM_ARS_*`."""
     env = os.environ if environ is None else environ
+    if qmars_key in _QMAR_HOME_CHAIN and legacy_key is None:
+        for k in _QMAR_HOME_CHAIN:
+            v = env.get(k)
+            if v is not None and v != "":
+                return v
+        return default
     primary = env.get(qmars_key)
     if primary is not None and primary != "":
         return primary
@@ -57,7 +66,20 @@ def sync_legacy_env(environ: MutableMapping[str, str] | None = None) -> dict[str
     env = os.environ if environ is None else environ
     synced: dict[str, str] = {}
 
-    pairs: dict[str, str] = dict(ENV_FALLBACK_MAP)
+    # 3-way synchronization: QMAR_HOME -> QMARS_LSAR_HOME -> LSAR_HOME
+    qmar_winner = next(
+        (env[k] for k in _QMAR_HOME_CHAIN if env.get(k) is not None and env.get(k) != ""),
+        None,
+    )
+    if qmar_winner is not None:
+        for k in _QMAR_HOME_CHAIN:
+            if env.get(k) != qmar_winner:
+                env[k] = qmar_winner
+                synced[k] = qmar_winner
+
+    pairs: dict[str, str] = {
+        k: v for k, v in ENV_FALLBACK_MAP.items() if k not in {"QMAR_HOME", "QMARS_LSAR_HOME"}
+    }
     for key in list(env.keys()):
         if key.startswith("QMARS_") and key not in pairs:
             fb = resolve_legacy_key(key)

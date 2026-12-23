@@ -5,7 +5,7 @@ full_name: "Psychological Bulletin"
 style: journal
 template: templates/paper_template_journal.tex
 lsar_venue: PSYCHOLOGICAL_BULLETIN
-lsar_calibrated: false
+lsar_calibrated: true
 reporting_standard:
   name: APA_JARS_MARS_PRISMA2020
   version: "2021"

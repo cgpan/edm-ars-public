@@ -280,8 +280,19 @@ class ReviewGate:
         self.run_guard = run_guard
 
         rg_cfg = config.get("review_gate", {})
-        self.lsar_project_path = Path(rg_cfg.get("lsar_project_path", ""))
-        self.lsar_config_path = Path(rg_cfg.get("lsar_config_path", ""))
+        resolved_home = (
+            rg_cfg.get("qmar_project_path")
+            or rg_cfg.get("lsar_project_path")
+            or os.environ.get("QMAR_HOME")
+            or os.environ.get("QMARS_LSAR_HOME")
+            or os.environ.get("LSAR_HOME")
+            or ""
+        )
+        self.lsar_project_path = Path(str(resolved_home))
+        self.lsar_config_path = Path(
+            str(rg_cfg.get("qmar_config_path") or rg_cfg.get("lsar_config_path") or "")
+        )
+        self.use_qmar_subprocess: bool = bool(rg_cfg.get("use_qmar_subprocess", True))
         self.venue: str = rg_cfg.get("venue", "EDM")
         # 2026-11-01: the MANUSCRIPT's venue decides who reviews it. A journal
         # paper written for AERA Open must not be scored against the EDM
@@ -341,7 +352,15 @@ class ReviewGate:
                 # venue, its P25 becomes the gate and the venue is
                 # CALIBRATED (advisory mode off).
                 venue_block = (calib.get("venues") or {}).get(self.venue)
-                if venue_block and venue_block.get("p25") is not None:
+                if venue_block and venue_block.get("tau_cutoff") is not None and venue_block.get("calibrated"):
+                    self.pass_threshold = float(venue_block["tau_cutoff"])
+                    self.calibration_source = (
+                        f"venue-anchored QMAR v2 MFRM tau ({self.venue}, "
+                        f"n_pos={venue_block.get('n_positive')}, n_neg={venue_block.get('n_negative')})"
+                    )
+                    self.calibrated_venues.add(self.venue)
+                    self.advisory_mode = False
+                elif venue_block and venue_block.get("p25") is not None:
                     self.pass_threshold = float(venue_block["p25"])
                     self.calibration_source = (
                         f"venue-anchored P25 ({self.venue}, "
@@ -678,12 +697,88 @@ class ReviewGate:
         """
         lsar_root = str(self.lsar_project_path)
         if not os.path.isdir(lsar_root):
-            self._last_lsar_error = f"LSAR project path does not exist: {lsar_root}"
+            self._last_lsar_error = f"QMAR/LSAR project path does not exist: {lsar_root}"
             self._log(self._last_lsar_error)
             return None
 
         cycle_dir = self.output_dir / "lsar_review" / f"cycle_{cycle}"
         cycle_dir.mkdir(parents=True, exist_ok=True)
+
+        # QMAR v2.0.0 Sealed Black-Box Subprocess Boundary (Anti-Goodharting Iron Law):
+        # When QMAR v2 (`qmar/__main__.py`) is present in `lsar_root`, invoke it strictly
+        # via an isolated external subprocess (`shell=False`), consuming only the public
+        # author-facing `QMAR_Gate_Report.json` without in-process sys.path coupling.
+        qmar_main = Path(lsar_root) / "qmar" / "__main__.py"
+        if self.use_qmar_subprocess and qmar_main.is_file():
+            venv_py = Path(lsar_root) / ".venv" / "bin" / "python"
+            qmar_py = (
+                str(venv_py)
+                if (venv_py.is_file() and os.access(str(venv_py), os.X_OK))
+                else sys.executable
+            )
+            cmd = [
+                qmar_py,
+                "-m",
+                "qmar",
+                "review",
+                str(pdf_path),
+                "--venue",
+                str(self.venue),
+                "--output-dir",
+                str(cycle_dir),
+                "--bundle-dir",
+                str(self.output_dir),
+                "--json",
+            ]
+            if self.lsar_config_path and str(self.lsar_config_path) not in {"", "."} and self.lsar_config_path.is_file():
+                cmd.extend(["--config", str(self.lsar_config_path)])
+            self._log(f"Running sealed QMAR v2 subprocess gate (cycle {cycle}, venue={self.venue})")
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    cwd=lsar_root,
+                    capture_output=True,
+                    text=True,
+                    timeout=1800,
+                    shell=False,
+                )
+            except Exception as exc:  # noqa: BLE001
+                self._last_lsar_error = f"QMAR v2 subprocess failed (cycle {cycle}): {exc}"
+                self._log(self._last_lsar_error)
+                return None
+
+            qmar_report_path = cycle_dir / "QMAR_Gate_Report.json"
+            if proc.returncode not in (0, 2) or not qmar_report_path.is_file():
+                err_tail = (proc.stderr or proc.stdout or "")[-400:].strip()
+                self._last_lsar_error = (
+                    f"QMAR v2 subprocess error (rc={proc.returncode}, cycle {cycle}): {err_tail}"
+                )
+                self._log(self._last_lsar_error)
+                return None
+
+            try:
+                report_json = json.loads(qmar_report_path.read_text(encoding="utf-8"))
+                qmar_md_path = cycle_dir / "QMAR_Gate_Report.md"
+                report_md = (
+                    qmar_md_path.read_text(encoding="utf-8")
+                    if qmar_md_path.is_file()
+                    else ""
+                )
+                (cycle_dir / "lsar_report.md").write_text(report_md, encoding="utf-8")
+                (cycle_dir / "lsar_report.json").write_text(
+                    json.dumps(report_json, indent=2, default=str), encoding="utf-8"
+                )
+                self._log(
+                    f"QMAR v2 gate complete (cycle {cycle}): passed={report_json.get('passed')} "
+                    f"status={report_json.get('gate_status')} "
+                    f"verdict={report_json.get('editorial_recommendation')} "
+                    f"score={report_json.get('overall_score', '?')}"
+                )
+                return report_json
+            except Exception as exc:  # noqa: BLE001
+                self._last_lsar_error = f"Unreadable QMAR_Gate_Report.json: {exc}"
+                self._log(self._last_lsar_error)
+                return None
 
         # Temporarily add LSAR to sys.path
         added_to_path = False
@@ -797,6 +892,51 @@ class ReviewGate:
             dim_scores[name] = score
             if score < self.dimension_floor:
                 failing_dims.append(name)
+
+        # QMAR v2.0.0 Five-Gate non-compensatory report enforcement:
+        if report_json.get("schema_version") == "qmar-gate-report/v2.0.0":
+            qmar_passed = bool(report_json.get("passed", False))
+            qmar_status = str(report_json.get("gate_status") or "")
+            veto_block = report_json.get("veto") or {}
+            mfrm_block = report_json.get("mfrm") or {}
+            forensics_block = report_json.get("forensics") or {}
+            for fl in veto_block.get("failed_dimension_floors") or []:
+                dname = str(fl.get("dimension_id") or "")
+                if dname and dname not in failing_dims:
+                    failing_dims.append(dname)
+            passed = qmar_passed and not bool(review_health)
+            diagnosis_qmar: dict[str, Any] = {
+                "overall_score": overall_score,
+                "recommendation": recommendation,
+                "editorial_verdict": report_json.get("editorial_recommendation"),
+                "qmar_gate_status": qmar_status,
+                "forensic_status": forensics_block.get("status"),
+                "veto_reasons": list(veto_block.get("veto_reasons") or []),
+                "mfrm": dict(mfrm_block),
+                "dimension_scores": dim_scores,
+                "failing_dimensions": failing_dims,
+                "suggested_focus_areas": [
+                    {
+                        "dimension": d.get("name", ""),
+                        "score": str(d.get("score", "?")),
+                        "target_agent": DIMENSION_AGENT_MAP.get(d.get("name", ""), "Writer"),
+                    }
+                    for d in sorted(dimensions, key=lambda x: x.get("score", 10))[:3]
+                ],
+                "passed": passed,
+                "threshold_used": mfrm_block.get("venue_cutoff_tau") or self.pass_threshold,
+                "advisory_uncalibrated_venue": not bool(mfrm_block.get("venue_calibrated", False)),
+                "threshold_source": mfrm_block.get("calibration_source") or "qmar_v2_five_gate",
+                "below_calibrated_p25_advisory": [],
+                "review_health_problem": review_health,
+            }
+            diagnosis_qmar["reanalysis_request"] = build_reanalysis_request(
+                diagnosis_qmar["suggested_focus_areas"],
+                passed=passed,
+                cycles_used=self._current_cycle,
+                max_cycles=self.max_cycles,
+            )
+            return passed, diagnosis_qmar
 
         passed = overall_score >= self.pass_threshold and len(failing_dims) == 0
         if self.advisory_mode:
@@ -1716,6 +1856,9 @@ Overall: {diagnosis.get('overall_score', '?')}/10
         The report whose overall score is the median of all samples is
         returned, so dimensions and prose stay internally consistent.
         """
+        if first_report.get("schema_version") == "qmar-gate-report/v2.0.0":
+            # QMAR v2.0.0 already executes k=3 (adaptive k=5) multi-persona referee draws internally.
+            return first_report
         rg_cfg = self.config.get("review_gate", {})
         k = int(rg_cfg.get("median_samples", 3))
         band = float(rg_cfg.get("median_trigger_band", 1.5))
