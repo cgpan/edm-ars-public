@@ -832,6 +832,8 @@ def key_label(
     *,
     results: Any = None,
     dataset: str | Sequence[str] | None = None,
+    _precomputed_leaves: dict[str, str] | None = None,
+    _precomputed_registry: dict[str, str] | None = None,
 ) -> str:
     """The Writer-table label for one result key (section 5.6)."""
     text = str(key or "").strip()
@@ -841,10 +843,10 @@ def key_label(
     explicit = RESULT_KEY_LABELS.get(leaf)
     if explicit:
         return explicit
-    leaves = _result_leaf_labels(results)
+    leaves = _precomputed_leaves if _precomputed_leaves is not None else _result_leaf_labels(results)
     if leaf in leaves:
         return leaves[leaf]
-    registry = load_registry_labels(dataset)
+    registry = _precomputed_registry if _precomputed_registry is not None else load_registry_labels(dataset)
     for part in text.replace("results.", "").replace("data_report.", "").split("."):
         label = registry.get(part)
         if label:

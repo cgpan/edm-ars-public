@@ -49,6 +49,13 @@ _HUMAN_LABEL_MAP: dict[str, str] = {
     "covert": "Covert Delinquency",
     "ind_acog": "Indirect (Cog. Anxiety -> Conf. -> Perf.)",
     "ind_asom": "Indirect (Som. Anxiety -> Conf. -> Perf.)",
+    "meta_assink2016": "Assink & Wibbelink (2016)",
+    "meta_konstantopoulos2011": "Konstantopoulos (2011)",
+    "meta_bangertdrowns2004": "Bangert-Drowns et al. (2004)",
+    "meta_bcg_clinical": "Colditz et al. (1994) BCG",
+    "meta_craft2003_masem": "Craft et al. (2003)",
+    "meta_becker2007_masem": "Becker (2007)",
+    "meta_hasselblad1998_nma": "Hasselblad (1998)",
 }
 
 
@@ -63,12 +70,20 @@ def humanize_meta_token(raw: Any, *, context_mod: str = "") -> str:
         if s in {"1", "1.0", "published", "yes"}:
             return "Published"
     low = s.lower()
+    if low.startswith("within_"):
+        rest = s[len("within_") :]
+        return f"Within-Study Centered ({humanize_meta_token(rest, context_mod=context_mod)})"
+    if low.startswith("between_"):
+        rest = s[len("between_") :]
+        return f"Between-Study Cluster Mean ({humanize_meta_token(rest, context_mod=context_mod)})"
     if low in {"pubstatus0", "pubstatus_0"}:
         return "Publication Status: Unpublished"
     if low in {"pubstatus1", "pubstatus_1"}:
         return "Publication Status: Published"
     if low in _HUMAN_LABEL_MAP:
         return _HUMAN_LABEL_MAP[low]
+    if low.startswith("meta_"):
+        return humanize_meta_token(s[len("meta_") :])
     if low in {"intrcpt", "intercept", "(intercept)"}:
         return "Intercept"
     for k, v in _HUMAN_LABEL_MAP.items():
@@ -97,6 +112,12 @@ def _tex_escape(text: Any) -> str:
     return s
 
 
+def _fmt_p_cell(raw_val: Any, macro_key: str) -> str:
+    if isinstance(raw_val, (int, float)) and not isinstance(raw_val, bool) and float(raw_val) < 0.0005:
+        return "$< .001$"
+    return f"\\val{{{macro_key}}}"
+
+
 # ---------------------------------------------------------------------------
 # 1. Deterministic `\val{}`-Locked `booktabs` Tables (`tables/meta_tab1..4.tex`)
 # ---------------------------------------------------------------------------
@@ -119,6 +140,17 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
                 continue
             p_base = f"results.subgroups.{mod_key}.{lv_key}"
             lv_lbl = _tex_escape(humanize_meta_token(lv_key, context_mod=str(mod_key)))
+            if lv_obj.get("single_study_cluster") or int(lv_obj.get("k_studies_count") or 0) < 2:
+                rng_txt = (
+                    f" (range [$\\val{{{p_base}.min_yi}}, \\val{{{p_base}.max_yi}}$]; $K = 1$ descriptive)"
+                    if lv_obj.get("min_yi") is not None
+                    else " ($K = 1$ descriptive; CR2 inference omitted)"
+                )
+                sg_rows_tex.append(
+                    f"{m_lbl}: {lv_lbl} & \\val{{{p_base}.k_studies_count}} & \\val{{{p_base}.m_effects_count}} & "
+                    f"\\val{{{p_base}.estimate}}{rng_txt} \\\\"
+                )
+                continue
             df_v = lv_obj.get("df_satt")
             low_df_dag = "$^\\dagger$" if (df_v is not None and float(df_v) < 4.0) else ""
             df_macro = f" ($df_{{\\mathrm{{Satt}}}} = \\val{{{p_base}.df_satt}}${low_df_dag})" if df_v is not None else ""
@@ -137,11 +169,10 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         )
 
     if is_curated:
-        panel_a_hdr = "\\multicolumn{4}{l}{\\textit{Panel A: Curated Synthesis Corpus Intake and Analytic Retention}} \\\\\n"
+        panel_a_hdr = "\\multicolumn{4}{l}{\\textit{Panel A: Curated Synthesis Corpus Provenance}} \\\\\n"
         intake_rows = (
-            "Curated Corpus Studies Indexed & \\val{results.prisma_summary.identified_records_count} & --- & Curated synthesis table studies \\\\\n"
-            "Studies Retained After Integrity Audit & \\val{results.prisma_summary.records_screened_count} & --- & Complete effect \\& variance check \\\\\n"
-            "Analytically Eligible Primary Studies & \\val{results.prisma_summary.full_text_assessed_count} & --- & Codebook \\& moderator completeness \\\\\n"
+            "Curated Source Studies Verified & \\val{results.prisma_summary.identified_records_count} & "
+            "\\val{results.corpus_summary.m_effects_count} & Complete precomputed $g$ \\& $v_g$ rows \\\\\n"
         )
     else:
         panel_a_hdr = "\\multicolumn{4}{l}{\\textit{Panel A: PRISMA 2020 Identification to Inclusion Flow}} \\\\\n"
@@ -176,8 +207,18 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     )
     (tables_dir / "meta_tab1_characteristics.tex").write_text(tab1, encoding="utf-8")
 
-    # Table 2: Primary Pooled Effects, Variance Components, Multilevel I^2, and 95% Prediction Interval
+    # Table 2: Primary Pooled Effects, Standard 3-Level REML Benchmark, Variance Components, and 95% PI
     est_title = _tex_escape((results.get("primary_pooled") or {}).get("estimator") or "Random-Effects REML Synthesis")
+    base_3l = results.get("baseline_3level_reml") if isinstance(results.get("baseline_3level_reml"), Mapping) else None
+    base_3l_row = ""
+    if base_3l and base_3l.get("estimate") is not None:
+        b3_p = _fmt_p_cell(base_3l.get("p_value"), "results.baseline_3level_reml.p_value")
+        base_3l_row = (
+            "Standard 3-Level REML Benchmark ($\\rho = 0$, Model $t$) & "
+            "\\val{results.baseline_3level_reml.estimate} & \\val{results.baseline_3level_reml.se_model} & "
+            "[$\\val{results.baseline_3level_reml.ci_lower}, \\val{results.baseline_3level_reml.ci_upper}$] & "
+            f"\\val{{results.baseline_3level_reml.df_model}} & {b3_p} \\\\\n"
+        )
     glmm_row = ""
     if glmm and glmm.get("estimate_log_or") is not None:
         glmm_row = (
@@ -188,10 +229,24 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
             "--- & \\val{results.glmm_binomial_sensitivity.p_value} \\\\\n"
         )
 
+    het = results.get("heterogeneity") or {}
+    tau_ci_str = (
+        "[$\\val{results.heterogeneity.tau_ci_lower}, \\val{results.heterogeneity.tau_ci_upper}$]"
+        if het.get("tau_ci_lower") is not None and het.get("tau_ci_upper") is not None
+        else "---"
+    )
+    omega_ci_str = (
+        "[$\\val{results.heterogeneity.omega_ci_lower}, \\val{results.heterogeneity.omega_ci_upper}$]"
+        if het.get("omega_ci_lower") is not None and het.get("omega_ci_upper") is not None
+        else "---"
+    )
+    q_p_raw = het.get("q_pvalue")
+    q_p_str = "$< .0001$" if (isinstance(q_p_raw, (int, float)) and float(q_p_raw) < 1e-4) else "\\val{results.heterogeneity.q_pvalue}"
+
     tab2 = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\caption{Primary Pooled Effect Estimate, Multilevel Variance Components, and 95\\% Prediction Interval}\n"
+        "\\caption{Primary Pooled Effect Estimate, Standard 3-Level Benchmark, Multilevel Variance Components, and 95\\% Prediction Interval}\n"
         "\\label{tab:meta_tab2}\n"
         "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrrrr}\n"
@@ -204,34 +259,54 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "95\\% Prediction Interval (New Effect) & \\val{results.primary_pooled.estimate} & --- & "
         "[$\\val{results.primary_pooled.pi_lower}, \\val{results.primary_pooled.pi_upper}$] & "
         "\\val{results.primary_pooled.df_satt} & --- \\\\\n"
+        f"{base_3l_row}"
         f"{glmm_row}"
         "\\midrule\n"
-        "Between-Study Heterogeneity SD ($\\hat{\\tau}$) & \\val{results.heterogeneity.tau} & --- & --- & --- & --- \\\\\n"
-        "Within-Study Heterogeneity SD ($\\hat{\\omega}$) & \\val{results.heterogeneity.omega} & --- & --- & --- & --- \\\\\n"
+        f"Between-Study Heterogeneity SD ($\\hat{{\\tau}}$) & \\val{{results.heterogeneity.tau}} & --- & {tau_ci_str} & --- & --- \\\\\n"
+        f"Within-Study Heterogeneity SD ($\\hat{{\\omega}}$) & \\val{{results.heterogeneity.omega}} & --- & {omega_ci_str} & --- & --- \\\\\n"
         "Cochran's Homogeneity Test ($Q$) & \\val{results.heterogeneity.q_stat} & --- & --- & "
-        "\\val{results.heterogeneity.q_df_count} & \\val{results.heterogeneity.q_pvalue} \\\\\n"
+        f"\\val{{results.heterogeneity.q_df_count}} & {q_p_str} \\\\\n"
         "Between-Study Variance Share ($I^2_{\\mathrm{between}}$) & \\val{results.heterogeneity.i2_between_pct} & --- & --- & --- & --- \\\\\n"
         "Within-Study Variance Share ($I^2_{\\mathrm{within}}$) & \\val{results.heterogeneity.i2_within_pct} & --- & --- & --- & --- \\\\\n"
         "Total Relative Heterogeneity ($I^2_{\\mathrm{total}}$) & \\val{results.heterogeneity.i2_total_pct} & --- & --- & --- & --- \\\\\n"
         "\\bottomrule\n"
         "\\end{tabular}%\n"
         "}\n"
-        "\\begin{flushleft}\\footnotesize \\textit{Note.} For $\\hat{\\mu}$ and the 95\\% prediction interval, the degrees-of-freedom column reports Satterthwaite $df_{\\mathrm{Satt}}$; for Cochran's $Q$, it reports ordinary $\\chi^2$ degrees of freedom ($M - 1$). $I^2$ indexes the proportion of variance attributable to true heterogeneity rather than absolute dispersion.\\end{flushleft}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} For primary CHE-CR2 $\\hat{\\mu}$ and the 95\\% prediction interval, degrees of freedom report Satterthwaite $df_{\\mathrm{Satt}}$; "
+        "for the standard 3-level REML benchmark ($\\rho = 0$) and Cochran's $Q$, degrees of freedom report $M - 1$. Intervals for $\\hat{\\tau}$ and $\\hat{\\omega}$ are profile-likelihood 95\\% confidence bounds.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab2_primary_pooled.tex").write_text(tab2, encoding="utf-8")
 
-    # Table 3: Mixed-Effects Meta-Regression & Subgroup Moderation (CR2 SE, df_Satt, HTZ F/p)
+    # Table 3: Mixed-Effects Meta-Regression, Joint Cell Means & Within/Between-Study Decomposition
     mod_rows_tex: list[str] = []
     for mod_key, m_obj in moderators.items():
         if not isinstance(m_obj, Mapping):
             continue
         m_title = _tex_escape(humanize_meta_token(mod_key))
         p_mod = f"results.moderators.{mod_key}"
+        htz_df2_val = m_obj.get("htz_df2")
+        htz_p_str = _fmt_p_cell(m_obj.get("htz_pvalue"), f"{p_mod}.htz_pvalue")
+        htz_note = (
+            f"CHE-CR2 HTZ $F(\\val{{{p_mod}.htz_df1}}, \\val{{{p_mod}.htz_df2}}) = \\val{{{p_mod}.htz_f_stat}}$, $p = {htz_p_str}$"
+            if htz_df2_val is not None
+            else f"CHE-CR2 HTZ $F = \\val{{{p_mod}.htz_f_stat}}$, $p = {htz_p_str}$"
+        )
+        if m_obj.get("naive_3level_f_stat") is not None:
+            n3_p_str = _fmt_p_cell(m_obj.get("naive_3level_pvalue"), f"{p_mod}.naive_3level_pvalue")
+            htz_note += (
+                f"; $\\rho=0$ Model $F(\\val{{{p_mod}.naive_3level_df1}}, \\val{{{p_mod}.naive_3level_df2}}) = "
+                f"\\val{{{p_mod}.naive_3level_f_stat}}$, $p = {n3_p_str}$"
+            )
+        if m_obj.get("rho0_cr2_f_stat") is not None and m_obj.get("che_model_f_stat") is not None:
+            r0c_p = _fmt_p_cell(m_obj.get("rho0_cr2_pvalue"), f"{p_mod}.rho0_cr2_pvalue")
+            cm_p = _fmt_p_cell(m_obj.get("che_model_pvalue"), f"{p_mod}.che_model_pvalue")
+            htz_note += (
+                f"; $\\rho=0$ CR2 $p = {r0c_p}$; CHE Model $p = {cm_p}$"
+            )
         mod_rows_tex.append(
             f"\\multicolumn{{6}}{{l}}{{\\textit{{{m_title} ($K = \\val{{{p_mod}.k_studies_count}}$, "
-            f"$M = \\val{{{p_mod}.m_effects_count}}$, Omnibus HTZ $F = \\val{{{p_mod}.htz_f_stat}}$, "
-            f"$p = \\val{{{p_mod}.htz_pvalue}}$)}}}} \\\\"
+            f"$M = \\val{{{p_mod}.m_effects_count}}$; {htz_note})}}}} \\\\"
         )
         terms = m_obj.get("terms") or []
         for idx_t, t_obj in enumerate(terms):
@@ -240,10 +315,65 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
             t_lbl = _tex_escape(humanize_meta_token(t_obj.get("term"), context_mod=str(mod_key)))
             dag = "$^\\dagger$" if t_obj.get("low_df_flag") else ""
             pt = f"{p_mod}.terms.{idx_t}"
+            tp_str = _fmt_p_cell(t_obj.get("p_value"), f"{pt}.p_value")
             mod_rows_tex.append(
                 f"\\quad {t_lbl} & \\val{{{pt}.estimate}} & \\val{{{pt}.se_cr2}} & "
                 f"[$\\val{{{pt}.ci_lower}}, \\val{{{pt}.ci_upper}}$] & "
-                f"\\val{{{pt}.df_satt}}{dag} & \\val{{{pt}.p_value}} \\\\"
+                f"\\val{{{pt}.df_satt}}{dag} & {tp_str} \\\\"
+            )
+        jcells = (
+            m_obj.get("joint_cell_means")
+            if isinstance(m_obj.get("joint_cell_means"), Sequence)
+            and not isinstance(m_obj.get("joint_cell_means"), (str, bytes))
+            else []
+        )
+        if jcells:
+            for idx_j, jc_obj in enumerate(jcells):
+                if not isinstance(jc_obj, Mapping):
+                    continue
+                jc_lbl = _tex_escape(humanize_meta_token(jc_obj.get("level"), context_mod=str(mod_key)))
+                dag_j = "$^\\dagger$" if jc_obj.get("low_df_flag") else ""
+                pjc = f"{p_mod}.joint_cell_means.{idx_j}"
+                jp_str = _fmt_p_cell(jc_obj.get("p_value"), f"{pjc}.p_value")
+                mod_rows_tex.append(
+                    f"\\quad \\textit{{Joint Mean:}} {jc_lbl} ($K=\\val{{{pjc}.k_studies_count}}, M=\\val{{{pjc}.m_effects_count}}$) & "
+                    f"\\val{{{pjc}.estimate}} & \\val{{{pjc}.se_cr2}} & "
+                    f"[$\\val{{{pjc}.ci_lower}}, \\val{{{pjc}.ci_upper}}$] & "
+                    f"\\val{{{pjc}.df_satt}}{dag_j} & {jp_str} \\\\"
+                )
+        wb_list = (
+            m_obj.get("within_between_decomposition")
+            if isinstance(m_obj.get("within_between_decomposition"), Sequence)
+            and not isinstance(m_obj.get("within_between_decomposition"), (str, bytes))
+            else []
+        )
+        if wb_list:
+            for idx_w, wb_obj in enumerate(wb_list):
+                if not isinstance(wb_obj, Mapping):
+                    continue
+                w_lbl = _tex_escape(humanize_meta_token(wb_obj.get("term"), context_mod=str(mod_key)))
+                pwb = f"{p_mod}.within_between_decomposition.{idx_w}"
+                dag_w = "$^\\dagger$" if (wb_obj.get("df_satt") is not None and float(wb_obj["df_satt"]) < 4.0) else ""
+                wp_str = _fmt_p_cell(wb_obj.get("p_value"), f"{pwb}.p_value")
+                mod_rows_tex.append(
+                    f"\\quad \\textit{{Contextual Decomp.:}} {w_lbl} & \\val{{{pwb}.estimate}} & \\val{{{pwb}.se_cr2}} & "
+                    f"[$\\val{{{pwb}.ci_lower}}, \\val{{{pwb}.ci_upper}}$] & "
+                    f"\\val{{{pwb}.df_satt}}{dag_w} & {wp_str} \\\\"
+                )
+        sc_list = (
+            m_obj.get("single_cluster_levels")
+            if isinstance(m_obj.get("single_cluster_levels"), Sequence)
+            and not isinstance(m_obj.get("single_cluster_levels"), (str, bytes))
+            else []
+        )
+        for idx_sc, sc_obj in enumerate(sc_list):
+            if not isinstance(sc_obj, Mapping):
+                continue
+            sc_lbl = _tex_escape(humanize_meta_token(sc_obj.get("level"), context_mod=str(mod_key)))
+            psc = f"{p_mod}.single_cluster_levels.{idx_sc}"
+            mod_rows_tex.append(
+                f"\\quad \\textit{{Single-Cluster Descriptive:}} {sc_lbl} ($K=1, M=\\val{{{psc}.m_effects_count}}$) & "
+                f"\\val{{{psc}.estimate}} & --- & [Range: $\\val{{{psc}.min_yi}}, \\val{{{psc}.max_yi}}$] & --- & --- \\\\"
             )
 
     if not mod_rows_tex:
@@ -257,25 +387,26 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
     tab3 = (
         "\\begin{table}[htbp]\n"
         "\\centering\n"
-        "\\caption{Mixed-Effects Meta-Regression and Moderator Tests With CR2 Small-Sample Satterthwaite Inference}\n"
+        "\\caption{Mixed-Effects Meta-Regression, Joint Cell Means, and Within- Versus Between-Study Decomposition With CR2 Small-Sample Inference}\n"
         "\\label{tab:meta_tab3}\n"
         "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrrrr}\n"
         "\\toprule\n"
-        "Moderator / Regression Contrast & $\\hat{\\beta}$ & $SE_{\\mathrm{CR2}}$ & 95\\% CI & $df_{\\mathrm{Satt}}$ & $p$ \\\\\n"
+        "Moderator / Regression Contrast & $\\hat{\\beta}$ / Mean & $SE_{\\mathrm{CR2}}$ & 95\\% CI & $df_{\\mathrm{Satt}}$ & $p$ \\\\\n"
         "\\midrule\n"
         + "\n".join(mod_rows_tex)
         + "\n\\bottomrule\n"
         "\\end{tabular}%\n"
         "}\n"
-        "\\begin{flushleft}\\footnotesize \\textit{Note.} $^\\dagger$Contrasts with Satterthwaite $df_{\\mathrm{Satt}} < 4.0$ warrant cautious interpretation "
-        "(Tanner-Smith \\& Tipton, 2014; Pustejovsky \\& Tipton, 2022). Study-level moderators represent between-study ecological associations.\\end{flushleft}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} $^\\dagger$Contrasts or omnibus HTZ tests with Satterthwaite $df_{\\mathrm{Satt}} < 4.0$ (including $df_2 < 1$) lack valid small-sample asymptotic calibration and are reported strictly descriptively "
+        "(Tanner-Smith \\& Tipton, 2014; Pustejovsky \\& Tipton, 2022). Joint cell means share pooled $(\\hat{\\tau}^2, \\hat{\\omega}^2)$ components, whereas Table~1 Panel~B fits separate subgroup models.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab3_moderators.tex").write_text(tab3, encoding="utf-8")
 
     # Table 4: Publication-Bias Sensitivity Battery, rho-Sensitivity & Study-Level Leave-One-Out
     pr_egger = ((results.get("publication_bias") or {}).get("pustejovsky_rodgers_egger") or {})
+    s3_obj = ((results.get("publication_bias") or {}).get("vevea_hedges_3psm") or {})
     has_arm_n = bool(pr_egger.get("used_modified_precision"))
     egger_lbl = (
         "Pustejovsky--Rodgers Modified Egger Slope ($W_i^*$)"
@@ -287,6 +418,25 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         if has_arm_n
         else "CR2 PET--PEESE Adjusted Estimate"
     )
+    s3_boot_rows = ""
+    if s3_obj.get("ci_lower_cluster_boot") is not None:
+        wt_boot = (
+            "[$\\val{results.publication_bias.vevea_hedges_3psm.selection_weight_ci_lower_boot}, "
+            "\\val{results.publication_bias.vevea_hedges_3psm.selection_weight_ci_upper_boot}$]"
+            if s3_obj.get("selection_weight_ci_lower_boot") is not None
+            else "---"
+        )
+        s3_boot_rows = (
+            "\\quad 3PSM Unadjusted Independence ML Baseline & "
+            "\\val{results.publication_bias.vevea_hedges_3psm.unadjusted_ml_estimate} & "
+            "\\val{results.publication_bias.vevea_hedges_3psm.unadjusted_ml_se} & --- & --- \\\\\n"
+            "\\quad 3PSM Study-Cluster Bootstrap ($B = 400$) & "
+            "\\val{results.publication_bias.vevea_hedges_3psm.estimate} & "
+            "\\val{results.publication_bias.vevea_hedges_3psm.se_cluster_boot} & "
+            "[$\\val{results.publication_bias.vevea_hedges_3psm.ci_lower_cluster_boot}, "
+            "\\val{results.publication_bias.vevea_hedges_3psm.ci_upper_cluster_boot}$] & "
+            f"$\\hat{{\\delta}} = \\val{{results.publication_bias.vevea_hedges_3psm.selection_weight_nonaffirmative}}$ {wt_boot} \\\\\n"
+        )
     na_row = ""
     if mv.get("nonaffirmative_estimate") is not None:
         na_row = (
@@ -294,12 +444,31 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
             "\\val{results.publication_bias.mathur_vanderweele.nonaffirmative_estimate} & "
             "\\val{results.publication_bias.mathur_vanderweele.nonaffirmative_se} & "
             "[$\\val{results.publication_bias.mathur_vanderweele.nonaffirmative_ci_lower}, "
-            "\\val{results.publication_bias.mathur_vanderweele.nonaffirmative_ci_upper}$] & --- \\\\\n"
+            "\\val{results.publication_bias.mathur_vanderweele.nonaffirmative_ci_upper}$] & "
+            "$K = \\val{results.publication_bias.mathur_vanderweele.k_nonaffirmative_studies_count}, "
+            "M = \\val{results.publication_bias.mathur_vanderweele.n_nonaffirmative_effects_count}$ \\\\\n"
+        )
+    eta_rows = ""
+    eta_grid_list = mv.get("eta_grid") if isinstance(mv.get("eta_grid"), Sequence) else []
+    for idx_e, e_obj in enumerate(eta_grid_list):
+        if not isinstance(e_obj, Mapping):
+            continue
+        pe = f"results.publication_bias.mathur_vanderweele.eta_grid.{idx_e}"
+        eta_rows += (
+            f"\\quad CHE-Anchored IPW Attenuation ($\\eta = \\val{{{pe}.eta}}$) & "
+            f"\\val{{{pe}.estimate}} & \\val{{{pe}.se_cr2}} & "
+            f"[$\\val{{{pe}.ci_lower}}, \\val{{{pe}.ci_upper}}$] & "
+            f"$df_{{\\mathrm{{Satt}}}} = \\val{{{pe}.df_satt}}$ \\\\\n"
         )
     sval_cell = (
         "\\val{results.publication_bias.mathur_vanderweele.s_value_point}"
         if mv.get("s_value_point") is not None
         else "Point Est. Robust ($\\forall \\eta \\ge 1$)"
+    )
+    sval_ci_cell = (
+        "$s_{\\mathrm{CI}} = \\val{results.publication_bias.mathur_vanderweele.s_value_ci}$"
+        if mv.get("s_value_ci") is not None
+        else "CI Limit Robust"
     )
 
     rho_rows: list[str] = []
@@ -308,9 +477,9 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
             continue
         pr = f"results.rho_sensitivity.{idx_r}"
         rho_rows.append(
-            f"Working Covariance $\\rho = \\val{{{pr}.rho}}$ & \\val{{{pr}.estimate}} & "
+            f"Working Covariance $\\rho = \\val{{{pr}.rho}}$ ($df_{{\\mathrm{{Satt}}}}=\\val{{{pr}.df_satt}}$) & \\val{{{pr}.estimate}} & "
             f"\\val{{{pr}.se_cr2}} & [$\\val{{{pr}.ci_lower}}, \\val{{{pr}.ci_upper}}$] & "
-            f"\\val{{{pr}.p_value}} \\\\"
+            f"$\\hat{{\\tau}}=\\val{{{pr}.tau}}, \\hat{{\\omega}}=\\val{{{pr}.omega}}$ \\\\"
         )
 
     tab4 = (
@@ -321,7 +490,7 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "\\resizebox{\\textwidth}{!}{%\n"
         "\\begin{tabular}{lrrrr}\n"
         "\\toprule\n"
-        "Diagnostic / Sensitivity Specification & Estimate / Slope & $SE$ & 95\\% CI / Range & $p$ / Diagnostic \\\\\n"
+        "Diagnostic / Sensitivity Specification & Estimate / Slope & $SE$ & 95\\% CI / Range & $p$ / Components \\\\\n"
         "\\midrule\n"
         "\\multicolumn{5}{l}{\\textit{Panel A: Small-Study Asymmetry and Selection-Model Sensitivity}} \\\\\n"
         f"{egger_lbl} & "
@@ -334,14 +503,16 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "\\val{results.publication_bias.vevea_hedges_3psm.se} & "
         "[$\\val{results.publication_bias.vevea_hedges_3psm.ci_lower}, \\val{results.publication_bias.vevea_hedges_3psm.ci_upper}$] & "
         "LRT $p = \\val{results.publication_bias.vevea_hedges_3psm.lrt_pvalue}$ \\\\\n"
+        f"{s3_boot_rows}"
         f"{pp_lbl} & "
         "\\val{results.publication_bias.pet_peese.estimate} & "
         "\\val{results.publication_bias.pet_peese.se_cr2} & "
         "[$\\val{results.publication_bias.pet_peese.ci_lower}, \\val{results.publication_bias.pet_peese.ci_upper}$] & "
         "\\val{results.publication_bias.pet_peese.p_value} \\\\\n"
         f"{na_row}"
-        f"Mathur--VanderWeele Selection Ratio ($s$-value) & {sval_cell} & --- & "
-        "Affirmative $M = \\val{results.publication_bias.mathur_vanderweele.n_affirmative_effects_count}$ & --- \\\\\n"
+        f"Mathur--VanderWeele Selection Ratios ($s_{{\\mathrm{{point}}}} / s_{{\\mathrm{{CI}}}}$) & {sval_cell} & --- & "
+        f"{sval_ci_cell} & Affirmative $M = \\val{{results.publication_bias.mathur_vanderweele.n_affirmative_effects_count}}$ \\\\\n"
+        f"{eta_rows}"
         "\\midrule\n"
         "\\multicolumn{5}{l}{\\textit{Panel B: Working-Covariance $\\rho$ Sweep \\& Study-Level Influence}} \\\\\n"
         + "\n".join(rho_rows)
@@ -351,18 +522,61 @@ def _build_tables_pairwise_che(results: Mapping[str, Any], tables_dir: Path) -> 
         "\\bottomrule\n"
         "\\end{tabular}%\n"
         "}\n"
-        "\\begin{flushleft}\\footnotesize \\textit{Note.} Selective reporting is evaluated jointly across small-study precision regression, step-function selection weights, "
-        "and worst-case non-affirmative attenuation rather than dichotomizing any single test.\\end{flushleft}\n"
+        "\\begin{flushleft}\\footnotesize \\textit{Note.} Selective reporting is evaluated jointly across small-study precision regression, step-function selection weights (with $B=400$ study-cluster bootstrap confidence bounds), "
+        "selection-ratio attenuation ($s_{\\mathrm{point}}$ and $s_{\\mathrm{CI}}$), and worst-case non-affirmative pooling.\\end{flushleft}\n"
         "\\end{table}\n"
     )
     (tables_dir / "meta_tab4_bias_sensitivity.tex").write_text(tab4, encoding="utf-8")
 
-    return [
+    out_specs = [
         {"display_id": "meta_tab1", "table_number": "Table 1", "path": "tables/meta_tab1_characteristics.tex"},
         {"display_id": "meta_tab2", "table_number": "Table 2", "path": "tables/meta_tab2_primary_pooled.tex"},
         {"display_id": "meta_tab3", "table_number": "Table 3", "path": "tables/meta_tab3_moderators.tex"},
         {"display_id": "meta_tab4", "table_number": "Table 4", "path": "tables/meta_tab4_bias_sensitivity.tex"},
     ]
+
+    # Table 5: Complete Primary-Study Characteristics & Multilevel Weighting Audit (when K <= 35)
+    st_aggs = [s for s in (results.get("study_level_aggregates") or []) if isinstance(s, Mapping)]
+    if st_aggs and len(st_aggs) <= 35 and st_aggs[0].get("m_effects_count") is not None:
+        st_rows: list[str] = []
+        for idx_s, s_obj in enumerate(st_aggs):
+            ps = f"results.study_level_aggregates.{idx_s}"
+            sid_lbl = _tex_escape(humanize_meta_token(s_obj.get("study_id")))
+            pub_l = _tex_escape(str(s_obj.get("pubstatus_label") or "---"))
+            sub_l = _tex_escape(str(s_obj.get("subtype_mix") or "---"))
+            yr_cell = f"\\val{{{ps}.year_centered}}" if s_obj.get("year_centered") is not None else "---"
+            neg_star = "$^*$" if s_obj.get("has_negative_pure_cs_weight") else ""
+            st_rows.append(
+                f"{sid_lbl} & \\val{{{ps}.m_effects_count}} & {pub_l} & {yr_cell} & {sub_l} & "
+                f"[$\\val{{{ps}.min_yi}}, \\val{{{ps}.max_yi}}$] & \\val{{{ps}.yi_iv_convex}} & "
+                f"\\val{{{ps}.yi}} ($\\val{{{ps}.sei}}$) & \\val{{{ps}.yi_pure_cs_gls}}{neg_star} & "
+                f"\\val{{{ps}.weight_pct}} \\\\"
+            )
+        tab5 = (
+            "\\begin{table}[htbp]\n"
+            "\\centering\n"
+            "\\caption{Primary-Study Characteristics, Subtype Composition, and Multilevel Aggregation Weight Audit}\n"
+            "\\label{tab:meta_tab5_studies}\n"
+            "\\resizebox{\\textwidth}{!}{%\n"
+            "\\begin{tabular}{lrrrlrrrrr}\n"
+            "\\toprule\n"
+            "Study & $m_i$ & Status & Year$_{\\mathrm{c}}$ & Subtype Mix ($m$) & Constituent $g$ Range & Convex IV $\\bar{g}_i$ & CHE-Marginal $\\bar{g}_i$ ($SE$) & Pure CS-GLS $\\bar{g}_i$ & Wt.\\% \\\\\n"
+            "\\midrule\n"
+            + "\n".join(st_rows)
+            + "\n\\bottomrule\n"
+            "\\end{tabular}%\n"
+            "}\n"
+            "\\begin{flushleft}\\footnotesize \\textit{Note.} Year$_{\\mathrm{c}}$ denotes mean-centered publication year. "
+            "CHE-Marginal $\\bar{g}_i$ aggregates within-study effects using simplex-constrained convex weights on $\\mathbf{V}_{i,\\mathrm{CHE}} = \\mathbf{S}_i(\\rho) + \\hat{\\omega}^2\\mathbf{I}_{m_i}$ ($\\mathbf{w}_i \\ge \\mathbf{0}, \\mathbf{1}^\\top\\mathbf{w}_i = 1$). "
+            "$^*$Pure sampling-covariance CS-GLS ($\\omega^2 = 0$) assigns negative weights when $m_i$ is large and sampling variances $v_{ij}$ are highly unequal (Hedges et al., 2010), motivating CHE-marginal study summaries.\\end{flushleft}\n"
+            "\\end{table}\n"
+        )
+        (tables_dir / "meta_tab5_studies.tex").write_text(tab5, encoding="utf-8")
+        out_specs.append(
+            {"display_id": "meta_tab5", "table_number": "Table 5", "path": "tables/meta_tab5_studies.tex"}
+        )
+
+    return out_specs
 
 
 def _build_tables_masem(results: Mapping[str, Any], tables_dir: Path) -> list[dict[str, Any]]:
@@ -571,14 +785,21 @@ def _apply_clean_rc() -> None:
     )
 
 
-def render_prisma_2020_flow_pdf(prisma_flow: Mapping[str, Any], out_pdf: Path) -> None:
-    """Render collision-free vector PRISMA 2020 flow diagram directly from `prisma_flow.json`."""
+def render_prisma_2020_flow_pdf(
+    prisma_flow: Mapping[str, Any],
+    out_pdf: Path,
+    *,
+    input_regime: str = "",
+    results: Mapping[str, Any] | None = None,
+) -> None:
+    """Render PRISMA 2020 search flow (Regime B) or honest Curated Data-Provenance Diagram (Regime A)."""
     _apply_clean_rc()
     fig, ax = plt.subplots(figsize=(8.8, 6.0))
     ax.set_xlim(0, 100)
     ax.set_ylim(0, 100)
     ax.axis("off")
 
+    eff_regime = str(input_regime or prisma_flow.get("input_regime") or (results or {}).get("input_regime") or "")
     ident = int(prisma_flow.get("identified_records", 0))
     dups = int(prisma_flow.get("duplicates_removed", 0)) + int(prisma_flow.get("automation_ineligible_removed", 0)) + int(prisma_flow.get("other_pre_screen_removed", 0))
     screened = int(prisma_flow.get("records_screened", 0))
@@ -588,16 +809,6 @@ def render_prisma_2020_flow_pdf(prisma_flow: Mapping[str, Any], out_pdf: Path) -
     excl_ft = int(prisma_flow.get("excluded_full_text_total", 0))
     inc_k = int(prisma_flow.get("included_studies_k", 0))
     inc_m = int(prisma_flow.get("included_effects_m", 0))
-
-    reasons = prisma_flow.get("full_text_exclusion_reasons") or {}
-    reason_lines: list[str] = []
-    for rk, rv in list(reasons.items())[:3]:
-        lbl = humanize_meta_token(rk)
-        if len(lbl) > 28:
-            lbl = lbl[:26] + ".."
-        reason_lines.append(f"{lbl}: n = {int(rv)}")
-    if not reason_lines:
-        reason_lines.append(f"Ineligible / missing stats: n = {excl_ft}")
 
     def _draw_box(cx: float, cy: float, w: float, h: float, lines: Sequence[str], face: str = "#F4F7FA", edge: str = "#1F4E79") -> None:
         rect = mpatches.FancyBboxPatch(
@@ -620,10 +831,51 @@ def render_prisma_2020_flow_pdf(prisma_flow: Mapping[str, Any], out_pdf: Path) -
                 ln,
                 ha="center",
                 va="center",
-                fontsize=8.4 if i_l > 0 else 8.9,
+                fontsize=8.3 if i_l > 0 else 8.8,
                 fontweight="bold" if i_l == 0 else "normal",
                 color="#111111",
             )
+
+    if eff_regime in {"curated_table", "onboarded_table"} and dups == 0 and excl_ta == 0 and excl_ft == 0:
+        # Honest Curated Synthesis Data-Provenance & Multi-Level Structure Diagram (zero fake screening stages!)
+        ds_id = humanize_meta_token((results or {}).get("dataset_id") or "Curated Corpus")
+        n_mods = len((results or {}).get("moderators") or {})
+        m_per_k = (inc_m / max(inc_k, 1)) if inc_k else 0.0
+        _draw_box(28, 84, 44, 14, ["1. Curated Synthesis Corpus", f"{ds_id} (K = {inc_k:,} studies)"])
+        _draw_box(28, 61, 44, 14, ["2. Multi-Level Effect Extraction", f"Nested contrasts M = {inc_m:,} (mean {m_per_k:.1f}/study)"])
+        _draw_box(28, 38, 44, 14, ["3. Calculus & Polarity Audit", f"Effect sizes & variances verified; {n_mods} moderators"])
+        _draw_box(
+            28,
+            15,
+            44,
+            14,
+            ["4. Analytic CHE-CR2 Sample", f"Retained K = {inc_k:,} clusters | M = {inc_m:,} effects"],
+            face="#EBF5EE",
+            edge="#1B7837",
+        )
+        _draw_box(76, 84, 40, 14, ["Secondary Reanalysis Scope", "No new bibliographic search claimed"], face="#FFF8F4", edge="#B35806")
+        _draw_box(76, 61, 40, 14, ["Dependence Structure", "Correlated outcomes nested in studies"], face="#FFF8F4", edge="#B35806")
+        _draw_box(76, 38, 40, 15, ["Provenance Integrity", "100% row retention; 0 exclusions"], face="#FFF8F4", edge="#B35806")
+
+        arrow_kw = dict(arrowstyle="-|>", color="#333333", lw=1.2, mutation_scale=11)
+        for y_top, y_bot in ((76.4, 68.6), (53.4, 45.6), (30.4, 22.6)):
+            ax.annotate("", xy=(28, y_bot), xytext=(28, y_top), arrowprops=arrow_kw)
+        for y_mid in (84, 61, 38):
+            ax.annotate("", xy=(55.2, y_mid), xytext=(50.6, y_mid), arrowprops=arrow_kw)
+
+        fig.savefig(out_pdf, format="pdf", bbox_inches="tight", pad_inches=0.18)
+        plt.close(fig)
+        return
+
+    reasons = prisma_flow.get("full_text_exclusion_reasons") or {}
+    reason_lines: list[str] = []
+    for rk, rv in list(reasons.items())[:3]:
+        lbl = humanize_meta_token(rk)
+        if len(lbl) > 28:
+            lbl = lbl[:26] + ".."
+        reason_lines.append(f"{lbl}: n = {int(rv)}")
+    if not reason_lines:
+        reason_lines.append(f"Ineligible / missing stats: n = {excl_ft}")
 
     # Left main column (cx = 28, w = 44)
     _draw_box(28, 84, 44, 14, ["1. Identification", f"Records identified (n = {ident:,})"])
@@ -1107,7 +1359,12 @@ def compile_meta_displays(run_dir: str | Path) -> dict[str, Any]:
     else:
         table_specs = _build_tables_pairwise_che(results, tables_dir)
 
-    render_prisma_2020_flow_pdf(prisma, figures_dir / "meta_fig1_prisma.pdf")
+    render_prisma_2020_flow_pdf(
+        prisma,
+        figures_dir / "meta_fig1_prisma.pdf",
+        input_regime=str(results.get("input_regime") or ""),
+        results=results,
+    )
     appendix_figs = render_forest_with_pagination(rdir, results, figures_dir)
     render_mode_figure3_pdf(rdir, results, figures_dir / "meta_fig3_funnel_contours.pdf")
     render_sensitivity_figure4_pdf(results, figures_dir / "meta_fig4_sensitivity.pdf")

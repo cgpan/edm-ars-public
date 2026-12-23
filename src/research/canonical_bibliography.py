@@ -88,11 +88,11 @@ _KEYWORD_TO_TAGS: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = (
     (re.compile(r"\bnickell\b|\bdsem\b|\bdynamic structural\b|\bar\s*\(\s*1\s*\)|\bperson[- ]mean\b|\bema\b|\bleiden\b", re.IGNORECASE), ("nickell", "dsem", "ar1", "intensive_longitudinal", "ema", "leiden")),
     (re.compile(r"\bdumouchel\b|\bpfeffermann\b|\binformative[- ]sampling\b|\bsurvey[- ]weight\b|\bhajek\b|\bhorvitz\b|\bnhanes\b", re.IGNORECASE), ("dumouchel", "pfeffermann", "survey_weights", "informative_sampling", "design_based", "ht")),
     (re.compile(r"\bcr2\b|\bbell[-– ]+mccaffrey\b|\bpustejovsky\b|\bsatterthwaite\b|\bclubsandwich\b|\bsmall[- ]cluster", re.IGNORECASE), ("bell_mccaffrey", "cr2", "satterthwaite", "small_clusters", "cluster_robust")),
-    (re.compile(r"\bcluster[- ]robust\b|\bcr0\b|\bcr1\b|\bhc3\b|\bmultilevel\b|\bmixed[- ]effect|\blme4\b|\bicc\b|\breml\b", re.IGNORECASE), ("cluster_robust", "multilevel", "mixed_models", "lme4", "icc", "kenward_roger", "hc3")),
-    (re.compile(r"\bmice\b|\bmultiple imputation\b|\brubin\b|\bbarnard\b|\bmissing\b|\bmar\b|\bmnar\b", re.IGNORECASE), ("mice", "multiple_imputation", "rubin", "barnard_rubin", "missing_data")),
+    (re.compile(r"\bcluster[- ]robust\b|\bcr0\b|\bcr1\b|\bhc3\b|\bmixed[- ]effect|\blme4\b|\bicc\b", re.IGNORECASE), ("cluster_robust", "mixed_models", "lme4", "icc", "kenward_roger", "hc3")),
+    (re.compile(r"\bmice\b|\bmultiple imputation\b|\brubin\b|\bbarnard\b|\bmissing[- ]data\b|\bmar\b|\bmnar\b", re.IGNORECASE), ("mice", "multiple_imputation", "rubin", "barnard_rubin", "missing_data")),
     (re.compile(r"\baipw\b|\bipw\b|\bdoubly[- ]robust\b|\bdml\b|\bcross[- ]fit|\bpropensity\b|\boverlap\b|\bate\b|\biate\b", re.IGNORECASE), ("aipw", "doubly_robust", "dml", "ipw", "propensity_score", "overlap", "causal_soo", "sensitivity", "e_value")),
     (re.compile(r"\bdid\b|\bdifference[- ]in[- ]differences\b|\bstaggered\b|\btwfe\b|\bcallaway\b|\bevent[- ]study\b", re.IGNORECASE), ("did", "staggered_did", "twfe", "causal_did", "causal_staggered_did")),
-    (re.compile(r"\bconformal\b|\bprediction interval\b|\bscp\b|\bmcp\b|\bhcp\b|\bcqr\b|\bcovariate shift\b", re.IGNORECASE), ("conformal", "prediction_intervals", "covariate_shift")),
+    (re.compile(r"\bconformal\b|\bscp\b|\bmcp\b|\bhcp\b|\bcqr\b|\bcovariate shift\b", re.IGNORECASE), ("conformal", "prediction_intervals", "covariate_shift")),
     (re.compile(r"\bsurvival\b|\bcox\b|\bhazard\b|\bcensor|\bpbc\b|\bcolon\b|\bcompeting[- ]risk", re.IGNORECASE), ("survival", "cox", "pbc", "colon", "competing_risks", "clinical", "biostatistics")),
     (re.compile(r"\bproject[_ ]star\b|\bclass[- ]size\b", re.IGNORECASE), ("project_star", "class_size", "rct", "education")),
     (re.compile(r"\bhsls\b|\bels[_ ]2002\b|\bnces\b|\bachievement gap\b|\btrack|\bcalculus\b|\bstem\b", re.IGNORECASE), ("hsls", "els", "education_theory", "sociology_theory", "psychology_theory")),
@@ -344,7 +344,25 @@ def select_canonical_citations_for_study(
 
     combined = f"{text_blob}\n{dataset_name}\n{domain}\n{target_venue}"
     active_tags: set[str] = set()
-    if track == "methodology":
+    if track == "meta_analysis":
+        active_tags.update(
+            {
+                "meta_analysis",
+                "prisma",
+                "mars",
+                "metafor",
+                "che",
+                "rve",
+                "cr2",
+                "satterthwaite",
+                "dependent_effects",
+                "prediction_interval",
+                "i2_interpretation",
+                "publication_bias",
+                "hedges_g",
+            }
+        )
+    elif track == "methodology":
         active_tags.add("always_ademp")
         active_tags.add("simulation")
     else:
@@ -382,6 +400,12 @@ def select_canonical_citations_for_study(
         ("ess", "ess"),
         ("hsls", "hsls"),
         ("els", "els"),
+        ("assink", "juvenile_recidivism"),
+        ("assink", "criminology_theory"),
+        ("recidiv", "juvenile_recidivism"),
+        ("delinquen", "criminology_theory"),
+        ("konstantopoulos", "school_calendar"),
+        ("konstantopoulos", "three_level"),
     ):
         if token in dom_low or token in ven_low or token in ds_low:
             active_tags.add(tag)
@@ -411,15 +435,36 @@ def select_canonical_citations_for_study(
             selected.append(w)
             selected_keys.add(str(w["bib_key"]))
 
+    _meta_padding_keys: tuple[str, ...] = (
+        "hedges1981distribution",
+        "dersimonian1986meta",
+        "vevea1995general",
+        "hedges2010robust",
+        "viechtbauer2010conducting",
+        "konstantopoulos2011fixed",
+        "cheung2014modeling",
+        "stanley2014meta",
+        "tannersmith2014robust",
+        "inthout2016plea",
+        "borenstein2017basics",
+        "appelbaum2018journal",
+        "pustejovsky2018small",
+        "pustejovsky2019testing",
+        "mathur2020sensitivity",
+        "page2021prisma",
+        "pustejovsky2022meta",
+        "bell2002bias",
+    )
+    pad_pool = _meta_padding_keys if track == "meta_analysis" else _GENERAL_FOUNDATIONAL_PADDING_KEYS
     if len(selected) < min_canonical:
-        for pad_key in _GENERAL_FOUNDATIONAL_PADDING_KEYS:
+        for pad_key in pad_pool:
             if len(selected) >= min_canonical:
                 break
             if pad_key in by_key and pad_key not in selected_keys:
                 selected.append(by_key[pad_key])
                 selected_keys.add(pad_key)
 
-    if len(selected) < min_canonical:
+    if len(selected) < min_canonical and track != "meta_analysis":
         for _score, _neg_idx, w in scored:
             if len(selected) >= min_canonical:
                 break
@@ -527,9 +572,14 @@ def _load_tier2_contemporary_pool(candidate_dir: Path, study_tokens: set[str]) -
 
     # Rank broader discovery pool by lexical overlap + peer-reviewed DOI preference + citation count
     scored_pool: list[tuple[float, int, dict[str, Any]]] = []
+    covid_query = bool({"covid", "pandemic", "coronavirus", "sars"} & study_tokens)
     for idx, rec in enumerate(broader_pool):
         rtoks = _tokenize_meaningful(f"{rec.get('title', '')} {rec.get('abstract', '')} {rec.get('venue', '')}")
+        if not covid_query and ({"covid", "pandemic", "coronavirus", "lockdown"} & rtoks):
+            continue
         overlap = len(rtoks & study_tokens)
+        if overlap < 2:
+            continue
         has_doi = 1.0 if _normalize_doi(rec.get("doi")) else 0.0
         is_journal = 1.0 if (rec.get("venue") and "arxiv" not in str(rec.get("venue")).lower()) else 0.0
         cites = min(float(rec.get("citation_count") or 0) / 50.0, 3.0)
@@ -558,7 +608,7 @@ def collect_two_tier_bibliography_records(
 
     # Ensure sufficient canonical classics so total >= min_refs even when Tier-2 scan is small/offline,
     # while leaving ample room (20--30 slots) when Tier-2 live scan has 30+ papers.
-    min_canon = max(20, min(36, min_refs - min(len(tier2_candidates), 18)))
+    min_canon = max(20, min(48, min_refs - min(len(tier2_candidates), 18)))
     tier1_selected = select_canonical_citations_for_study(
         text_blob=ctx["text_blob"],
         track=ctx["track"],
@@ -566,7 +616,7 @@ def collect_two_tier_bibliography_records(
         domain=ctx["domain"],
         target_venue=ctx["target_venue"],
         min_canonical=min_canon,
-        max_canonical=38,
+        max_canonical=max(48, min_refs + 4),
         repo_root=root,
     )
 
@@ -632,9 +682,19 @@ def collect_two_tier_bibliography_records(
             break
         _admit(rec, idx)
 
-    # Top up from remaining canonical KB works if still below venue min_refs floor
-    if len(unified) < min_refs:
-        for idx, w in enumerate(load_canonical_citations(root), start=100):
+    # Top up from remaining relevant canonical KB works (never raw YAML order with unrelated tags!)
+    if len(unified) < min_refs and ctx["track"] != "meta_analysis":
+        extra_canon = select_canonical_citations_for_study(
+            text_blob=ctx["text_blob"],
+            track=ctx["track"],
+            dataset_name=ctx["dataset_name"],
+            domain=ctx["domain"],
+            target_venue=ctx["target_venue"],
+            min_canonical=min_refs,
+            max_canonical=max(min_refs, 48),
+            repo_root=root,
+        )
+        for idx, w in enumerate(extra_canon, start=100):
             if len(unified) >= min_refs:
                 break
             _admit(w, idx)

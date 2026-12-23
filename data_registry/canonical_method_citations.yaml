@@ -1204,3 +1204,413 @@ works:
     doi: "10.1007/s11121-021-01246-3"
     tags: ["meta_analysis", "che", "rve", "cr2", "satterthwaite", "dependent_effects", "clubsandwich"]
     abstract: "Introduces Correlated and Hierarchical Effects (CHE) working models combining imputed block-diagonal within-study sampling covariance matrices V(rho) with three-level REML random effects and clubSandwich CR2 small-sample Satterthwaite inference."
+
+  - bib_key: assink2015effects
+    entry_type: article
+    authors: ["Mark Assink", "Claudia E. van der Put", "Machteld Hoeve", "Sanne L. A. de Vries", "Geert Jan J. M. Stams", "Frans J. Oort"]
+    title: "Risk Factors for Persistent Delinquent Behavior Among Juveniles: A Meta-Analytic Review"
+    venue: "Clinical Psychology Review"
+    year: 2015
+    volume: "42"
+    pages: "47--61"
+    doi: "10.1016/j.cpr.2015.08.002"
+    tags: ["meta_analysis", "three_level", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Synthesizes risk domains predicting persistent juvenile delinquency versus desistance using three-level random-effects meta-analysis across behavioral, family, neurocognitive, and psychiatric risk factors."
+
+  - bib_key: assink2016fitting
+    entry_type: article
+    authors: ["Mark Assink", "Carlijn J. M. Wibbelink"]
+    title: "Fitting Three-Level Meta-Analytic Models in R: A Step-by-Step Tutorial"
+    venue: "The Quantitative Methods for Psychology"
+    year: 2016
+    volume: "12"
+    number: "3"
+    pages: "154--174"
+    doi: "10.20982/tqmp.12.3.p154"
+    tags: ["meta_analysis", "three_level", "metafor", "dependent_effects", "juvenile_recidivism", "psychology"]
+    abstract: "Provides a tutorial on three-level random-effects meta-analysis in metafor using 100 dependent standardized mean differences nested in 17 studies examining mental health disorders and juvenile criminal recidivism."
+
+  - bib_key: wibbelink2017meta
+    entry_type: article
+    authors: ["Carlijn J. M. Wibbelink", "Machteld Hoeve", "Geert Jan J. M. Stams", "Frans J. Oort"]
+    title: "A Meta-Analysis of the Association Between Mental Disorders and Juvenile Recidivism"
+    venue: "Aggression and Violent Behavior"
+    year: 2017
+    volume: "33"
+    pages: "78--90"
+    doi: "10.1016/j.avb.2017.01.005"
+    tags: ["meta_analysis", "three_level", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Examines internalizing, externalizing, and comorbid psychiatric disorders as predictors of general, overt, and covert juvenile criminal recidivism using three-level meta-analysis across cohort comparisons."
+
+  - bib_key: konstantopoulos2011fixed
+    entry_type: article
+    authors: ["Spyros Konstantopoulos"]
+    title: "Fixed Effects and Variance Components Estimation in Three-Level Meta-Analysis"
+    venue: "Research Synthesis Methods"
+    year: 2011
+    volume: "2"
+    number: "1"
+    pages: "61--76"
+    doi: "10.1002/jrsm.35"
+    tags: ["meta_analysis", "three_level", "school_calendar", "dependent_effects", "education", "rsm"]
+    abstract: "Develops maximum-likelihood and restricted-maximum-likelihood estimation of fixed effects and district-versus-school variance components in three-level meta-analysis illustrated on 56 modified school-calendar effects nested in 11 school districts."
+
+  - bib_key: cooper2003effects
+    entry_type: article
+    authors: ["Harris Cooper", "Jeffrey C. Valentine", "Kelly Charlton", "April Melson"]
+    title: "The Effects of Modified School Calendars on Student Achievement and on School and Community Attitudes"
+    venue: "Review of Educational Research"
+    year: 2003
+    volume: "73"
+    number: "1"
+    pages: "1--52"
+    doi: "10.3102/00346543073001001"
+    tags: ["meta_analysis", "school_calendar", "education", "education_theory"]
+    abstract: "Synthesizes controlled district evaluations of modified year-round school calendars versus traditional academic calendars on K-12 student achievement and stakeholder attitudes."
+
+  - bib_key: moffitt1993adolescence
+    entry_type: article
+    authors: ["Terrie E. Moffitt"]
+    title: "Adolescence-Limited and Life-Course-Persistent Antisocial Behavior: A Developmental Taxonomy"
+    venue: "Psychological Review"
+    year: 1993
+    volume: "100"
+    number: "4"
+    pages: "674--701"
+    doi: "10.1037/0033-295X.100.4.674"
+    tags: ["criminology_theory", "juvenile_recidivism", "psychology", "psychology_theory"]
+    abstract: "Distinguishes life-course-persistent antisocial trajectories rooted in early neurodevelopmental and psychiatric vulnerability interacting with adverse environments from normative, peer-influenced adolescence-limited offending."
+
+  - bib_key: agnew1992foundation
+    entry_type: article
+    authors: ["Robert Agnew"]
+    title: "Foundation for a General Strain Theory of Crime and Delinquency"
+    venue: "Criminology"
+    year: 1992
+    volume: "30"
+    number: "1"
+    pages: "47--88"
+    doi: "10.1111/j.1745-9125.1992.tb01093.x"
+    tags: ["criminology_theory", "juvenile_recidivism", "sociology_theory"]
+    abstract: "Formulates general strain theory positing that negatively valued stimuli, goal blockage, and loss of positive stimuli generate negative affective states that elevate delinquent coping when prosocial regulation is impaired."
+
+  - bib_key: andrews1990classification
+    entry_type: article
+    authors: ["D. A. Andrews", "James Bonta", "R. D. Hoge"]
+    title: "Classification for Effective Rehabilitation: Rediscovering Psychology"
+    venue: "Criminal Justice and Behavior"
+    year: 1990
+    volume: "17"
+    number: "1"
+    pages: "19--52"
+    doi: "10.1177/0093854890017001004"
+    tags: ["criminology_theory", "juvenile_recidivism", "psychology"]
+    abstract: "Establishes the Risk, Need, and Responsivity (RNR) principles distinguishing central criminogenic needs that directly drive recidivism from non-criminogenic clinical Responsivity factors such as internalizing distress."
+
+  - bib_key: cottle2001prediction
+    entry_type: article
+    authors: ["Cindy C. Cottle", "Ria J. Lee", "Kirk Heilbrun"]
+    title: "The Prediction of Criminal Recidivism in Juveniles: A Meta-Analysis"
+    venue: "Criminal Justice and Behavior"
+    year: 2001
+    volume: "28"
+    number: "3"
+    pages: "367--394"
+    doi: "10.1177/0093854801028003005"
+    tags: ["meta_analysis", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Synthesizes prospective predictors of juvenile criminal reoffending across offense history, family/peer risk, conduct problems, and non-severe internalizing pathology."
+
+  - bib_key: yang2024robust
+    entry_type: article
+    authors: ["Yefeng Yang", "Malgorzata Lagisz", "Coralie Williams", "Daniel W. A. Noble", "Jinming Pan", "Shinichi Nakagawa"]
+    title: "Robust Point and Variance Estimation for Meta-Analyses With Selective Reporting and Dependent Effect Sizes"
+    venue: "Methods in Ecology and Evolution"
+    year: 2024
+    volume: "15"
+    number: "9"
+    pages: "1593--1610"
+    doi: "10.1111/2041-210X.14377"
+    tags: ["meta_analysis", "publication_bias", "dependent_effects", "rve", "cr2", "pet_peese", "rsm"]
+    abstract: "Benchmarks multilevel and cluster-robust variance estimation methods combined with publication-bias corrections under jointly dependent effect sizes and selective outcome reporting."
+
+  - bib_key: chen2025adapting
+    entry_type: article
+    authors: ["Man Chen", "James E. Pustejovsky"]
+    title: "Adapting Methods for Correcting Selective Reporting Bias in Meta-Analysis of Dependent Effect Sizes"
+    venue: "Psychological Methods"
+    year: 2025
+    doi: "10.1037/met0000773"
+    tags: ["meta_analysis", "publication_bias", "selection_model", "3psm", "dependent_effects", "rve", "psychology", "rsm"]
+    abstract: "Extends step-function selection models and meta-regression bias corrections to dependent effect-size structures using cluster-robust sandwich inference, cluster bootstrapping, and study-level aggregation."
+
+  - bib_key: teplin2002psychiatric
+    entry_type: article
+    authors: ["Linda A. Teplin", "Karen M. Abram", "Gary M. McClelland", "Mina K. Dulcan", "Amy A. Mericle"]
+    title: "Psychiatric Disorders in Youth in Juvenile Detention"
+    venue: "Archives of General Psychiatry"
+    year: 2002
+    volume: "59"
+    number: "12"
+    pages: "1133--1143"
+    doi: "10.1001/archpsyc.59.12.1133"
+    tags: ["juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Epidemiological cohort investigation documenting high prevalence and comorbidity of affective, substance, disruptive behavior, and anxiety disorders among detained youth."
+
+  - bib_key: fazel2008mental
+    entry_type: article
+    authors: ["Seena Fazel", "Helen Doll", "Niklas Langstrom"]
+    title: "Mental Disorders Among Adolescents in Juvenile Detention and Correctional Facilities: A Systematic Review and Metaregression Analysis of 25 Surveys"
+    venue: "Journal of the American Academy of Child and Adolescent Psychiatry"
+    year: 2008
+    volume: "47"
+    number: "9"
+    pages: "1010--1019"
+    doi: "10.1097/chi.0b013e31817eecf3"
+    tags: ["meta_analysis", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Systematic review and meta-regression of 25 psychiatric surveys of detained and incarcerated adolescents quantifying elevated prevalence of psychotic, major depressive, ADHD, and conduct disorders."
+
+  - bib_key: bonta1998prediction
+    entry_type: article
+    authors: ["James Bonta", "Moira Law", "Karl Hanson"]
+    title: "The Prediction of Criminal and Violent Recidivism Among Mentally Disordered Offenders: A Meta-Analysis"
+    venue: "Psychological Bulletin"
+    year: 1998
+    volume: "123"
+    number: "2"
+    pages: "123--142"
+    doi: "10.1037/0033-2909.123.2.123"
+    tags: ["meta_analysis", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Foundational Psychological Bulletin meta-analysis testing criminogenic-need versus clinical-pathology predictors of general and violent recidivism among mentally disordered offenders."
+
+  - bib_key: lipsey2009primary
+    entry_type: article
+    authors: ["Mark W. Lipsey"]
+    title: "The Primary Factors that Characterize Effective Interventions with Juvenile Offenders: A Meta-Analytic Overview"
+    venue: "Victims and Offenders"
+    year: 2009
+    volume: "4"
+    number: "2"
+    pages: "124--147"
+    doi: "10.1080/15564880802612573"
+    tags: ["meta_analysis", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Synthesizes juvenile justice intervention outcomes showing how baseline recidivism risk, therapeutic orientation, and supervision context moderate juvenile reoffending."
+
+  - bib_key: grisso2008adolescent
+    entry_type: article
+    authors: ["Thomas Grisso"]
+    title: "Adolescent Offenders with Mental Disorders"
+    venue: "The Future of Children"
+    year: 2008
+    volume: "18"
+    number: "2"
+    pages: "143--164"
+    doi: "10.1353/foc.0.0016"
+    tags: ["juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Examines clinical screening, functional impairment, justice-system diversion, and differential surveillance pathways for delinquent youths with psychiatric disorders."
+
+  - bib_key: mulder2011risk
+    entry_type: article
+    authors: ["Eva Mulder", "Eddy Brand", "Ruud Bullens", "Hjalmar van Marle"]
+    title: "Risk Factors for Overall Recidivism and Severity of Recidivism in Serious Juvenile Offenders"
+    venue: "International Journal of Offender Therapy and Comparative Criminology"
+    year: 2011
+    volume: "55"
+    number: "1"
+    pages: "118--135"
+    doi: "10.1177/0306624x09356683"
+    tags: ["juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Prospective cohort analysis differentiating static criminal history, family adversity, and psychopathology predictors of recidivism frequency and severity among serious juvenile offenders."
+
+  - bib_key: vandenoortgate2013three
+    entry_type: article
+    authors: ["Wim Van den Noortgate", "Jose Antonio Lopez-Lopez", "Fulgencio Marin-Martinez", "Julio Sanchez-Meca"]
+    title: "Three-Level Meta-Analysis of Dependent Effect Sizes"
+    venue: "Behavior Research Methods"
+    year: 2013
+    volume: "45"
+    number: "2"
+    pages: "576--594"
+    doi: "10.3758/s13428-012-0261-6"
+    tags: ["meta_analysis", "dependent_effects", "multilevel", "psychology", "rsm"]
+    abstract: "Establishes how three-level random-effects meta-analysis partitions within-study and between-study variance components when primary studies report multiple dependent outcomes."
+
+  - bib_key: fernandezcastilla2020application
+    entry_type: article
+    authors: ["Belen Fernandez-Castilla", "Laleh Jamshidi", "Monique Declercq", "Sanne Beretvas", "Patrick Onghena", "Wim Van den Noortgate"]
+    title: "The Application of Meta-Analytic (Multi-Level) Models With Multiple Random Effects: A Systematic Review"
+    venue: "Behavior Research Methods"
+    year: 2020
+    volume: "52"
+    number: "5"
+    pages: "2031--2052"
+    doi: "10.3758/s13428-020-01373-9"
+    tags: ["meta_analysis", "dependent_effects", "multilevel", "rve", "psychology", "rsm"]
+    abstract: "Reviews empirical and simulation properties of three-level and cross-classified meta-analytic models under small study counts and correlated within-study sampling errors."
+
+  - bib_key: rodgers2021evaluating
+    entry_type: article
+    authors: ["Melissa A. Rodgers", "James E. Pustejovsky"]
+    title: "Evaluating Meta-Analytic Methods to Detect Selective Reporting in the Presence of Dependent Effect Sizes"
+    venue: "Psychological Methods"
+    year: 2021
+    volume: "26"
+    number: "2"
+    pages: "141--160"
+    doi: "10.1037/met0000300"
+    tags: ["meta_analysis", "publication_bias", "dependent_effects", "rve", "cr2", "3psm", "pet_peese", "psychology", "rsm"]
+    abstract: "Monte Carlo evaluation of Egger regression, PET-PEESE, RVE-adjusted asymmetry tests, and step-function selection models when primary studies contribute dependent standardized mean differences."
+
+  - bib_key: riley2011interpretation
+    entry_type: article
+    authors: ["Richard D. Riley", "Julian P. T. Higgins", "Jonathan J. Deeks"]
+    title: "Interpretation of Random Effects Meta-Analyses"
+    venue: "BMJ"
+    year: 2011
+    volume: "342"
+    pages: "d549"
+    doi: "10.1136/bmj.d549"
+    tags: ["meta_analysis", "heterogeneity", "prediction_interval", "rsm", "psychology"]
+    abstract: "Clarifies why random-effects pooled means estimate only the center of a distribution of true effects and why prediction intervals are essential for clinical and policy translation."
+
+  - bib_key: mcshane2016adjusting
+    entry_type: article
+    authors: ["Blakeley B. McShane", "Ulf Bockenholt", "Karsten T. Hansen"]
+    title: "Adjusting for Publication Bias in Meta-Analysis: An Evaluation of Selection Methods and Some Cautionary Notes"
+    venue: "Perspectives on Psychological Science"
+    year: 2016
+    volume: "11"
+    number: "5"
+    pages: "730--749"
+    doi: "10.1177/1745691616662243"
+    tags: ["meta_analysis", "publication_bias", "selection_model", "3psm", "pet_peese", "psychology", "rsm"]
+    abstract: "Evaluates step-function selection models and regression-based bias adjustments under realistic heterogeneity and dependent multi-study psychological corpora."
+
+  - bib_key: tipton2015small
+    entry_type: article
+    authors: ["Elizabeth Tipton"]
+    title: "Small Sample Adjustments for Robust Variance Estimation With Meta-Regression"
+    venue: "Psychological Methods"
+    year: 2015
+    volume: "20"
+    number: "3"
+    pages: "375--393"
+    doi: "10.1037/met0000011"
+    tags: ["meta_analysis", "rve", "cr2", "satterthwaite", "dependent_effects", "psychology", "rsm"]
+    abstract: "Derives bias-reduced linearization and Satterthwaite degrees-of-freedom adjustments for meta-regression coefficients under dependent effect sizes and unbalanced covariate leverage."
+
+  - bib_key: tipton2015small_f
+    entry_type: article
+    authors: ["Elizabeth Tipton", "James E. Pustejovsky"]
+    title: "Small-Sample Adjustments for Tests of Moderators and Model Fit Using Robust Variance Estimation in Meta-Regression"
+    venue: "Journal of Educational and Behavioral Statistics"
+    year: 2015
+    volume: "40"
+    number: "6"
+    pages: "604--634"
+    doi: "10.3102/1076998615606099"
+    tags: ["meta_analysis", "rve", "cr2", "satterthwaite", "dependent_effects", "psychology", "rsm"]
+    abstract: "Develops approximate Hotelling T-squared (HTZ) Wald tests for multi-parameter categorical moderator contrasts in small-cluster meta-regression with dependent effect sizes."
+
+  - bib_key: viechtbauer2010outlier
+    entry_type: article
+    authors: ["Wolfgang Viechtbauer", "Mike W.-L. Cheung"]
+    title: "Outlier and Influence Diagnostics for Meta-Analysis"
+    venue: "Research Synthesis Methods"
+    year: 2010
+    volume: "1"
+    number: "2"
+    pages: "112--125"
+    doi: "10.1002/jrsm.11"
+    tags: ["meta_analysis", "heterogeneity", "rsm", "psychology"]
+    abstract: "Establishes studentized deleted residuals, Cook's distance, DFBETAS, and leave-one-study-out influence diagnostics for fixed- and random-effects meta-analytic models."
+
+  - bib_key: higgins2002quantifying
+    entry_type: article
+    authors: ["Julian P. T. Higgins", "Simon G. Thompson"]
+    title: "Quantifying Heterogeneity in a Meta-Analysis"
+    venue: "Statistics in Medicine"
+    year: 2002
+    volume: "21"
+    number: "11"
+    pages: "1539--1558"
+    doi: "10.1002/sim.1186"
+    tags: ["meta_analysis", "heterogeneity", "rsm", "psychology"]
+    abstract: "Introduces the I-squared relative inconsistency index and distinguishes relative variance proportions from scale-dependent between-study heterogeneity parameters."
+
+  - bib_key: mundlak1978pooling
+    entry_type: article
+    authors: ["Yair Mundlak"]
+    title: "On the Pooling of Time Series and Cross Section Data"
+    venue: "Econometrica"
+    year: 1978
+    volume: "46"
+    number: "1"
+    pages: "69--85"
+    doi: "10.2307/1913646"
+    tags: ["meta_analysis", "multilevel", "dependent_effects", "rve", "psychology", "rsm"]
+    abstract: "Proves that including cluster-mean covariates alongside within-cluster deviations separates within-cluster and contextual between-cluster effects in random-intercept hierarchical models."
+
+  - bib_key: vermeiren2003psychopathology
+    entry_type: article
+    authors: ["Robert Vermeiren"]
+    title: "Psychopathology and Delinquency in Adolescents: A Descriptive and Developmental Perspective"
+    venue: "Clinical Psychology Review"
+    year: 2003
+    volume: "23"
+    number: "2"
+    pages: "277--318"
+    doi: "10.1016/s0272-7358(02)00227-1"
+    tags: ["juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Reviews psychiatric comorbidity and developmental pathways linking conduct, attention-deficit, affective, and substance-use disorders with adolescent offending and persistence."
+
+  - bib_key: hoeve2009relationship
+    entry_type: article
+    authors: ["Machteld Hoeve", "Judith Semon Dubas", "Veroni I. Eichelsheim", "Peter H. van der Laan", "Wilma Smeenk", "Jan R. M. Gerris"]
+    title: "The Relationship Between Parenting and Delinquency: A Meta-Analysis"
+    venue: "Journal of Abnormal Child Psychology"
+    year: 2009
+    volume: "37"
+    number: "6"
+    pages: "749--775"
+    doi: "10.1007/s10802-009-9310-8"
+    tags: ["meta_analysis", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Synthesizes family monitoring, hostility, and parental support correlates of overt versus covert adolescent delinquency across community and justice-involved cohorts."
+
+  - bib_key: vanvugt2011moral
+    entry_type: article
+    authors: ["Eveline Van Vugt", "John Gibbs", "Geert Jan Stams", "Catrien Bijleveld", "Jan Hendriks", "Peter van der Laan"]
+    title: "Moral Development and Recidivism: A Meta-Analysis"
+    venue: "International Journal of Offender Therapy and Comparative Criminology"
+    year: 2011
+    volume: "55"
+    number: "8"
+    pages: "1234--1250"
+    doi: "10.1177/0306624x10396441"
+    tags: ["meta_analysis", "juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Meta-analytic review linking socio-moral reasoning deficits and antisocial cognition to criminal recidivism among juvenile and young adult offenders."
+
+  - bib_key: schubert2011influence
+    entry_type: article
+    authors: ["Carol A. Schubert", "Edward P. Mulvey", "Cristie Glasheen"]
+    title: "Influence of Mental Health and Substance Use Problems and Criminogenic Risk on Outcomes in Serious Juvenile Offenders"
+    venue: "Journal of the American Academy of Child and Adolescent Psychiatry"
+    year: 2011
+    volume: "50"
+    number: "9"
+    pages: "925--937"
+    doi: "10.1016/j.jaac.2011.06.006"
+    tags: ["juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Pathways to Desistance prospective cohort analysis testing incremental and interactive associations of psychiatric disorders, substance use, and criminogenic risk factors with juvenile rearrest and self-reported offending."
+
+  - bib_key: mcreynolds2010psychiatric
+    entry_type: article
+    authors: ["Larkin S. McReynolds", "Craig S. Schwalbe", "Gail A. Wasserman"]
+    title: "The Contribution of Psychiatric Disorder to Juvenile Recidivism"
+    venue: "Criminal Justice and Behavior"
+    year: 2010
+    volume: "37"
+    number: "2"
+    pages: "204--216"
+    doi: "10.1177/0093854809354961"
+    tags: ["juvenile_recidivism", "criminology_theory", "psychology"]
+    abstract: "Examines diagnostic categories, comorbidity between disruptive behavior and substance-use disorders, and probation recidivism among justice-involved adolescents."

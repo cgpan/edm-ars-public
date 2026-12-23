@@ -55,6 +55,8 @@ BOUNDED = "bounded"      # r, R2, delta-R2, CFI, TLI, RMSEA, SRMR, loadings
 GENERAL = "general"      # estimates, SE, means, SD, z, chi-square
 FIT = "fit"              # CFI/TLI/RMSEA/SRMR convention: three decimals
 PERCENT = "percent"      # a 0-100 percentage key: prints with the unit ("18.28\%")
+SIM_METRIC = "sim_metric"  # ADEMP Monte Carlo metrics (coverage, RMSE, bias, SE): three decimals with leading zero
+SIM_MCSE = "sim_mcse"      # Monte Carlo standard errors: four decimals with leading zero
 
 #: A true minus sign. An ASCII "-" before a digit is a hyphen to a reader; APA
 #: wants U+2212. \ensuremath{-} is valid in running text and inside a macro
@@ -149,8 +151,8 @@ _TYPE_RULES: tuple[tuple[str, str], ...] = (
 )
 
 #: Decimals per type. APA: two for most statistics, three for fit indices and
-#: p-values, none for counts.
-_DECIMALS = {COUNT: 0, P_VALUE: 3, FIT: 3, BOUNDED: 2, GENERAL: 2, PERCENT: 2}
+#: p-values, none for counts; ADEMP simulation tables require 3-4 decimals.
+_DECIMALS = {COUNT: 0, P_VALUE: 3, FIT: 3, BOUNDED: 2, GENERAL: 2, PERCENT: 2, SIM_METRIC: 3, SIM_MCSE: 4}
 
 #: Suffixes that mark an interval bound. The bound inherits the estimate's
 #: type: auc_ci_lower -> auc (bounded), delta_ci_upper -> delta (whatever the
@@ -562,7 +564,7 @@ def _value_aware_kind_from_value(key: str, kind: str, value: Any) -> str:
     dict key (participant_flow["keys"]["participant_flow.evaluated..."]) and
     re-splitting it on dots would resolve the wrong node.
     """
-    if kind in (P_VALUE, PERCENT):
+    if kind in (P_VALUE, PERCENT, SIM_METRIC, SIM_MCSE):
         return kind
     if kind == COUNT:
         # The fix trial (2026-11-14, after run 12): a count is a whole number.
@@ -677,6 +679,26 @@ def classify_with_context(
             if dist_vals and any(v > 1.0 for v in dist_vals) and sum(v for v in dist_vals if v >= 0.0) > 1.5:
                 return PERCENT
     lowered_key = str(key or "").lower()
+    if any(
+        blk in lowered_key
+        for blk in (
+            "arm_metrics.",
+            "sensitivity_and_fallback_metrics.",
+            "protocol_contrasts.",
+            "paired_contrasts.",
+            "simulation_cells.",
+            "extension_metrics.",
+            "best_arm_contrasts.",
+        )
+    ):
+        leaf_l = segments[-1].lower() if segments else ""
+        if leaf_l in {"n_used", "n_valid", "n_obs", "replications_executed"} or leaf_l.endswith("_count"):
+            return COUNT
+        if leaf_l in {"p", "p_value", "pvalue", "p_val"}:
+            return P_VALUE
+        if leaf_l == "mcse" or leaf_l.endswith("_mcse"):
+            return SIM_MCSE
+        return SIM_METRIC
     if (
         "invariance_rule.thresholds." in lowered_key
         or re.search(r"p6_invariance(?:_numeric_sensitivity)?\.[^.]+\.rule\.thresholds\.", lowered_key)
@@ -887,7 +909,14 @@ def _required_match(raw_key: str, required: list[str]) -> bool:
     return False
 
 
-def _writer_label(raw_key: str, path: tuple[str, ...], results: Any) -> str:
+def _writer_label(
+    raw_key: str,
+    path: tuple[str, ...],
+    results: Any,
+    *,
+    precomputed_leaves: Optional[dict[str, str]] = None,
+    precomputed_registry: Optional[dict[str, str]] = None,
+) -> str:
     """The Writer-facing meaning, with the registry label for identifier leaves.
 
     Phase 1f section 5.6: the key table the Writer reads must carry the label
@@ -915,7 +944,15 @@ def _writer_label(raw_key: str, path: tuple[str, ...], results: Any) -> str:
     try:
         from src.name_labels import key_label
 
-        label = str(key_label(raw_key, results=results) or "").strip()
+        label = str(
+            key_label(
+                raw_key,
+                results=results,
+                _precomputed_leaves=precomputed_leaves,
+                _precomputed_registry=precomputed_registry,
+            )
+            or ""
+        ).strip()
     except Exception:  # noqa: BLE001 - labels are advisory for the table
         return meaning
     if not label or label == raw_key or label.lower() == meaning.lower():
@@ -946,6 +983,14 @@ def inventory(
 
     entries: list[NumberEntry] = []
     seen: set[str] = set()
+    try:
+        from src.name_labels import _result_leaf_labels, load_registry_labels
+
+        pre_leaves: Optional[dict[str, str]] = _result_leaf_labels(results)
+        pre_reg: Optional[dict[str, str]] = load_registry_labels(None)
+    except Exception:  # noqa: BLE001
+        pre_leaves = None
+        pre_reg = None
     for path, value in leaves:
         raw_key = ".".join(path)
         key = _safe_key(raw_key)
@@ -982,7 +1027,13 @@ def inventory(
                 value=value,
                 rendered=_format(value, kind),
                 source=".".join(path),
-                label=_writer_label(raw_key, path, results),
+                label=_writer_label(
+                    raw_key,
+                    path,
+                    results,
+                    precomputed_leaves=pre_leaves,
+                    precomputed_registry=pre_reg,
+                ),
                 kind=kind,
                 validated=validated,
                 caveat=caveat,

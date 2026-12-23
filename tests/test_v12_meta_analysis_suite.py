@@ -47,7 +47,10 @@ from src.meta_pdf_extractor import (
     extract_effects_from_pdf_corpus,
     validate_prisma_conservation,
 )
-from src.research.canonical_bibliography import load_canonical_citations
+from src.research.canonical_bibliography import (
+    load_canonical_citations,
+    select_canonical_citations_for_study,
+)
 from src.research.faceted_displays import audit_pdf_visual_geometry
 from src.research.llm_router import Phase2BudgetTracker, Phase2LLMRouter
 from src.research.meta_review_gate import (
@@ -558,3 +561,58 @@ def test_m4_m5_venues_skills_claim_cards_7d_gate_and_cli_roundtrip(tmp_path: Pat
     fmp_obj["protocol"]["rho_default"] = 0.99
     fmp_p.write_text(json.dumps(fmp_obj, indent=2), encoding="utf-8")
     assert verify_pipeline_bundle(cdir)["verified"] is False
+
+
+def test_v12_remediation_guards_bibliography_che_weights_and_curated_displays(tmp_path: Path) -> None:
+    # 1. Meta-analysis canonical bibliography must never pull conformal / MI / lme4 padding on "prediction interval"
+    picked = select_canonical_citations_for_study(
+        text_blob=(
+            "Three-Level Correlated and Hierarchical Effects Meta-Analysis of Juvenile Recidivism. "
+            "Evaluate 95% prediction interval, CR2 Satterthwaite degrees of freedom, 3PSM, and PET-PEESE."
+        ),
+        track="meta_analysis",
+        dataset_name="meta_assink2016",
+        domain="educational_psychology",
+        target_venue="PSYCHOLOGICAL_BULLETIN",
+        max_canonical=24,
+        repo_root=REPO_ROOT,
+    )
+    picked_keys = {w["bib_key"] for w in picked}
+    assert {"assink2015effects", "assink2016fitting", "pustejovsky2022meta", "vevea1995general"} <= picked_keys
+    for forbidden_tag in ("conformal", "multiple_imputation", "causal_dml", "irt"):
+        for w in picked:
+            assert forbidden_tag not in (w.get("tags") or []), f"Off-domain work {w['bib_key']} leaked into meta_analysis"
+
+    # 2. CHE-marginal study composites must yield strictly positive weights even on Assink Study 11 (m_11=22)
+    d_assink = tmp_path / "assink_guard"
+    res = execute_meta_analysis_suite(d_assink, dataset_id="meta_assink2016")
+    assert res["baseline_3level_reml"]["df_model"] == 99
+    st11 = [s for s in res["study_level_aggregates"] if str(s["study_id"]) == "11"][0]
+    assert st11["min_che_weight"] >= 0.0
+    assert st11["n_positive_che_weights_count"] >= 1
+    assert st11["min_unconstrained_che_weight"] < 0.0
+    assert st11["min_yi"] <= st11["yi"] <= st11["max_yi"]
+    assert st11["has_negative_pure_cs_weight"] is True
+    assert "covert" in res["subgroups"]["deltype"]
+    assert res["subgroups"]["deltype"]["covert"]["single_study_cluster"] is True
+    assert "se" not in res["subgroups"]["deltype"]["covert"]
+    assert len(res["moderators"]["deltype"]["joint_cell_means"]) == 2
+    assert res["moderators"]["deltype"]["joint_cell_means"][0]["level"] == "general"
+    assert len(res["moderators"]["deltype"]["single_cluster_levels"]) == 1
+    assert res["moderators"]["deltype"]["single_cluster_levels"][0]["level"] == "covert"
+    assert len(res["moderators"]["deltype"]["within_between_decomposition"]) >= 2
+    assert res["publication_bias"]["vevea_hedges_3psm"]["ci_lower_cluster_boot"] is not None
+    assert res["publication_bias"]["mathur_vanderweele"]["s_value_ci"] is not None
+    assert abs(res["publication_bias"]["mathur_vanderweele"]["eta_grid"][0]["estimate"] - res["primary_pooled"]["estimate"]) < 0.03
+
+    # 3. Curated corpus Figure 1 must depict honest data provenance (no fabricated screening boxes) and Table 5 exists
+    dr = json.loads((d_assink / "data_report.json").read_text(encoding="utf-8"))
+    entries = numbers_mod.inventory(res, dr, max_macros=2000)
+    (d_assink / "numbers.tex").write_text(numbers_mod.render_macros(entries), encoding="utf-8")
+    disp = compile_meta_displays(d_assink)
+    assert "tables/meta_tab5_studies.tex" in disp["tables"]
+    with pymupdf.open(str(d_assink / "figures" / "meta_fig1_prisma.pdf")) as doc:
+        fig1_text = doc[0].get_text("text")
+    assert "Curated Synthesis Corpus" in fig1_text
+    assert "Duplicates removed" not in fig1_text
+
